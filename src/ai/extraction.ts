@@ -9,9 +9,21 @@
  * it already has, and the step from an answer to chart lines (the Natural
  * language lines), which then build or extend the chart.
  */
-import { boxKey, buildFromNL, chartToNL, nlBoxLine, nlInSync, nlLine, withNewBelow, type NLSettings } from '../model/nl';
+import {
+  boxKey,
+  buildFromNL,
+  chartToNL,
+  currentLines,
+  nlBoxLine,
+  nlInSync,
+  nlLine,
+  pairKey,
+  parseNL,
+  withNewBelow,
+  type NLSettings,
+} from '../model/nl';
 import { emptyChart } from '../model/ops';
-import type { KnownTerm } from '../model/terms';
+import { mergeTermInfo, type KnownTerm } from '../model/terms';
 import type { ArrowKind, Chart } from '../model/types';
 
 export type LinkType = 'plain' | 'stimulates' | 'inhibits';
@@ -476,9 +488,11 @@ export interface Applied {
  * can be edited there, in the builder, or on the chart. "replace" makes the
  * chart from the answer alone (keeping the chart's settings and the look of
  * boxes with the same text); "add" adds the answer's lines to the chart's own,
- * so a box with the same text as one already there is that box.
+ * so a box with the same text as one already there is that box. What the
+ * answer's terms stand for, and their other names, fill in the chart's terms
+ * where the user has not given them.
  */
-export function applyExtraction(chart: Chart, ex: Extraction, mode: 'replace' | 'add'): Applied {
+export function applyExtraction(chart: Chart, ex: Extraction, mode: 'replace' | 'add', terms: ExtractedTerm[] = []): Applied {
   const lines = extractionLines(ex);
   const blank = isBlankChart(chart);
   const before = new Set(chart.rows.flatMap((r) => r.boxes.map((b) => b.id)));
@@ -508,7 +522,7 @@ export function applyExtraction(chart: Chart, ex: Extraction, mode: 'replace' | 
     built = buildFromNL(text, withNewBelow(text, { rows: nl.rows, dirs: nl.dirs }, built, true), built, text).chart!;
   }
   const named = !chart.name.trim() || chart.name === DEFAULT_NAME || blank || mode === 'replace';
-  const out: Chart = named && ex.title ? { ...built, name: ex.title } : built;
+  const out: Chart = mergeTermInfo(named && ex.title ? { ...built, name: ex.title } : built, terms);
   const boxes = out.rows.flatMap((r) => r.boxes);
   return {
     chart: out,
@@ -516,4 +530,51 @@ export function applyExtraction(chart: Chart, ex: Extraction, mode: 'replace' | 
     newArrows: mode === 'replace' || blank ? out.arrows.length : out.arrows.filter((a) => !beforeArrows.has(a.id)).length,
     sharedBoxes: mode === 'replace' || blank ? 0 : ex.boxes.filter((b) => beforeKeys.has(boxKey(b.text))).length,
   };
+}
+
+/**
+ * Makes a medical note's change through the chart's lines: its connections
+ * to remove are taken out of their lines (a box left with no arrow stays, on
+ * a line of its own), and its connections to add are added as lines, a new
+ * term making a new box. A connection to add that is already there is drawn
+ * again as the note gives it. `skipped` names the removals the chart does not
+ * have. Returns the chart itself when nothing changes.
+ */
+export function applyNote(chart: Chart, note: MedicalNote): { chart: Chart; skipped: string[] } {
+  const own = currentLines(chart);
+  const parsed = parseNL(own.text);
+  const toRemove = new Map(note.change.remove.map((r) => [pairKey(r.cause, r.effect), `${collapse(r.cause)} → ${collapse(r.effect)}`]));
+  const redrawn = new Set(note.change.add.map((a) => pairKey(a.cause, a.effect)));
+  const found = new Set<string>();
+  const out: string[][] = own.text.split('\n').map((l) => [l]);
+  const ends = new Map<number, string[]>();
+  for (const l of parsed) {
+    const gone = l.edges.filter((e) => {
+      const k = pairKey(e.tail, e.head);
+      if (toRemove.has(k)) found.add(k);
+      return toRemove.has(k) || redrawn.has(k);
+    });
+    if (!gone.length) continue;
+    ends.set(l.line, gone.flatMap((e) => [e.tail, e.head]));
+    out[l.line] = l.edges.filter((e) => !gone.includes(e)).map((e) => nlLine(e.tail, e.head, e.kind ?? 'default', e.label ?? ''));
+  }
+  const skipped = [...toRemove].filter(([k]) => !found.has(k)).map(([, t]) => t);
+  // Boxes the chart has keep their own spelling; the lines show a box as it is first written.
+  const known = new Map(chart.rows.flatMap((r) => r.boxes.map((b) => [boxKey(b.text), b.text] as const)));
+  const name = (t: string) => known.get(boxKey(t)) ?? t;
+  const adds = note.change.add.map((a) => nlLine(name(a.cause), name(a.effect), KIND_OF[a.type], a.label));
+  if (!found.size && !adds.length) return { chart, skipped };
+
+  // A box whose arrows all went stays, on a line of its own where its arrow was.
+  const still = new Set(parseNL([...out.flat(), ...adds].join('\n')).flatMap((l) => l.boxes.map(boxKey)));
+  for (const [line, texts] of ends) {
+    for (const t of texts) {
+      if (still.has(boxKey(t))) continue;
+      still.add(boxKey(t));
+      out[line].push(nlBoxLine(t));
+    }
+  }
+  const text = [...out.flat(), ...adds].join('\n');
+  const built = buildFromNL(text, { rows: own.rows, dirs: own.dirs, newBelow: own.newBelow }, chart, own.text).chart;
+  return { chart: built ?? chart, skipped };
 }

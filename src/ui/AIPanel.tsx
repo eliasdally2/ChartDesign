@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { AIErrorCode, ExtractResult, Progress } from '../ai/client';
-import { applyExtraction, isBlankChart, orderedConnections, type Applied, type Extraction, type LinkType } from '../ai/extraction';
+import {
+  applyExtraction,
+  applyNote,
+  isBlankChart,
+  orderedConnections,
+  type Applied,
+  type Extraction,
+  type LinkType,
+  type MedicalNote,
+} from '../ai/extraction';
 import { FIXTURES } from '../ai/fixtures';
 import { AI_MODEL_NAME, AI_PROVIDER, formatCost, requestCost } from '../ai/model';
 import type { FixtureRun } from '../ai/selftest';
+import { termList, type KnownTerm } from '../model/terms';
 import type { Chart } from '../model/types';
 import { Icon } from './controls';
 import type { Apply } from './history';
@@ -14,13 +24,21 @@ type Mode = 'replace' | 'add';
 type Run =
   | { state: 'idle' }
   | { state: 'running'; mode: Mode; started: number; progress: Progress; ctrl: AbortController }
-  | { state: 'done'; mode: Mode; result: ExtractResult; applied: Applied; seconds: number; wasBlank: boolean }
+  | { state: 'done'; mode: Mode; started: number; result: ExtractResult; applied: Applied; seconds: number; wasBlank: boolean }
   | { state: 'failed'; mode: Mode; message: string; code: AIErrorCode };
 
 const EXAMPLE = FIXTURES[0].paragraph;
 const KEYS_URL = 'https://platform.openai.com/api-keys';
 /** The client refuses longer text with a message saying so. */
 const MAX_CHARS = 20000;
+
+/** The chart's terms, for the AI to reuse: none from a blank chart's placeholder box. */
+function knownTerms(chart: Chart): KnownTerm[] {
+  const blank = isBlankChart(chart);
+  return termList(chart)
+    .filter((t) => !(blank && t.source === 'chart'))
+    .map((t) => ({ text: t.text, meaning: t.meaning, other: t.other }));
+}
 
 interface Props {
   chart: Chart;
@@ -37,9 +55,11 @@ interface Props {
 }
 
 /**
- * The AI tab: a paragraph in, a chart out. OpenAI's model finds the boxes and the
- * cause → effect connections; they go into the chart through its lines, so
- * they can be changed in Build, in Lines, or on the chart like anything else.
+ * The AI tab: a paragraph in, a chart out. OpenAI's model reads the
+ * paragraph, names its terms (reusing the chart's own), writes out its steps,
+ * builds the chart from them, and then checks the chart against the paragraph.
+ * The chart goes in through its lines, so it can be changed in Build, in
+ * Lines, or on the chart like anything else; medical notes wait to be applied.
  */
 export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onFinished }: Props) {
   const [apiKey, setApiKey] = useStored(API_KEY_STORE);
@@ -90,13 +110,14 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
       const result = await extractChart(text, {
         apiKey,
         signal: ctrl.signal,
+        terms: knownTerms(latest.current),
         onProgress: (progress) => setRun((r) => (r.state === 'running' && r.ctrl === ctrl ? { ...r, progress } : r)),
       });
       const before = latest.current;
       const wasBlank = isBlankChart(before);
-      const applied = applyExtraction(before, result.extraction, mode);
+      const applied = applyExtraction(before, result.extraction, mode, result.terms);
       apply(() => applied.chart);
-      setRun({ state: 'done', mode, result, applied, seconds: (Date.now() - started) / 1000, wasBlank });
+      setRun({ state: 'done', mode, started, result, applied, seconds: (Date.now() - started) / 1000, wasBlank });
       onFinished(summary(mode, wasBlank, applied, result.extraction));
     } catch (e) {
       const err = e as Error & { code?: AIErrorCode };
@@ -122,9 +143,10 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
           <span className="row-title">Chart from your notes</span>
         </header>
         <p className="hint">
-          Paste a paragraph from your notes. The AI ({AI_PROVIDER}’s {AI_MODEL_NAME}) picks out the key steps as boxes and joins each cause to its effect:
-          green ⊕ when it stimulates, red ⊖ when it inhibits, with a label where the text says how. The chart appears on
-          the right and in the Build tab, ready to edit.
+          Paste a paragraph from your notes. The AI ({AI_PROVIDER}’s {AI_MODEL_NAME}) reads it, lists its terms and steps, and
+          builds the chart from them: each cause joined to its effect, green ⊕ when it stimulates, red ⊖ when it inhibits, with a
+          label where the text says how. Then it checks the chart against your paragraph. It uses the words in your Terms for
+          the same things, so they join the boxes already there. The chart appears on the right, ready to edit.
         </p>
         <textarea
           ref={area}
@@ -198,7 +220,9 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
             <span className="ai-status-text">
               {run.progress.phase === 'thinking'
                 ? 'Reading the paragraph…'
-                : `Writing the chart: ${run.progress.connections} connection${run.progress.connections === 1 ? '' : 's'} so far…`}
+                : run.progress.phase === 'writing'
+                  ? `Writing the chart: ${run.progress.connections} connection${run.progress.connections === 1 ? '' : 's'} so far…`
+                  : 'Checking it against your paragraph…'}
               <span className="hint"> {Math.round((Date.now() - run.started) / 1000)} s</span>
             </span>
             <span className="spacer" />
@@ -227,7 +251,11 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
 
         {run.state === 'done' && (
           <Result
+            key={run.started}
             run={run}
+            chart={chart}
+            apply={apply}
+            undo={undo}
             canUndo={chart === run.applied.chart}
             onUndo={() => {
               undo();
@@ -279,22 +307,41 @@ function summary(mode: Mode, wasBlank: boolean, a: Applied, ex: Extraction): str
 
 const SYMBOL: Record<LinkType, string> = { plain: '', stimulates: '⊕', inhibits: '⊖' };
 
+const KIND_LABEL: Record<MedicalNote['kind'], string> = { wrong: 'Looks wrong', missing: 'Missing step', unclear: 'Unclear' };
+
+/** A note's state in this result: applied (with the chart it made), or dismissed. */
+type NoteState = { applied: Chart; skipped: string[]; nothing: boolean } | 'dismissed';
+
 function Result({
   run,
+  chart,
+  apply,
+  undo,
   canUndo,
   onUndo,
   goTo,
 }: {
   run: Extract<Run, { state: 'done' }>;
+  chart: Chart;
+  apply: Apply;
+  undo: () => void;
   canUndo: boolean;
   onUndo: () => void;
   goTo: (tab: 'rows' | 'nl') => void;
 }) {
   const { result, applied } = run;
+  const [notes, setNotes] = useState<Record<number, NoteState>>({});
   const ex = result.extraction;
   const textOf = new Map(ex.boxes.map((b) => [b.id, b.text]));
   const linked = new Set(ex.connections.flatMap((c) => [c.cause, c.effect]));
   const alone = ex.boxes.filter((b) => !linked.has(b.id));
+  const links = orderedConnections(ex);
+  const applyOne = (i: number, n: MedicalNote) => {
+    const res = applyNote(chart, n);
+    if (res.chart !== chart) apply(() => res.chart);
+    setNotes((s) => ({ ...s, [i]: { applied: res.chart, skipped: res.skipped, nothing: res.chart === chart } }));
+  };
+  const shown = result.notes.map((n, i) => [n, i] as const).filter(([, i]) => notes[i] !== 'dismissed');
   return (
     <div className="ai-result" role="status">
       <div className="ai-result-head">
@@ -303,19 +350,133 @@ function Result({
         </span>
         <b>{summary(run.mode, run.wasBlank, applied, ex)}</b>
       </div>
-      <ol className="ai-links" aria-label="Connections found">
-        {orderedConnections(ex).map((c, i) => (
-          <li key={i}>
-            <span className="ai-box">{textOf.get(c.cause)}</span>
-            <span className={`ai-arrow ${c.type}`}>
-              →{SYMBOL[c.type] && ` ${SYMBOL[c.type]}`}
-              {c.label && <span className="ai-label"> {c.label}</span>}
-            </span>
-            <span className="ai-box">{textOf.get(c.effect)}</span>
-          </li>
-        ))}
-      </ol>
+      {result.summary && <p className="ai-summary">{result.summary}</p>}
+      {result.progression.length > 0 && (
+        <div className="ai-part">
+          <b>How it goes</b>
+          <ol className="ai-progression" aria-label="The steps, in order">
+            {result.progression.map((step, i) => (
+              <li key={i}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <details className="ai-part">
+        <summary>
+          <b>The connections</b> <span className="hint">({links.length})</span>
+        </summary>
+        <ol className="ai-links" aria-label="Connections found">
+          {links.map((c, i) => (
+            <li key={i}>
+              <span className="ai-box">{textOf.get(c.cause)}</span>
+              <span className={`ai-arrow ${c.type}`}>
+                →{SYMBOL[c.type] && ` ${SYMBOL[c.type]}`}
+                {c.label && <span className="ai-label"> {c.label}</span>}
+              </span>
+              <span className="ai-box">{textOf.get(c.effect)}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
       {alone.length > 0 && <p className="hint">Also a box on its own: {alone.map((b) => b.text).join(', ')}.</p>}
+      {result.matched.length > 0 && (
+        <ul className="ai-matched">
+          {result.matched.map((m, i) => (
+            <li key={i}>
+              Used your term <b>{m.to}</b> for “{m.from}”.
+            </li>
+          ))}
+          <li className="hint">Not the same thing? Change what it stands for or its other names in the Terms tab.</li>
+        </ul>
+      )}
+      <div className="ai-part ai-fixes">
+        <b>Fixed by the check</b>
+        {result.fixes.length ? (
+          <ul>
+            {result.fixes.map((f, i) => (
+              <li key={i}>{f}</li>
+            ))}
+          </ul>
+        ) : (
+          <span className="hint">Nothing: the chart matched your paragraph.</span>
+        )}
+      </div>
+      {shown.length > 0 && (
+        <div className="ai-part ai-notes" role="group" aria-label="Medical notes">
+          <b>Medical notes</b>
+          <span className="hint">On the paragraph itself. Nothing changes unless you apply it.</span>
+          {shown.map(([n, i]) => {
+            const st = notes[i];
+            const done = st && st !== 'dismissed' ? st : null;
+            const hasChange = n.change.add.length + n.change.remove.length > 0;
+            return (
+              <div key={i} className={`ai-note ${n.kind}`}>
+                <div className="ai-note-text">
+                  <span className={`note-kind ${n.kind}`}>{KIND_LABEL[n.kind]}</span> {n.text}
+                </div>
+                {hasChange && (
+                  <ul className="note-change">
+                    {n.change.add.map((a, k) => (
+                      <li key={`a${k}`}>
+                        Add <span className="ai-box">{a.cause}</span>
+                        <span className={`ai-arrow ${a.type}`}>
+                          →{SYMBOL[a.type] && ` ${SYMBOL[a.type]}`}
+                          {a.label && <span className="ai-label"> {a.label}</span>}
+                        </span>
+                        <span className="ai-box">{a.effect}</span>
+                      </li>
+                    ))}
+                    {n.change.remove.map((r, k) => (
+                      <li key={`r${k}`}>
+                        Take out <span className="ai-box">{r.cause}</span>
+                        <span className="ai-arrow">→</span>
+                        <span className="ai-box">{r.effect}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="ai-note-actions">
+                  {done ? (
+                    <>
+                      <span className="hint">
+                        {done.nothing ? 'Nothing to change: the chart does not have these connections.' : 'Applied.'}
+                        {!done.nothing && done.skipped.length > 0 && ` Not in the chart, so not taken out: ${done.skipped.join('; ')}.`}
+                      </span>
+                      {!done.nothing && chart === done.applied && (
+                        <button
+                          type="button"
+                          className="small ghost"
+                          onClick={() => {
+                            undo();
+                            setNotes((s) => {
+                              const next = { ...s };
+                              delete next[i];
+                              return next;
+                            });
+                          }}
+                        >
+                          <Icon name="undo" /> Undo
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {hasChange && (
+                        <button type="button" className="small primary" onClick={() => applyOne(i, n)}>
+                          Apply
+                        </button>
+                      )}
+                      <button type="button" className="small ghost" onClick={() => setNotes((s) => ({ ...s, [i]: 'dismissed' }))}>
+                        Dismiss
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {result.problems.length > 0 && (
         <details className="ai-problems">
           <summary className="hint">
@@ -342,7 +503,7 @@ function Result({
         )}
       </div>
       <p className="hint ai-meta">
-        {AI_MODEL_NAME} · {Math.round(run.seconds)} s · about {formatCost(requestCost(result.inputTokens, result.outputTokens))}
+        {AI_MODEL_NAME} · written and checked · {Math.round(run.seconds)} s · about {formatCost(requestCost(result.inputTokens, result.outputTokens))}
       </p>
     </div>
   );
@@ -472,8 +633,9 @@ function SelfTest({ apiKey, apply }: { apiKey: string; apply: Apply }) {
         <span className="row-title">Check the AI’s answers</span>
       </summary>
       <p className="hint">
-        Sends four test paragraphs (stress hormones, blood pressure, insulin, inflammation) and checks each answer: every key step is a box, each cause leads to its effect with the right sign, and nothing is
-        added that the text does not say. It costs about as much as four charts.
+        Sends {FIXTURES.length} test paragraphs (stress hormones, blood pressure, insulin, inflammation, and one with a term the chart
+        already has) and checks each answer: every key step is a box, each cause leads to its effect with the right sign, the
+        chart’s own terms are used, and nothing is added that the text does not say. It costs about as much as {FIXTURES.length} charts.
       </p>
       <div className="ai-actions">
         <button type="button" disabled={!apiKey || busy} onClick={start}>

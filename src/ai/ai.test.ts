@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildFromNL, nlInSync } from '../model/nl';
 import { emptyChart, sampleChart } from '../model/ops';
+import { setTermInfo, termList } from '../model/terms';
+import type { Chart } from '../model/types';
 import { AI_MODEL, AIError, extractChart } from './client';
 import {
   applyExtraction,
+  applyNote,
   CHECK_SCHEMA,
   checkExtraction,
   DRAFT_SCHEMA,
@@ -13,6 +16,7 @@ import {
   type CheckAnswer,
   type Draft,
   type Extraction,
+  type MedicalNote,
 } from './extraction';
 import { FIXTURES } from './fixtures';
 import { checkMessage, draftMessage } from './prompt';
@@ -553,11 +557,88 @@ describe('the answer as chart lines', () => {
     expect(boxTexts(typed).at(-1)).toEqual(['Heat']);
   });
 
+  it('fills in what the answer’s terms stand for, where the chart has no meaning for them yet', () => {
+    const before = setTermInfo(emptyChart(), 'Cortisol', { meaning: 'my own words', other: [] });
+    const c = applyExtraction(before, DRAFTS.hpa, 'replace', CHECKS.hpa.terms).chart;
+    const info = new Map(termList(c).map((t) => [t.text, [t.meaning, t.other]]));
+    expect(info.get('ACTH')).toEqual(['adrenocorticotropic hormone', ['corticotropin']]);
+    // A meaning the user gave stays; other names they left empty are filled in.
+    expect(info.get('Cortisol')).toEqual(['my own words', ['hydrocortisone']]);
+    expect(info.get('Stress')).toEqual(['', []]);
+  });
+
   it('adds to lines typed by hand, keeping them as typed', () => {
     const typed = buildFromNL('Stress → Hypothalamus\nHypothalamus → (stimulate) Pituitary', {}, emptyChart()).chart!;
     const c = applyExtraction(typed, GOOD_ANSWERS.hpa, 'add').chart;
     expect(c.nl!.text.startsWith('Stress → Hypothalamus\nHypothalamus → (stimulate) Pituitary\n')).toBe(true);
     expect(nlInSync(c)).toBe(true);
+  });
+});
+
+/* ---------- a medical note's change, when the user applies it ---------- */
+
+/** The chart's connections as "cause → effect kind", whichever way each arrow is drawn. */
+function links(c: Chart): string[] {
+  const text = new Map(c.rows.flatMap((r) => r.boxes).map((b) => [b.id, b.text]));
+  return c.arrows.map((a) => {
+    const [cause, effect] = a.up ? [a.to, a.from] : [a.from, a.to];
+    return `${text.get(cause)} → ${text.get(effect)} ${a.kind}${a.label ? ` ${a.label}` : ''}`;
+  });
+}
+const allBoxes = (c: Chart) => c.rows.flatMap((r) => r.boxes.map((b) => b.text));
+const note = (change: Partial<MedicalNote['change']>): MedicalNote => ({ text: 'A note.', kind: 'missing', change: { add: [], remove: [], ...change } });
+
+describe('applyNote', () => {
+  const hpa = () => applyExtraction(emptyChart(), GOOD_ANSWERS.hpa, 'replace').chart;
+
+  it('adds and removes connections through the lines, a new term as a new box', () => {
+    const before = hpa();
+    const { chart, skipped } = applyNote(before, HPA_NOTE);
+    expect(skipped).toEqual([]);
+    expect(links(chart)).toContain('Cortisol → Gluconeogenesis positive');
+    expect(links(chart)).toContain('Gluconeogenesis → Blood glucose positive');
+    expect(links(chart)).not.toContain('Cortisol → Blood glucose positive');
+    expect(links(chart)).toHaveLength(9);
+    expect(allBoxes(chart).filter((t) => t === 'Gluconeogenesis')).toHaveLength(1);
+    expect(allBoxes(chart)).toHaveLength(8);
+    expect(nlInSync(chart)).toBe(true);
+    // What was not part of the change is as it was.
+    for (const l of links(before)) if (l !== 'Cortisol → Blood glucose positive') expect(links(chart)).toContain(l);
+  });
+
+  it('matches boxes ignoring capitals, keeps a box its last arrow went from, and redraws an arrow given again', () => {
+    const { chart, skipped } = applyNote(
+      hpa(),
+      note({
+        add: [{ cause: 'cortisol', effect: 'immune response', type: 'stimulates', label: 'at low levels' }],
+        remove: [{ cause: 'CORTISOL', effect: 'blood glucose' }],
+      }),
+    );
+    expect(skipped).toEqual([]);
+    expect(links(chart).filter((l) => l.startsWith('Cortisol → Immune response'))).toEqual(['Cortisol → Immune response positive at low levels']);
+    expect(links(chart).some((l) => l.startsWith('Cortisol → Blood glucose'))).toBe(false);
+    // Blood glucose had no other arrow: it stays, on its own.
+    expect(allBoxes(chart)).toContain('Blood glucose');
+  });
+
+  it('says which removals are not in the chart, adds the rest, and changes nothing when nothing applies', () => {
+    const before = hpa();
+    const res = applyNote(
+      before,
+      note({ add: [{ cause: 'Cortisol', effect: 'Muscle protein breakdown', type: 'stimulates', label: '' }], remove: [{ cause: 'Cortisol', effect: 'Aldosterone' }] }),
+    );
+    expect(res.skipped).toEqual(['Cortisol → Aldosterone']);
+    expect(links(res.chart)).toContain('Cortisol → Muscle protein breakdown positive');
+    const none = applyNote(before, note({ remove: [{ cause: 'Stress', effect: 'Cortisol' }] }));
+    expect(none).toEqual({ chart: before, skipped: ['Stress → Cortisol'] });
+    expect(none.chart).toBe(before);
+  });
+
+  it('takes one arrow out of a line that holds a chain', () => {
+    const before = buildFromNL('A → (stimulate) B → (inhibit) C', {}, emptyChart()).chart!;
+    const { chart } = applyNote(before, note({ remove: [{ cause: 'A', effect: 'B' }] }));
+    expect(links(chart)).toEqual(['B → C negative']);
+    expect(allBoxes(chart).sort()).toEqual(['A', 'B', 'C']);
   });
 });
 

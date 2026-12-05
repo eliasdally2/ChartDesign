@@ -1,8 +1,9 @@
 /**
  * End-to-end test of the AI tab, with the OpenAI API played by this script:
- * requests to api.openai.com are answered with the saved good answers in
- * src/ai/samples.ts, streamed the way the API streams them. No key or credit
- * is needed, and nothing leaves the machine.
+ * requests to api.openai.com are answered with the saved drafts and checks in
+ * src/ai/samples.ts (the draft request and the check request told apart by
+ * their answer format), streamed the way the API streams them. No key or
+ * credit is needed, and nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 4173 &
  *   node e2e/ai.cjs            # APP_URL and OUT_DIR can be overridden
@@ -72,9 +73,21 @@ const CORS = {
 (async () => {
   const samples = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'ai', 'samples.ts')).href);
   const { FIXTURES } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'ai', 'fixtures.ts')).href);
-  const answerFor = (paragraph) => {
+  // The stress paragraph's draft gets one sign wrong, and its check puts it right.
+  const FIX = 'Cortisol suppresses the immune response, so that arrow now inhibits (⊖).';
+  const wrongSign = {
+    ...samples.DRAFTS.hpa,
+    connections: samples.DRAFTS.hpa.connections.map((c) => (c.cause === 'b5' && c.effect === 'b7' ? { ...c, type: 'stimulates' } : c)),
+  };
+  // The ACTH paragraph is answered with the long name, which the app turns into the chart's term.
+  const longName = (a) => JSON.parse(JSON.stringify(a).replaceAll('"ACTH"', '"Adrenocorticotropic hormone"'));
+  const answerFor = (paragraph, format) => {
     const f = FIXTURES.find((x) => paragraph.includes(x.paragraph.slice(0, 60)));
-    return f && samples.GOOD_ANSWERS[f.id];
+    if (!f) return undefined;
+    const check = format === 'flowchart_check';
+    if (f.id === 'hpa') return check ? { ...samples.CHECKS.hpa, fixes: [FIX] } : wrongSign;
+    if (f.id === 'terms' && paragraph.includes('Long name')) return longName(check ? samples.CHECKS.terms : samples.DRAFTS.terms);
+    return check ? samples.CHECKS[f.id] : samples.DRAFTS[f.id];
   };
 
   const browser = await chromium.launch();
@@ -104,7 +117,7 @@ const CORS = {
       await new Promise((r) => setTimeout(r, 4000));
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: answerStream('{}') }).catch(() => {});
     }
-    const answer = answerFor(paragraph);
+    const answer = answerFor(paragraph, body.text?.format?.name);
     if (!answer) return route.fulfill({ status: 500, headers: CORS, body: 'no answer for this paragraph' });
     await new Promise((r) => setTimeout(r, 400));
     return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: answerStream(JSON.stringify(answer)) });
@@ -154,6 +167,8 @@ const CORS = {
   check((await page.getByLabel('Paragraph to make a chart from').inputValue()).startsWith('Stress activates the hypothalamus'), 'example paragraph filled in');
   await page.getByRole('button', { name: 'Make chart' }).click();
   check(await page.getByText('Reading the paragraph…').isVisible(), 'shows progress while waiting');
+  await page.getByText('Checking it against your paragraph…').waitFor();
+  check(true, 'then shows that the chart is being checked');
   await page.locator('.ai-result').waitFor();
   const head = await page.locator('.ai-result-head').innerText();
   check(head.includes('Made “Stress and cortisol”: 7 boxes and 8 arrows.'), `result summary (${head})`);
@@ -164,17 +179,37 @@ const CORS = {
   check((await page.getByLabel('Chart name (used as the file name)').inputValue()) === 'Stress and cortisol', 'chart named from the answer');
   check((await page.locator('.ai-links li').count()) === 8, 'result lists the 8 connections');
   const meta = await page.locator('.ai-meta').innerText();
-  check(meta.includes('GPT-6.2 Sol') && meta.includes('about $0.03'), `result names the model and the cost (${meta})`);
+  check(meta.includes('GPT-6.2 Sol') && meta.includes('about $0.06'), `result names the model and the cost of both requests (${meta})`);
+  // What the AI read, what the check fixed, and its notes.
+  check((await page.locator('.ai-summary').innerText()) === samples.DRAFTS.hpa.summary, 'result: the summary');
+  const steps = await page.locator('.ai-progression li').allInnerTexts();
+  check(steps.length === samples.DRAFTS.hpa.progression.length && steps[0] === 'Stress activates the hypothalamus.', `result: the ${steps.length} steps in order`);
+  const fixes = await page.locator('.ai-fixes').innerText();
+  check(fixes.includes('Fixed by the check') && fixes.includes(FIX), 'result: what the check fixed');
+  check((await page.locator('.chart-svg [stroke="#d1242f"]').count()) > 0, 'the checked sign is drawn (inhibiting arrows red)');
+  const note = page.locator('.ai-note');
+  check((await note.count()) === 1 && (await note.textContent()).includes('Missing step'), 'result: one medical note, with its kind');
+  check((await boxes()) === 7, 'a note changes nothing by itself');
   await page.screenshot({ path: path.join(OUT, 'ai-result.png') });
+  await note.getByRole('button', { name: 'Apply' }).click();
+  check((await boxes()) === 8 && (await page.locator('.chart-svg text', { hasText: 'Gluconeogenesis' }).count()) === 1, 'Apply makes the note’s change: a new box');
+  check((await note.innerText()).includes('Applied.'), 'the note says it was applied');
+  await note.getByRole('button', { name: 'Undo' }).click();
+  check((await boxes()) === 7 && (await page.locator('.chart-svg text', { hasText: 'Gluconeogenesis' }).count()) === 0, 'Undo takes the note’s change back');
+  await note.getByRole('button', { name: 'Dismiss' }).click();
+  check((await page.locator('.ai-note').count()) === 0 && (await boxes()) === 7, 'Dismiss hides the note and changes nothing');
 
-  // What was sent.
-  const req = sent[sent.length - 1];
+  // What was sent: a draft, then its check.
+  const [draftReq, req] = sent.slice(-2);
+  check(draftReq.body.text?.format?.name === 'flowchart_draft' && req.body.text?.format?.name === 'flowchart_check', 'two requests: a draft, then its check');
+  check(String(req.body.input).includes('<draft>'), 'the check is sent the draft');
   check(req.url === 'https://api.openai.com/v1/responses', 'request goes to the Responses API');
   check(req.headers.authorization === `Bearer ${KEY}`, 'request carries the saved key');
   check(req.body.model === MODEL && req.body.stream === true, 'request: model and streaming');
   check(req.body.text?.format?.type === 'json_schema' && req.body.text.format.strict === true, 'request: structured output, strict');
   check(req.body.store === false, 'request: nothing stored at OpenAI');
   check(String(req.body.input).includes('Stress activates the hypothalamus'), 'request: the paragraph');
+  check(String(draftReq.body.input).includes('<existing_terms>\n(none yet)'), 'a new chart has no terms to send');
 
   // Edit the answer in Build: it is an ordinary chart.
   await page.getByRole('button', { name: 'Edit in Build' }).click();
@@ -198,10 +233,29 @@ const CORS = {
   await page.getByRole('button', { name: 'Add to chart' }).click();
   await page.locator('.ai-result').waitFor();
   check((await page.locator('.ai-result-head').innerText()).includes('Added 6 boxes and 6 arrows'), 'Add to chart: summary');
+  const added = String(sent.at(-2).body.input);
+  check(
+    added.includes('- ACTH — stands for: adrenocorticotropic hormone; other names: corticotropin') && added.includes('- Blood glucose rises\n'),
+    'Add to chart sends the chart’s terms, with the meanings the first answer gave',
+  );
   check((await boxes()) === 13, 'Add to chart: 7 + 6 boxes drawn');
   check((await page.locator('.chart-svg text', { hasText: 'Blood glucose rises' }).count()) === 1, 'Add to chart keeps the edit');
   await page.locator('.ai-result').getByRole('button', { name: 'Undo' }).click();
   check((await boxes()) === 7 && (await page.locator('.ai-result').count()) === 0, 'Undo takes the added part away');
+
+  // A paragraph that writes out a term the chart has as an abbreviation.
+  await page.getByLabel('Paragraph to make a chart from').fill(`Long name: ${FIXTURES.find((f) => f.id === 'terms').paragraph}`);
+  await page.getByRole('button', { name: 'Add to chart' }).click();
+  await page.locator('.ai-result').waitFor();
+  const matched = await page.locator('.ai-matched').innerText();
+  check(matched.includes('Used your term ACTH for “Adrenocorticotropic hormone”.'), `the chart’s own term is used for the long name (${matched.split('\n')[0]})`);
+  check(
+    (await page.locator('.chart-svg [data-box]', { hasText: /^ACTH$/ }).count()) === 1 &&
+      (await page.locator('.chart-svg text', { hasText: 'Adrenocorticotropic' }).count()) === 0,
+    'the chart shows ACTH, not the long name',
+  );
+  await page.locator('.ai-result').getByRole('button', { name: 'Undo' }).click();
+  check((await boxes()) === 7, 'Undo takes it away');
 
   // Stop a request that takes a while.
   await page.getByLabel('Paragraph to make a chart from').fill('Slow paragraph: a leads to b.');
@@ -224,13 +278,13 @@ const CORS = {
   await page.getByLabel('OpenAI API key').fill(KEY);
   await page.getByRole('button', { name: 'Save key' }).click();
 
-  // The answer check, with the four test paragraphs.
+  // The answer check, with the five test paragraphs.
   await page.locator('.ai-test > summary').click();
   await page.getByRole('button', { name: 'Run the check' }).click();
   await page.locator('.ai-pass, .ai-fail').waitFor({ timeout: 20000 });
   const verdict = await page.locator('.ai-pass, .ai-fail').innerText();
-  check(/^All 4 answers passed every check \((\d+)\/\1 checks\)/.test(verdict), `answer check: ${verdict}`);
-  check((await page.locator('.ai-run').count()) === 4, 'answer check: one row per paragraph');
+  check(/^All 5 answers passed every check \((\d+)\/\1 checks\)/.test(verdict), `answer check: ${verdict}`);
+  check((await page.locator('.ai-run').count()) === 5, 'answer check: one row per paragraph');
   await page.locator('.ai-run', { hasText: 'Renin' }).getByRole('button', { name: 'Show chart' }).click();
   check((await page.locator('.chart-svg text', { hasText: 'Angiotensin II' }).count()) === 1, 'answer check: Show chart puts that answer in the chart');
   await page.getByRole('button', { name: 'Copy report' }).click();
