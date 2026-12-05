@@ -5,7 +5,8 @@
  * An arrow joins a higher box to a lower one and points down, or up when
  * marked so. Between neighbouring rows it runs straight between them; when it
  * skips rows it is drawn around the outside of the chart (pointing up, that is
- * a feedback loop). A "label box" points at an arrow's label from the side.
+ * a feedback loop). A box can also sit beside another box of its row, joined
+ * to it by a sideways arrow. A "label box" points at an arrow's label from the side.
  * Where several arrows into one box run together, that joined line can have a
  * label of its own. Placement is never stored: the layout engine derives every
  * coordinate from this model.
@@ -87,6 +88,11 @@ export interface Arrow {
   color?: string;
   /** Keeps the lower box in place under the higher one, but nothing is drawn. */
   hidden?: true;
+  /**
+   * Both boxes are in one row: `to` sits on this side of `from`, next to it,
+   * and the arrow runs sideways between them. `up` points it back at `from`.
+   */
+  side?: 'left' | 'right';
 }
 
 export type LineDash = 'dashed' | 'dotted';

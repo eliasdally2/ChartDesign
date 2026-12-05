@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ARROW_COLORS, type ArrowKind, type Box, type LineDash } from '../model/types';
 
 /** A box, an arrow, or the joined line into a box (by the box's id). */
@@ -281,8 +281,29 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
     case 'look':
       return <svg {...p}><path d="M2.5 4.5h5.5M12.5 4.5h1M2.5 11.5h1M8 11.5h5.5" /><circle cx="10.2" cy="4.5" r="1.8" /><circle cx="5.8" cy="11.5" r="1.8" /></svg>;
     case 'box-left':
-      return <svg {...p}><rect x="1.5" y="5" width="5" height="6" rx="1" strokeDasharray="2 1.5" /><rect x="9.5" y="5" width="5" height="6" rx="1" /><path d="M9.5 8H7M8.2 6.8 7 8l1.2 1.2" /></svg>;
+      // The box that is there, filled; the new one on its left, dashed, with a plus.
+      return <svg {...p}><rect x="9.5" y="4.5" width="5.5" height="7" rx="1" fill="currentColor" fillOpacity="0.22" /><rect x="1" y="4.5" width="5.5" height="7" rx="1" strokeDasharray="2 1.4" /><path d="M3.75 6.6v2.8M2.35 8h2.8" /><path d="M9.5 8H6.5" /></svg>;
     case 'box-right':
-      return <svg {...p}><rect x="1.5" y="5" width="5" height="6" rx="1" /><rect x="9.5" y="5" width="5" height="6" rx="1" strokeDasharray="2 1.5" /><path d="M6.5 8H9M7.8 6.8 9 8 7.8 9.2" /></svg>;
+      return <svg {...p}><rect x="1" y="4.5" width="5.5" height="7" rx="1" fill="currentColor" fillOpacity="0.22" /><rect x="9.5" y="4.5" width="5.5" height="7" rx="1" strokeDasharray="2 1.4" /><path d="M12.25 6.6v2.8M10.85 8h2.8" /><path d="M6.5 8h3" /></svg>;
   }
+}
+
+/** A menu or popover that closes on a tap outside it and on Escape. */
+export function usePopup() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
 }

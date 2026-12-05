@@ -13,7 +13,7 @@
  * a colon is its label. A line with one text and no arrow is a box on its own.
  * Rows and directions can be set by hand for when the guess is wrong.
  */
-import { arrowKey, normalize } from './graph';
+import { arrowKey, indexChart, normalize } from './graph';
 import { ARROW_COLORS, type Arrow, type ArrowKind, type Box, type Chart, type NaturalText, type SideBox } from './types';
 
 /* ---------- reading lines ---------- */
@@ -302,8 +302,10 @@ export interface NLEdgeInfo extends NLEdgeText {
   headKey: string;
   /** The way it was set by hand, if it was. */
   forced?: Dir;
-  /** The way it points in the chart; null when it could not be drawn. */
+  /** The way it points in the chart; null when it could not be drawn, or runs sideways. */
   dir: Dir | null;
+  /** It runs sideways, between a box and the box beside it. */
+  level?: true;
   note?: string;
 }
 
@@ -388,6 +390,10 @@ function reaches(below: Map<string, Set<string>>, from: string, to: string): boo
  * from its line. Boxes and arrows the lines do not mention are left out.
  * `prevText` (the lines the base was built from) lets a box whose text was
  * just edited on its line keep its look.
+ *
+ * Lines put a box beside another only where the base already has it there:
+ * the sideways arrow between the two is kept while both are in one row and a
+ * line joins them, and it points the way that line does.
  */
 export function buildFromNL(text: string, settings: NLSettings, base: Chart, prevText?: string): NLBuild {
   const parsed = parseNL(text);
@@ -560,6 +566,8 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
     const was = oldExact.get(arrowKey({ from, to, up: e.dir === 'up' }));
     if (was) reused.add(was.id);
   }
+  const pairOf = (p: string, q: string) => [p, q].sort().join('|');
+  const oldBeside = new Map([...indexChart(old).placedBy.values()].map((a) => [pairOf(a.from, a.to), a]));
   const oldArrow = (from: string, to: string, up: boolean) => {
     const exact = oldExact.get(arrowKey({ from, to, up }));
     if (exact) return exact;
@@ -570,9 +578,20 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
   };
   const arrows: Arrow[] = [];
   for (const e of kept) {
-    if (!e.dir) continue;
     const t = idOf.get(e.tailKey)!;
     const h = idOf.get(e.headKey)!;
+    if (!e.dir) {
+      // Two boxes of one row: the arrow that holds one beside the other stays, once.
+      const beside = oldBeside.get(pairOf(t, h));
+      if (!beside || reused.has(beside.id)) continue;
+      reused.add(beside.id);
+      const { up: _up, color, ...rest } = beside;
+      const kind = e.kind ?? 'default';
+      arrows.push({ ...rest, kind, label: e.label ?? '', ...(t === beside.to ? { up: true as const } : {}), ...(color && color !== ARROW_COLORS[kind] ? { color } : {}) });
+      e.level = true;
+      delete e.note;
+      continue;
+    }
     const [from, to] = e.dir === 'down' ? [t, h] : [h, t];
     const was = oldArrow(from, to, e.dir === 'up');
     const arrow: Arrow = {
@@ -622,7 +641,7 @@ export function buildFreeingRows(
     const unpin = res.lines
       .filter((l) => onLine(l.line))
       .flatMap((l) => l.edges)
-      .filter((e) => e.dir === null && e.tailKey !== e.headKey && res.rowOf.get(e.tailKey) === res.rowOf.get(e.headKey))
+      .filter((e) => e.dir === null && !e.level && e.tailKey !== e.headKey && res.rowOf.get(e.tailKey) === res.rowOf.get(e.headKey))
       .flatMap((e) => [e.tailKey, e.headKey])
       .filter((k) => k in rows);
     if (!unpin.length) return res;
@@ -751,7 +770,8 @@ export function chartToNL(input: Chart, opts: { newBelow?: boolean } = {}): { nl
   // then rows, one box at a time from the top. When boxes already set still
   // come out wrong (others pushed above them), set every box: then each
   // arrow points the way the rows say.
-  const wantDir = new Map(arrows.map((a) => [pairKey(text.get(tailOf(a))!, text.get(headOf(a))!), a.up ? 'up' : 'down'] as const));
+  // (An arrow between two boxes of one row points neither way: the rows keep it.)
+  const wantDir = new Map(arrows.filter((a) => !a.side).map((a) => [pairKey(text.get(tailOf(a))!, text.get(headOf(a))!), a.up ? 'up' : 'down'] as const));
   const dirs: Record<string, Dir> = {};
   for (let round = 0; round <= wantDir.size; round++) {
     const res = buildFromNL(lines, { dirs, ...nb }, chart);

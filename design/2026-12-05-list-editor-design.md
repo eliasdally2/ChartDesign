@@ -38,8 +38,11 @@ setting, and fewer buttons. No change to exports: saving the chart is enough.
 - "No arrow" keeps the box where it is: the arrow is kept but hidden
   (`Arrow.hidden`), written to Mermaid as `~~~`.
 - One bar for the selected item, above the list so the iPad keyboard never
-  covers it: level up, level down, up, down, below, under, link, look (text,
-  colours, border, category of the box), delete. Enter adds an item below,
+  covers it: level up, level down, up, down, add, link, look (text, colours,
+  border, category of the box), delete. Add opens a menu of four places for
+  the new box, each with a picture and a line of words: below, under, to the
+  left, to the right. (Four buttons in the bar left no room for the names on
+  an iPad held upright.) Enter adds an item below,
   and on an empty item takes it a level up; Backspace on an empty item removes
   it; Tab / Shift+Tab change level on a keyboard.
 - Typing is read when an item is left: "+ " or "- " at the start is the
@@ -51,8 +54,14 @@ setting, and fewer buttons. No change to exports: saving the chart is enough.
   lower, with everything under it. Level up: it becomes the next item after
   its parent, one row higher. Delete: the items under it move up to its parent.
 - Add left / add right: a box in the same row beside the selected one, joined
-  to it by a sideways arrow (`Arrow.side`), or by none. Shown under its host
-  with ← / →.
+  to it by a sideways arrow (`Arrow.side`), or by none. Shown under its host,
+  before the boxes that hang from it, with ← / → for the way the arrow points.
+  The arrow points at the new box; its settings turn it round or hide it. One
+  box on each side at most, and a line of boxes only goes outwards. The label
+  stands above the line, between the two boxes; there are no note boxes on it.
+  Level up makes it an ordinary item after its host; deleting it gives the
+  boxes under it to its host. In "Type as lines" it is a line like any other,
+  and stays beside its host while both boxes are in one row.
 - Selecting an item selects its box on the chart, and the other way round.
 
 ## Prepare
@@ -95,5 +104,5 @@ screen go; their engines stay.
 - [x] B: outline model and operations (`src/model/outline.ts`, tests)
 - [x] C: List tab and new shell
 - [x] D: Prepare, terms replaced, formatting check
-- [ ] E: boxes beside a box
+- [x] E: boxes beside a box
 - [ ] F: e2e, README, Pages build, live check, review

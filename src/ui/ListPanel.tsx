@@ -3,8 +3,10 @@ import { indexChart, joinOf } from '../model/graph';
 import { boxKey } from '../model/nl';
 import { addSideBox, canMoveBox, removeArrow, removeBox, sideTree, updateArrow, updateBoxText } from '../model/ops';
 import {
+  addBesideItem,
   addChildItem,
   addItemAfter,
+  canAddBeside,
   canIndent,
   canOutdent,
   commitTyped,
@@ -19,10 +21,11 @@ import {
   setOwnArrow,
   type OutlineItem,
   type OutlineLink,
+  type Side,
 } from '../model/outline';
 import { duplicateTexts, joinSameText } from '../model/terms';
 import { ARROW_COLORS, ARROW_PALETTE, arrowColor, LINE_WIDTH, type Arrow, type ArrowKind, type Box, type Chart, type LineDash } from '../model/types';
-import { ArrowMark, boxCaption, Icon, type IconName, type Selection } from './controls';
+import { ArrowMark, boxCaption, Icon, usePopup, type IconName, type Selection } from './controls';
 import type { Apply } from './history';
 import { BoxLook, JoinLook } from './Look';
 import { TermSuggest, useTyping } from './TermSuggest';
@@ -48,9 +51,12 @@ const keepFocus = (e: React.SyntheticEvent) => e.preventDefault();
 
 const KIND_WORDS: Record<ArrowKind, string> = { default: 'plain', positive: 'stimulates', negative: 'inhibits' };
 
+/** The way an arrow points on the chart; sideways for one between a box and the box beside it. */
+const pointing = (a: Arrow): 'down' | 'up' | 'left' | 'right' => (a.side ? ((a.side === 'right') !== !!a.up ? 'right' : 'left') : a.up ? 'up' : 'down');
+
 function arrowWords(a: Arrow | undefined): string {
   if (!a || a.hidden) return 'No arrow';
-  const parts = [a.up ? 'Arrow up' : 'Arrow down'];
+  const parts = [a.side ? `Arrow to the ${pointing(a)}` : a.up ? 'Arrow up' : 'Arrow down'];
   if (a.kind !== 'default') parts.push(KIND_WORDS[a.kind]);
   if (a.line?.dash) parts.push(a.line.dash);
   return parts.join(', ');
@@ -168,6 +174,7 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
         onMove={(d) => sel && act(sel.box.id, (c) => moveItem(c, sel.box.id, d))}
         onAddBelow={() => sel && created(addItemAfter(commitTyped(chart, sel.box.id).chart, sel.box.id))}
         onAddUnder={() => sel && created(addChildItem(commitTyped(chart, sel.box.id).chart, sel.box.id))}
+        onAddBeside={(s) => sel && created(addBesideItem(commitTyped(chart, sel.box.id).chart, sel.box.id, s))}
         onLink={() => sel && setLinking(linking ? null : sel.box.id)}
         onLook={() => setLook(!look)}
         onDelete={() => {
@@ -274,6 +281,9 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
             <li>
               <Icon name="indent" /> <b>Level down</b> puts an item under the one above it: it gets an arrow from it.
             </li>
+            <li>
+              <Icon name="plus" /> <b>Add</b> also puts a box to the left or right of the selected one, in the same row.
+            </li>
             <li>The round button beside an item is its arrow: tap it for the direction, type, line and colour. The field on the right is the arrow’s label.</li>
             <li>
               While typing: start with <code>+ </code> or <code>- </code> for stimulates or inhibits, <code>(label)</code> for a label, and <code>A -&gt; B</code>{' '}
@@ -295,6 +305,7 @@ function Tool({
   on,
   disabled,
   danger,
+  menu,
   onClick,
 }: {
   icon: IconName;
@@ -303,6 +314,8 @@ function Tool({
   on?: boolean;
   disabled?: boolean;
   danger?: boolean;
+  /** It opens a menu, and `on` says the menu is open. */
+  menu?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -311,7 +324,7 @@ function Tool({
       className={`tool${on ? ' on' : ''}${danger ? ' danger' : ''}`}
       title={title}
       aria-label={title}
-      aria-pressed={on}
+      {...(menu ? { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!on } : { 'aria-pressed': on })}
       disabled={disabled}
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
@@ -320,6 +333,61 @@ function Tool({
       <Icon name={icon} size={18} />
       <span>{label}</span>
     </button>
+  );
+}
+
+/**
+ * The ways to add a box from the selected one, each with a picture and a line
+ * saying where the box goes: one button in the bar instead of four.
+ */
+function AddMenu(p: { chart: Chart; sel: OutlineItem | undefined; onAddBelow: () => void; onAddUnder: () => void; onAddBeside: (side: Side) => void }) {
+  const { open, setOpen, ref } = usePopup();
+  const { chart, sel } = p;
+  const id = sel?.box.id;
+  const beside = (s: Side) => {
+    const ok = !!id && canAddBeside(chart, id, s);
+    const note = ok
+      ? `A box on its ${s}, in the same row, with an arrow to it.`
+      : sel?.side && sel.side !== s
+        ? `The box it is beside is on its ${s}.`
+        : `There is a box on its ${s} already.`;
+    return { icon: `box-${s}` as IconName, label: `To the ${s}`, note, ok, run: () => p.onAddBeside(s) };
+  };
+  const choices = [
+    { icon: 'plus' as IconName, label: 'Below', note: 'The next item at the same level. Enter does this too.', ok: true, run: p.onAddBelow },
+    { icon: 'child' as IconName, label: 'Under', note: 'A box one level down, with an arrow from this one.', ok: true, run: p.onAddUnder },
+    beside('left'),
+    beside('right'),
+  ];
+  return (
+    <div className="bar-menu" ref={ref}>
+      <Tool icon="plus" label="Add" title="Add a box below, under or beside this one" menu on={open} disabled={!id} onClick={() => setOpen(!open)} />
+      {open && id && (
+        <div className="menu-list add-list" role="menu" aria-label="Add a box">
+          {choices.map((c) => (
+            <button
+              key={c.label}
+              type="button"
+              role="menuitem"
+              className="menu-item pictured"
+              disabled={!c.ok}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setOpen(false);
+                c.run();
+              }}
+            >
+              <Icon name={c.icon} size={22} />
+              <span className="menu-words">
+                <span className="menu-label">{c.label}</span>
+                <span className="menu-note">{c.note}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -333,6 +401,7 @@ function ListBar(p: {
   onMove: (d: -1 | 1) => void;
   onAddBelow: () => void;
   onAddUnder: () => void;
+  onAddBeside: (side: Side) => void;
   onLink: () => void;
   onLook: () => void;
   onDelete: () => void;
@@ -355,8 +424,7 @@ function ListBar(p: {
       <Tool icon="up" label="Up" title="Move up among the items of its level" disabled={!item || !canMoveBox(chart, item, -1)} onClick={() => p.onMove(-1)} />
       <Tool icon="down" label="Down" title="Move down among the items of its level" disabled={!item || !canMoveBox(chart, item, 1)} onClick={() => p.onMove(1)} />
       <span className="bar-sep" />
-      <Tool icon="plus" label="Below" title="Add an item below, at the same level (Enter)" disabled={!id} onClick={p.onAddBelow} />
-      <Tool icon="child" label="Under" title="Add an item under this one, with an arrow from it" disabled={!id} onClick={p.onAddUnder} />
+      <AddMenu chart={chart} sel={sel} onAddBelow={p.onAddBelow} onAddUnder={p.onAddUnder} onAddBeside={p.onAddBeside} />
       <Tool icon="link" label="Link" title="Draw another arrow from this box to any other box" on={p.linking} disabled={!id || only} onClick={p.onLink} />
       <Tool icon="look" label="Look" title="Text size, colours and border of this box" on={p.look} disabled={!id} onClick={p.onLook} />
       <span className="bar-sep" />
@@ -464,12 +532,12 @@ function ItemRow(p: RowProps) {
             type="button"
             className={`li-arrow${p.open ? ' open' : ''}`}
             aria-expanded={p.open}
-            aria-label={`${arrowWords(a)}: change the arrow into “${boxCaption(it.box, 24)}”`}
-            title={`${arrowWords(a)}. Tap to change it.`}
+            aria-label={`${arrowWords(a)}${it.side ? `, box on the ${it.side} of the one above` : ''}: change the arrow into “${boxCaption(it.box, 24)}”`}
+            title={`${arrowWords(a)}. ${it.side ? `This box is on the ${it.side} of the one it is listed under, in the same row. ` : ''}Tap to change it.`}
             onClick={p.onArrow}
           >
             <ArrowMark
-              dir={!shown ? 'none' : a.up ? 'up' : 'down'}
+              dir={!shown ? 'none' : pointing(a)}
               kind={a?.kind}
               color={a ? arrowColor(a) : undefined}
               dash={a?.line?.dash}
@@ -487,7 +555,7 @@ function ItemRow(p: RowProps) {
           data-spot={`box:${id}`}
           value={it.box.text}
           rows={1}
-          placeholder={p.first ? 'Type the first box…' : it.parent ? 'Box under the one above…' : 'Box…'}
+          placeholder={p.first ? 'Type the first box…' : it.side ? `Box on the ${it.side}…` : it.parent ? 'Box under the one above…' : 'Box…'}
           aria-label={`Item ${boxCaption(it.box, 30)}, level ${it.depth + 1}`}
           enterKeyHint="next"
           readOnly={picking}
@@ -672,6 +740,21 @@ function ArrowCard({
   const dir = !shown ? 'none' : arrow.up ? 'up' : 'down';
   const idx = useMemo(() => indexChart(chart), [chart]);
   const parent = it.parent ? idx.boxById.get(it.parent) : undefined;
+  /** For the arrow of a box beside another: the side that box is on. */
+  const side = own ? it.side : undefined;
+  const there = `“${boxCaption(parent, 18)}”`;
+  // "Down" is from the other box to this one, "up" the way back: sideways, that is towards this box's side or away from it.
+  const dirs: readonly (readonly ['down' | 'up' | 'none', 'down' | 'up' | 'left' | 'right' | 'none', string, string])[] = side
+    ? [
+        [side === 'left' ? 'down' : 'up', 'left', 'Left', side === 'left' ? `Points left, from ${there} to this box` : `Points left, from this box to ${there}`],
+        [side === 'left' ? 'up' : 'down', 'right', 'Right', side === 'left' ? `Points right, from this box to ${there}` : `Points right, from ${there} to this box`],
+        ['none', 'none', 'No arrow', `No line is drawn; the box stays beside ${there}`],
+      ]
+    : [
+        ['down', 'down', 'Down', 'Points down, from the box above to this one'],
+        ['up', 'up', 'Up', 'Points up, from this box to the one above'],
+        ['none', 'none', 'No arrow', 'No line is drawn; the box keeps its place under the one above'],
+      ];
   const setDir = (d: 'down' | 'up' | 'none') => {
     const next = setOwnArrow(chart, id, { dir: d });
     if (next === chart) return;
@@ -698,8 +781,8 @@ function ArrowCard({
         <b>
           {own
             ? dir === 'up'
-              ? `Arrow from “${boxCaption(it.box, 18)}” up to “${boxCaption(parent, 18)}”`
-              : `Arrow from “${boxCaption(parent, 18)}” to “${boxCaption(it.box, 18)}”`
+              ? `Arrow from “${boxCaption(it.box, 18)}” ${side ? '' : 'up '}to ${there}`
+              : `Arrow from ${there} to “${boxCaption(it.box, 18)}”`
             : `Arrow from “${boxCaption(it.box, 18)}” to “${boxCaption(other, 18)}”`}
         </b>
         <span className="spacer" />
@@ -711,15 +794,9 @@ function ArrowCard({
         <div className="ac-row">
           <span className="ac-name">Direction</span>
           <div className="seg" role="radiogroup" aria-label="Arrow direction">
-            {(
-              [
-                ['down', 'Down', 'Points down, from the box above to this one'],
-                ['up', 'Up', 'Points up, from this box to the one above'],
-                ['none', 'No arrow', 'No line is drawn; the box keeps its place under the one above'],
-              ] as const
-            ).map(([d, text, title]) => (
+            {dirs.map(([d, mark, text, title]) => (
               <button key={d} type="button" role="radio" aria-checked={dir === d} className={dir === d ? 'on' : ''} title={title} onClick={() => setDir(d)}>
-                <ArrowMark dir={d} size={16} color="currentColor" /> {text}
+                <ArrowMark dir={mark} size={16} color="currentColor" /> {text}
               </button>
             ))}
           </div>
@@ -740,7 +817,7 @@ function ArrowCard({
                   title={k.title}
                   onClick={() => set({ kind: k.kind, color: undefined })}
                 >
-                  <ArrowMark dir="down" kind={k.kind} color={ARROW_COLORS[k.kind]} size={16} /> {k.text}
+                  <ArrowMark dir={arrow.side ? pointing(arrow) : 'down'} kind={k.kind} color={ARROW_COLORS[k.kind]} size={16} /> {k.text}
                 </button>
               ))}
             </div>
@@ -796,7 +873,8 @@ function ArrowCard({
               ))}
             </div>
           </div>
-          <div className="ac-row notes">
+          {/* A sideways arrow has its label between its two boxes: no room for note boxes there. */}
+          {!arrow.side && <div className="ac-row notes">
             <span className="ac-name">Notes</span>
             <div className="ac-notes">
               {notes.map((n) => (
@@ -826,12 +904,16 @@ function ArrowCard({
                 <Icon name="plus" /> Note box beside the label
               </button>
             </div>
-          </div>
+          </div>}
         </>
       ) : (
         own && (
           <p className="hint ac-hint">
-            {arrow ? 'No line is drawn. The box keeps its place under the one above.' : 'This box has no arrow from the one above. Pick Down or Up to draw one.'}
+            {side
+              ? `No line is drawn. The box stays on the ${side} of ${there}.`
+              : arrow
+                ? 'No line is drawn. The box keeps its place under the one above.'
+                : 'This box has no arrow from the one above. Pick Down or Up to draw one.'}
           </p>
         )
       )}

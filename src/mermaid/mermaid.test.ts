@@ -17,6 +17,7 @@ import {
   updateCategory,
   updateSideBoxKind,
 } from '../model/ops';
+import { normalize } from '../model/graph';
 import { buildFromNL, nlInSync, pairKey } from '../model/nl';
 import { setTermInfo } from '../model/terms';
 import type { Chart } from '../model/types';
@@ -26,7 +27,7 @@ const strip = (c: Chart) => ({
   name: c.name,
   rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category }))),
   categories: c.categories,
-  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line, color: a.color, hidden: a.hidden })),
+  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line, color: a.color, hidden: a.hidden, side: a.side })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
     return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}${a.up ? ' up' : ''}`, category: s.category, target: s.target, level: s.level };
@@ -361,5 +362,49 @@ describe('arrow colours and hidden arrows in the file', () => {
     expect(chart.arrows[0]).toMatchObject({ kind: 'default', color: '#8250df' });
     expect(chart.arrows[1].kind).toBe('negative');
     expect(chart.arrows[1].color).toBeUndefined();
+  });
+});
+
+describe('a box beside a box in the file', () => {
+  const beside = (): Chart => {
+    const c = emptyChart();
+    return normalize({
+      ...c,
+      rows: [
+        { id: 'r1', boxes: [{ id: 'A', text: 'A', style: {} }] },
+        { id: 'r2', boxes: ['L', 'H', 'S', 'T'].map((id) => ({ id, text: id, style: {} })) },
+        { id: 'r3', boxes: [{ id: 'K', text: 'K', style: {} }] },
+      ],
+      arrows: [
+        { id: 'e1', from: 'A', to: 'H', kind: 'default', label: '' },
+        { id: 'e2', from: 'H', to: 'S', kind: 'positive', label: 'raises', side: 'right' },
+        { id: 'e3', from: 'H', to: 'L', kind: 'negative', label: '', side: 'left', up: true, color: '#2563eb' },
+        { id: 'e4', from: 'S', to: 'T', kind: 'default', label: '', side: 'right', hidden: true },
+        { id: 'e5', from: 'S', to: 'K', kind: 'default', label: '' },
+      ],
+    });
+  };
+
+  it('comes back on the same side, pointing the same way', () => {
+    const c = beside();
+    expect(c.arrows.filter((a) => a.side)).toHaveLength(3);
+    const back = fromMermaid(toMermaid(c));
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('is written as an ordinary link, the way it points', () => {
+    const text = toMermaid(beside());
+    expect(text).toContain('H -->|"⊕ raises"| S');
+    expect(text).toContain('L -->|"⊖"| H');
+    expect(text).toContain('S ~~~ T');
+  });
+
+  it('is an arrow no longer when the file puts its boxes in different rows', () => {
+    const text = toMermaid(beside()).replace('%% cd:rows [["A"],["L","H","S","T"],["K"]]', '%% cd:rows [["A"],["L","H","T"],["S","K"]]');
+    const back = fromMermaid(text).chart;
+    const hs = back.arrows.find((a) => a.from === 'H' && a.to === 'S')!;
+    expect(hs.side).toBeUndefined();
+    expect(hs.label).toBe('raises');
   });
 });

@@ -315,7 +315,16 @@ function EdgeDir({
 }) {
   const set = nl.dirs?.[pairKey(edge.tail, edge.head)];
   const sym = edge.kind === 'positive' ? ' ⊕' : edge.kind === 'negative' ? ' ⊖' : '';
-  const now = edge.dir === 'up' ? '↑' : edge.dir === 'down' ? '↓' : '–';
+  const now = edge.level ? '→' : edge.dir === 'up' ? '↑' : edge.dir === 'down' ? '↓' : '–';
+  if (edge.level) {
+    // Sideways, between a box and the box beside it: there is no up or down to choose.
+    return (
+      <span className={`nl-edge ${edge.kind ?? 'default'}`} title={`“${edge.head}” is beside “${edge.tail}” in its row${edge.label ? `. Label: ${edge.label}` : ''}`}>
+        {now}
+        {sym}
+      </span>
+    );
+  }
   return (
     <span className={`nl-edge ${edge.kind ?? 'default'} ${set ? 'pinned' : ''}`}>
       <select

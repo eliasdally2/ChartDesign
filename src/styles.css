@@ -1485,12 +1485,47 @@ details.ai-part > summary {
   background: var(--panel);
 }
 .list-bar {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 1px;
   padding: 4px 6px;
   border-bottom: 1px solid var(--border);
   flex: none;
+}
+/* The Add button and its menu, which opens under the bar across its width. */
+.bar-menu {
+  flex: 1 1 auto;
+  min-width: 30px;
+  max-width: 84px;
+  display: flex;
+}
+.bar-menu .tool {
+  max-width: none;
+}
+.list-bar .add-list {
+  left: 6px;
+  right: auto;
+  top: calc(100% + 4px);
+  width: min(340px, calc(100% - 12px));
+}
+.menu-item.pictured {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+}
+.menu-item.pictured > svg {
+  flex: none;
+  color: var(--accent);
+}
+.menu-item.pictured:disabled > svg {
+  color: inherit;
+}
+.menu-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .list-bar .tool {
   flex: 1 1 auto;

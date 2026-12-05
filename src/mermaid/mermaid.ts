@@ -8,7 +8,8 @@
  * box is an ordinary node tied to its arrow's box by an invisible `~~~` link,
  * written after every real arrow so `linkStyle` numbers stay right. A hidden
  * arrow is an invisible link too, in its own place among the arrows, and
- * `%% cd:arrow` keeps what a link cannot say (an arrow's own colour, hidden).
+ * `%% cd:arrow` keeps what a link cannot say (an arrow's own colour, hidden,
+ * and for a box beside another the side it sits on).
  *
  * fromMermaid() reads that back, and also reads ordinary hand-written
  * flowcharts: nodes, arrows, labels, shapes, `style`, `classDef`/`class`.
@@ -127,10 +128,17 @@ export function toMermaid(chart: Chart): string {
     // What terms stand for, and their other names.
     out.push(`%% cd:terms ${JSON.stringify(c.terms)}`);
   }
-  // By the arrow's place among the links: its own colour, and 1 when hidden.
-  const extra: Record<string, { color?: string; hidden?: 1 }> = {};
+  // By the arrow's place among the links: its own colour, 1 when hidden, and
+  // for a sideways arrow the side its second box sits on (`back`: the link
+  // is written from that box to its host).
+  const extra: Record<string, { color?: string; hidden?: 1; side?: 'left' | 'right'; back?: 1 }> = {};
   c.arrows.forEach((a, i) => {
-    if (a.color || a.hidden) extra[i] = { ...(a.color ? { color: a.color } : {}), ...(a.hidden ? { hidden: 1 as const } : {}) };
+    if (!a.color && !a.hidden && !a.side) return;
+    extra[i] = {
+      ...(a.color ? { color: a.color } : {}),
+      ...(a.hidden ? { hidden: 1 as const } : {}),
+      ...(a.side ? { side: a.side, ...(a.up ? { back: 1 as const } : {}) } : {}),
+    };
   });
   if (Object.keys(extra).length) out.push(`%% cd:arrow ${JSON.stringify(extra)}`);
 
@@ -438,7 +446,7 @@ export function fromMermaid(src: string): ImportResult {
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
   let metaTerms: Record<string, TermInfo> | undefined;
-  let metaArrow: Record<string, { color?: unknown; hidden?: unknown }> = {};
+  let metaArrow: Record<string, { color?: unknown; hidden?: unknown; side?: unknown; back?: unknown }> = {};
   for (const line of text.split('\n')) {
     const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms|arrow)\s+(.*)$/.exec(line);
     if (!m) continue;
@@ -653,9 +661,12 @@ export function fromMermaid(src: string): ImportResult {
   edges.forEach((e) => {
     const rTail = rowOf.get(e.from)!;
     const rTip = rowOf.get(e.to)!;
-    // Down or up across any number of rows; never within one row.
-    const up = rTip < rTail;
-    if (rTip === rTail) {
+    // Down or up across any number of rows; within one row only where
+    // ChartDesign saved which side the second box sits on.
+    const saved = metaArrow[e.index];
+    const side = rTip === rTail && (saved?.side === 'left' || saved?.side === 'right') ? saved.side : undefined;
+    const up = side ? !!saved?.back : rTip < rTail;
+    if (rTip === rTail && !side) {
       dropped++;
       return;
     }
@@ -697,6 +708,7 @@ export function fromMermaid(src: string): ImportResult {
       ...(line ? { line } : {}),
       ...(color ? { color } : {}),
       ...(e.hidden ? { hidden: true as const } : {}),
+      ...(side ? { side } : {}),
     });
   });
   if (dropped) {

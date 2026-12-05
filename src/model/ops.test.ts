@@ -300,3 +300,22 @@ describe('arrow colour and hidden arrows', () => {
     expect('hidden' in back.arrows.find((a) => a.id === 'B>C')!).toBe(false);
   });
 });
+
+describe('a sideways arrow', () => {
+  const beside = (): Chart =>
+    normalize({ ...chain(), rows: [{ id: 'r1', boxes: ['A', 'S'].map((id) => ({ id, text: id, style: {} })) }], arrows: [{ id: 'A>S', from: 'A', to: 'S', kind: 'default', label: '', side: 'right' }] });
+
+  it('is turned round where it is, and keeps its host', () => {
+    const c = updateArrow(beside(), 'A>S', { up: true });
+    expect(c.arrows).toEqual([{ id: 'A>S', from: 'A', to: 'S', kind: 'default', label: '', side: 'right', up: true }]);
+    expect(updateArrow(c, 'A>S', { up: false }).arrows[0].up).toBeUndefined();
+    expect(updateArrow(beside(), 'A>S', { from: 'S' })).toEqual(beside());
+  });
+
+  it('has no note boxes', () => {
+    const c = beside();
+    expect(addSideBox(c, 'A>S', 'note')).toEqual({ chart: c, boxId: '' });
+    const forced = normalize({ ...c, sideBoxes: [{ id: 's1', text: 'note', style: {}, arrowId: 'A>S', kind: 'default' }] });
+    expect(forced.sideBoxes).toEqual([]);
+  });
+});

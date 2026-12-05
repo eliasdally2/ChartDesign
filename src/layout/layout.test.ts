@@ -129,7 +129,16 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
     const [tailBox, headBox] = a.up ? [lower, upper] : [upper, lower];
     const tailEdge = edgeOf(first, tailBox);
     const tipEdge = edgeOf(last, headBox);
-    if (a.loop) {
+    if (a.beside) {
+      // Sideways: straight from one box's side into the facing side of the other, level with their middles.
+      const rightwards = tailBox.x < headBox.x;
+      expect(a.points).toHaveLength(2);
+      expect(tailEdge, `${a.id} leaves its box`).toBe(rightwards ? 'right' : 'left');
+      expect(tipEdge, `${a.id} enters its box`).toBe(rightwards ? 'left' : 'right');
+      expect(first.y).toBeCloseTo(tailBox.y + tailBox.height / 2, 6);
+      expect(last.y).toBeCloseTo(first.y, 6);
+      expect(lower.x > upper.x ? 'right' : 'left').toBe(a.beside);
+    } else if (a.loop) {
       expect(['bottom', 'left', 'right'], `${a.id} leaves its box`).toContain(tailEdge);
       expect(['top', 'left', 'right'], `${a.id} enters its box`).toContain(tipEdge);
     } else {
@@ -1103,5 +1112,184 @@ describe('arrow colours and hidden arrows', () => {
     expect(joinOf(indexChart(h), 'C')).toBeNull();
     expect(h.rows[1].boxes[0].join).toBeUndefined();
     expect(lay(h).joins).toHaveLength(0);
+  });
+});
+
+describe('a box beside a box', () => {
+  type Side = 'left' | 'right';
+  /** `c` with a sideways arrow: `to` sits on that side of `from`. */
+  const withSide = (c: Chart, from: string, to: string, side: Side, more: Partial<Arrow> = {}): Chart => ({
+    ...c,
+    arrows: [...c.arrows, { id: `${from}>${to}`, from, to, kind: 'default', label: '', side, ...more }],
+  });
+  const pair = (side: Side, more: Partial<Arrow> = {}) => withSide(mk([['A'], ['H', 'S']], [['A', 'H']]), 'H', 'S', side, more);
+  const box = (l: Layout, id: string) => l.boxes.find((b) => b.id === id)!;
+  const arrowOf = (l: Layout, id: string) => l.arrows.find((a) => a.id === id)!;
+  const headAt = (l: Layout, p: Pt) => l.heads.find((h) => Math.abs(h.x - p.x) < 1e-6 && Math.abs(h.y - p.y) < 1e-6);
+
+  it('sits in the row of its host, on its side, with room for the arrow between them', () => {
+    for (const side of ['left', 'right'] as const) {
+      const c = pair(side);
+      const l = lay(c);
+      const h = box(l, 'H');
+      const s = box(l, 'S');
+      expect(s.row).toBe(h.row);
+      expect(s.y).toBe(h.y);
+      const gap = side === 'right' ? s.x - (h.x + h.width) : h.x - (s.x + s.width);
+      expect(gap).toBeGreaterThanOrEqual(METRICS.besideGap - 0.01);
+      checkInvariants(l, c, { strictLabels: true });
+    }
+  });
+
+  it('leaves the box above centred over the host, not over the pair', () => {
+    const l = lay(pair('right'));
+    expect(box(l, 'A').cx).toBeCloseTo(box(l, 'H').cx, 6);
+  });
+
+  it('is joined by a straight arrow between the facing sides, pointing at it', () => {
+    const l = lay(pair('right'));
+    const h = box(l, 'H');
+    const s = box(l, 'S');
+    const a = arrowOf(l, 'H>S');
+    expect(a.beside).toBe('right');
+    expect(a.points).toEqual([
+      { x: h.x + h.width + h.style.strokeWidth / 2, y: h.y + h.height / 2 },
+      { x: s.x - s.style.strokeWidth / 2, y: s.y + s.height / 2 },
+    ]);
+    expect(headAt(l, a.points[1])).toMatchObject({ dir: 'right', shape: 'arrow' });
+    expect(l.heads.filter((hd) => hd.dir === 'right')).toHaveLength(1);
+  });
+
+  it('points back at the host when turned round, and left for a box on the left', () => {
+    const back = lay(pair('right', { up: true }));
+    const a = arrowOf(back, 'H>S');
+    expect(a.up).toBe(true);
+    expect(edgeOf(a.points[0], box(back, 'S'))).toBe('left');
+    expect(edgeOf(a.points[1], box(back, 'H'))).toBe('right');
+    expect(headAt(back, a.points[1])?.dir).toBe('left');
+    const left = lay(pair('left'));
+    const b = arrowOf(left, 'H>S');
+    expect(b.beside).toBe('left');
+    expect(edgeOf(b.points[0], box(left, 'H'))).toBe('left');
+    expect(edgeOf(b.points[1], box(left, 'S'))).toBe('right');
+    expect(headAt(left, b.points[1])?.dir).toBe('left');
+  });
+
+  it('ends in a flat bar when it inhibits, in its own colour and line', () => {
+    const c = pair('right', { kind: 'negative', line: { dash: 'dashed' }, color: '#2563eb' });
+    const l = lay(c);
+    const a = arrowOf(l, 'H>S');
+    expect(headAt(l, a.points[1])).toMatchObject({ dir: 'right', shape: 'bar', color: '#2563eb' });
+    const seg = l.segments.find((s) => s.y1 === s.y2 && Math.abs(s.y1 - a.points[0].y) < 1e-6)!;
+    expect(seg).toMatchObject({ color: '#2563eb', dash: 'dashed' });
+    checkInvariants(l, c, { strictLabels: true });
+  });
+
+  it('draws nothing when it is hidden, and the box stays beside its host', () => {
+    const c = pair('right', { hidden: true, label: 'not shown' });
+    const l = lay(c);
+    expect(l.arrows.map((a) => a.id)).toEqual(['A>H']);
+    expect(l.heads).toHaveLength(1);
+    expect(box(l, 'S').y).toBe(box(l, 'H').y);
+    expect(box(l, 'S').x).toBeGreaterThanOrEqual(box(l, 'H').x + box(l, 'H').width + METRICS.hGap - 0.01);
+    expect(box(l, 'A').cx).toBeCloseTo(box(l, 'H').cx, 6);
+    checkInvariants(l, c, { strictLabels: true });
+  });
+
+  it('carries its label above the line, between the two boxes, which move apart for it', () => {
+    for (const side of ['left', 'right'] as const) {
+      const c = pair(side, { kind: 'positive', label: 'raises the set point' });
+      const l = lay(c);
+      const [lo, hi] = side === 'right' ? [box(l, 'H'), box(l, 'S')] : [box(l, 'S'), box(l, 'H')];
+      const lb = arrowOf(l, 'H>S').label!;
+      expect(lb.lines.join(' ')).toBe('raises the set point');
+      expect(lb.symbol?.kind).toBe('positive');
+      expect(lb.x).toBeGreaterThan(lo.x + lo.width);
+      expect(lb.x + lb.width).toBeLessThan(hi.x);
+      expect(lb.x + lb.width / 2).toBeCloseTo((lo.x + lo.width + hi.x) / 2, 6);
+      expect(lb.y + lb.height).toBeLessThan(lo.y + lo.height / 2);
+      // The symbol and the text stand inside the label's own space.
+      expect(lb.symbol!.cx - lb.symbol!.r).toBeGreaterThanOrEqual(lb.x - 1e-6);
+      expect(lb.textX).toBeGreaterThan(lb.symbol!.cx + lb.symbol!.r);
+      expect(lb.textAnchor).toBe('start');
+      checkInvariants(l, c, { strictLabels: true });
+    }
+  });
+
+  it('keeps a tall label clear of the lines and labels above the row', () => {
+    let c = pair('right', { label: 'one two three four five six seven eight nine ten eleven twelve thirteen' });
+    c = { ...c, settings: { ...c.settings, maxLabelWidth: 70 } };
+    c = { ...c, arrows: c.arrows.map((a) => (a.id === 'A>H' ? { ...a, label: 'a fairly long label of its own' } : a)) };
+    // A line around the outside into the host, and one into the box beside it.
+    c = { ...c, rows: [...c.rows, { id: 'r9', boxes: [{ id: 'Z', text: 'Z', style: {} }] }] };
+    c = { ...c, arrows: [...c.arrows, { id: 'H>Z', from: 'H', to: 'Z', kind: 'default', label: '' }, { id: 'A>Z', from: 'A', to: 'Z', kind: 'default', label: '', up: true }, { id: 'A>S', from: 'A', to: 'S', kind: 'default', label: 'also' }] };
+    const l = lay(c);
+    const lb = arrowOf(l, 'H>S').label!;
+    expect(lb.lines.length).toBeGreaterThan(3);
+    expect(lb.y).toBeLessThan(box(l, 'H').y);
+    checkInvariants(l, c, { strictLabels: true });
+  });
+
+  it('keeps what is under the host and what is under the box beside it apart, each centred over its own', () => {
+    for (const side of ['left', 'right'] as const) {
+      let c = mk([['H', 'S'], ['h1', 'h2', 'h3', 's1', 's2']], [['H', 'h1'], ['H', 'h2'], ['H', 'h3'], ['S', 's1'], ['S', 's2']]);
+      c = withSide(c, 'H', 'S', side);
+      const l = lay(c);
+      checkInvariants(l, c, { strictLabels: true });
+      expect(box(l, 'H').cx).toBeCloseTo(box(l, 'h2').cx, 6);
+      expect(box(l, 'S').cx).toBeCloseTo((box(l, 's1').cx + box(l, 's2').cx) / 2, 6);
+      if (side === 'right') expect(box(l, 's1').x).toBeGreaterThan(box(l, 'h3').x + box(l, 'h3').width);
+      else expect(box(l, 's2').x + box(l, 's2').width).toBeLessThan(box(l, 'h1').x);
+    }
+  });
+
+  it('goes on in a line, each box joined to the next', () => {
+    let c = mk([['A'], ['H', 'S', 'T']], [['A', 'H']]);
+    c = withSide(withSide(c, 'H', 'S', 'right', { label: 'then' }), 'S', 'T', 'right', { kind: 'negative' });
+    const l = lay(c);
+    checkInvariants(l, c, { strictLabels: true });
+    expect(box(l, 'S').x).toBeGreaterThan(box(l, 'H').x);
+    expect(box(l, 'T').x).toBeGreaterThan(box(l, 'S').x);
+    expect(l.arrows.filter((a) => a.beside).map((a) => a.id)).toEqual(['H>S', 'S>T']);
+  });
+
+  it('is drawn in the picture: a line, an arrowhead and the label', () => {
+    const scene = buildScene(lay(pair('right', { label: 'acts on' })));
+    const label = scene.groups.find((g) => g.key === 'label-H>S')!;
+    expect(label.ref).toEqual({ type: 'arrow', id: 'H>S' });
+    expect(label.prims.some((p) => p.tag === 'text' && p.text === 'acts on')).toBe(true);
+  });
+
+  it('holds the rules for random charts with boxes beside boxes', () => {
+    const kinds = ['default', 'positive', 'negative'] as const;
+    for (let seed = 1; seed <= 150; seed++) {
+      const rand = rng(seed * 31 + 7);
+      let c = normalize(seed % 3 ? randomFull(seed) : randomDag(seed));
+      const hosts = c.rows.flatMap((r) => r.boxes.map((b) => b.id)).filter(() => rand() < 0.35);
+      let n = 0;
+      for (const host of hosts) {
+        const r = c.rows.findIndex((row) => row.boxes.some((b) => b.id === host));
+        const id = `s${++n}`;
+        const side: Side = rand() < 0.5 ? 'left' : 'right';
+        c = { ...c, rows: c.rows.map((row, i) => (i === r ? { ...row, boxes: [...row.boxes, { id, text: randomText(rand, 4), style: {} }] } : row)) };
+        c = withSide(c, host, id, side, {
+          kind: kinds[Math.floor(rand() * 3)],
+          label: rand() < 0.5 ? randomText(rand, 5) : '',
+          ...(rand() < 0.3 ? { up: true as const } : {}),
+          ...(rand() < 0.15 ? { hidden: true as const } : {}),
+        });
+        // Some go on in a line, some have boxes under them.
+        if (rand() < 0.3) {
+          const more = `s${++n}`;
+          c = { ...c, rows: c.rows.map((row, i) => (i === r ? { ...row, boxes: [...row.boxes, { id: more, text: randomText(rand, 3), style: {} }] } : row)) };
+          c = withSide(c, id, more, side, { label: rand() < 0.5 ? randomText(rand, 2) : '' });
+        }
+        if (rand() < 0.4) c = addChildBox(normalize(c), id, randomText(rand, 4)).chart;
+      }
+      c = normalize(c);
+      const l = lay(c);
+      expect(l.arrows.filter((a) => a.beside).length, `seed ${seed}`).toBe(c.arrows.filter((a) => a.side && !a.hidden).length);
+      checkInvariants(l, c, { strictLabels: false });
+    }
   });
 });

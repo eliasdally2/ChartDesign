@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
-import { boxAtCaret, buildFromNL, chartToNL, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
+import { boxAtCaret, boxKey, buildFreeingRows, buildFromNL, chartToNL, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
 import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
+import { addBesideItem, setOwnArrow } from './outline';
 import type { Chart } from './types';
-import { randomFull } from '../test/randomCharts';
+import { randomFull, rng } from '../test/randomCharts';
 
 const build = (text: string, settings = {}, base: Chart = emptyChart(), prev?: string) => buildFromNL(text, settings, base, prev);
 /** Rows as lists of box texts. */
@@ -381,6 +382,99 @@ describe('writing lines from a chart', () => {
     const nl = roundTrip(c);
     expect(nl.text).toContain('Blood glucose falls → (inhibit: feedback) High blood glucose');
     expect(nl.rows).toEqual({ note: 4 });
+  });
+});
+
+describe('a box beside a box, in the lines', () => {
+  /** A over B, and X on the right of B with a green arrow to it labelled "via". */
+  const beside = () => {
+    const base = build('A → B').chart!;
+    const b = base.rows[1].boxes[0].id;
+    const res = addBesideItem(base, b, 'right', 'X');
+    return { chart: setOwnArrow(res.chart, res.boxId, { kind: 'positive', label: 'via', color: '#7c3aed' }), b, x: res.boxId };
+  };
+  const side = (c: Chart) => c.arrows.find((a) => a.side);
+  const notes = (res: ReturnType<typeof buildFromNL>) => res.lines.flatMap((l) => l.edges).map((e) => e.note ?? '');
+
+  it('is written as a line, and stays beside its host when the lines are built again', () => {
+    const { chart } = beside();
+    const { nl } = chartToNL(chart);
+    expect(nl.text.split('\n')).toEqual(['A → B', 'B → (stimulate: via) X']);
+    const res = buildFromNL(nl.text, nl, chart);
+    expect(rows(res.chart!)).toEqual([['A'], ['B', 'X']]);
+    expect(side(res.chart!)).toEqual(side(chart));
+    expect(notes(res)).toEqual(['', '']);
+    expect(nlInSync(res.chart!)).toBe(true);
+    expect(nl.sig).toBe(nlSignature(chart));
+  });
+
+  it('keeps the way it points: a line from the box back to its host', () => {
+    const { chart, b, x } = beside();
+    const turned = setOwnArrow(chart, x, { dir: 'up' });
+    const { nl } = chartToNL(turned);
+    expect(nl.text.split('\n')).toEqual(['A → B', 'X → (stimulate: via) B']);
+    const back = buildFromNL(nl.text, nl, turned).chart!;
+    expect(rows(back)).toEqual([['A'], ['B', 'X']]);
+    expect(side(back)).toMatchObject({ from: b, to: x, side: 'right', up: true });
+  });
+
+  it('takes its type, label and direction from its line', () => {
+    const { chart, b, x } = beside();
+    const { nl } = chartToNL(chart);
+    const changed = buildFromNL('A → B\nB → (inhibit: blocks) X', nl, chart).chart!;
+    expect(side(changed)).toEqual({ ...side(chart)!, kind: 'negative', label: 'blocks' });
+    const turned = buildFromNL('A → B\nX → B', nl, chart).chart!;
+    expect(side(turned)).toEqual({ id: side(chart)!.id, from: b, to: x, kind: 'default', label: '', side: 'right', up: true, color: '#7c3aed' });
+    expect(rows(turned)).toEqual([['A'], ['B', 'X']]);
+  });
+
+  it('goes when its line goes; a second arrow between the two cannot be drawn', () => {
+    const { chart } = beside();
+    const { nl } = chartToNL(chart);
+    const gone = buildFromNL('A → B\nX', nl, chart).chart!;
+    expect(gone.arrows.some((a) => a.side)).toBe(false);
+    expect(rows(gone)).toEqual([['A'], ['B', 'X']]);
+    const two = buildFromNL(`${nl.text}\nX → B`, nl, chart);
+    expect(side(two.chart!)).toEqual(side(chart));
+    expect(two.chart!.arrows).toHaveLength(2);
+    expect(notes(two).slice(0, 2)).toEqual(['', '']);
+    expect(notes(two)[2]).toMatch(/row 2/);
+  });
+
+  it('is left where it is when rows set by hand are freed', () => {
+    const { chart } = beside();
+    const { nl } = chartToNL(chart);
+    const res = buildFreeingRows(nl.text, nl, chart, nl.text);
+    expect(rows(res.chart!)).toEqual([['A'], ['B', 'X']]);
+    expect(side(res.chart!)).toEqual(side(chart));
+  });
+
+  it('stays beside its host in random charts written as lines and built again', () => {
+    for (let seed = 1; seed <= 120; seed++) {
+      const rand = rng(seed);
+      let c = normalize(randomFull(seed));
+      for (let n = 0; n < 3; n++) {
+        const all = c.rows.flatMap((r) => r.boxes);
+        const host = all[Math.floor(rand() * all.length)].id;
+        const res = addBesideItem(c, host, rand() < 0.5 ? 'left' : 'right', 'beside');
+        if (!res.boxId) continue;
+        c = setOwnArrow(res.chart, res.boxId, rand() < 0.3 ? { dir: 'up' } : rand() < 0.2 ? { dir: 'none' } : { label: rand() < 0.5 ? 'via' : '' });
+      }
+      for (const b of c.rows.flatMap((r) => r.boxes)) c = updateBoxText(c, b.id, `${b.text} ${b.id}`);
+      c = normalize(c);
+      const { nl } = chartToNL(c);
+      const back = buildFromNL(nl.text, nl, c).chart!;
+      const byId = (x: Chart) => [...x.arrows].sort((p, q) => p.id.localeCompare(q.id));
+      expect(back.rows.map((r) => r.boxes.map((b) => b.id)), `seed ${seed}`).toEqual(c.rows.map((r) => r.boxes.map((b) => b.id)));
+      expect(byId(back), `seed ${seed}`).toEqual(byId(c));
+    }
+  });
+
+  it('is not made by lines alone: two boxes of one row with no such arrow are not joined', () => {
+    const res = build('A → B\nA → C\nB → C', { rows: { [boxKey('B')]: 1, [boxKey('C')]: 1 } });
+    expect(rows(res.chart!)).toEqual([['A'], ['B', 'C']]);
+    expect(res.chart!.arrows).toHaveLength(2);
+    expect(notes(res)[2]).toMatch(/row 2/);
   });
 });
 

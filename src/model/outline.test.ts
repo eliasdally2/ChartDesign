@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow } from './ops';
 import {
+  addBesideItem,
   addChildItem,
   addItemAfter,
   addLink,
+  canAddBeside,
   canIndent,
   canOutdent,
   chartFromOutline,
@@ -23,21 +25,25 @@ import {
 import type { Chart } from './types';
 
 /** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`, texts are the ids. */
-function mk(rows: string[][], arrows: [string, string][]): Chart {
+function mk(rows: string[][], arrows: [string, string, ('left' | 'right')?][]): Chart {
   const c = emptyChart();
   return normalize({
     ...c,
     rows: rows.map((r, i) => ({ id: `r${i}`, boxes: r.map((id) => ({ id, text: id, style: {} })) })),
-    arrows: arrows.map(([from, to]) => ({ id: `${from}>${to}`, from, to, kind: 'default', label: '' })),
+    arrows: arrows.map(([from, to, side]) => ({ id: `${from}>${to}`, from, to, kind: 'default', label: '', ...(side ? { side } : {}) })),
   });
 }
 
-/** The list as lines: indent, the item's own arrow (↓ ↑ ∅, none when it has none), text, label; links as ~↑ / ~↓. */
+/**
+ * The list as lines: indent, the item's own arrow (↓ ↑ ∅, none when it has none; → ← the way it points for a
+ * box beside its host, ∅→ ∅← with no line), text, label; links as ~↑ / ~↓.
+ */
 function show(c: Chart): string[] {
   const out: string[] = [];
   for (const it of outline(c)) {
     const a = it.arrow;
-    const glyph = !a ? '' : a.hidden ? '∅' : a.up ? '↑' : '↓';
+    const sideways = it.side ? ((it.side === 'right') !== !!a!.up ? '→' : '←') : '';
+    const glyph = !a ? '' : it.side ? (a.hidden ? `∅${it.side === 'right' ? '→' : '←'}` : sideways) : a.hidden ? '∅' : a.up ? '↑' : '↓';
     out.push(`${'  '.repeat(it.depth)}${glyph}${it.box.text}${a?.label ? ` (${a.label})` : ''}`);
     for (const l of it.links) out.push(`${'  '.repeat(it.depth + 1)}~${l.dir === 'up' ? '↑' : '↓'}${l.other.text}${l.arrow.label ? ` (${l.arrow.label})` : ''}`);
   }
@@ -334,5 +340,181 @@ describe('taking what was typed into the chart', () => {
   it('changes nothing for plain text that is already the item’s', () => {
     const t = tree();
     expect(commitTyped(t, 'B', 'B').chart).toBe(t);
+  });
+});
+
+describe('a box beside a box', () => {
+  /** A, with B and C under it, D under B, and X on the right of B. */
+  const withX = () => addBesideItem(tree(), 'B', 'right', 'X');
+  const x = () => withX().boxId;
+  const idOf = (c: Chart, text: string) => outline(c).find((i) => i.box.text === text)!.box.id;
+
+  it('is added in the row of its host, on the side asked for, with an arrow to it', () => {
+    const res = withX();
+    expect(rows(res.chart)).toEqual([['A'], ['B', res.boxId, 'C'], ['D']]);
+    const a = res.chart.arrows.find((k) => k.to === res.boxId)!;
+    expect(a).toMatchObject({ from: 'B', side: 'right', kind: 'default', label: '' });
+    expect(a.up).toBeUndefined();
+    const left = addBesideItem(tree(), 'B', 'left', 'X');
+    expect(rows(left.chart)).toEqual([['A'], [left.boxId, 'B', 'C'], ['D']]);
+    expect(left.chart.arrows.find((k) => k.to === left.boxId)).toMatchObject({ from: 'B', side: 'left' });
+  });
+
+  it('is listed under its host, before the boxes under it, with the way its arrow points', () => {
+    const c = withX().chart;
+    expect(show(c)).toEqual(['A', '  ↓B', '    →X', '    ↓D', '  ↓C']);
+    expect(outline(c).find((i) => i.box.text === 'X')).toMatchObject({ parent: 'B', side: 'right', depth: 2, row: 1 });
+    expect(outline(c).find((i) => i.box.id === 'D')!.side).toBeUndefined();
+    expect(show(addBesideItem(c, 'B', 'left', 'L').chart)).toEqual(['A', '  ↓B', '    ←L', '    →X', '    ↓D', '  ↓C']);
+  });
+
+  it('is not added where a box already is', () => {
+    const c = withX().chart;
+    expect(canAddBeside(c, 'B', 'right')).toBe(false);
+    expect(canAddBeside(c, 'B', 'left')).toBe(true);
+    expect(addBesideItem(c, 'B', 'right', 'Y')).toEqual({ chart: c, boxId: '' });
+    // On the left of X is B itself; on its right the line can go on.
+    expect(canAddBeside(c, x(), 'left')).toBe(false);
+    expect(canAddBeside(c, x(), 'right')).toBe(true);
+    const more = addBesideItem(c, x(), 'right', 'Y');
+    expect(rows(more.chart)[1]).toEqual(['B', x(), more.boxId, 'C']);
+    expect(show(more.chart)).toEqual(['A', '  ↓B', '    →X', '      →Y', '    ↓D', '  ↓C']);
+    expect(canAddBeside(c, 'nope', 'left')).toBe(false);
+  });
+
+  it('has its arrow turned round, hidden and shown again', () => {
+    let c = setOwnArrow(withX().chart, x(), { dir: 'up' });
+    expect(show(c)[2]).toBe('    ←X');
+    expect(c.arrows.find((a) => a.to === x())).toMatchObject({ from: 'B', side: 'right', up: true });
+    c = setOwnArrow(c, x(), { dir: 'none' });
+    expect(show(c)[2]).toBe('    ∅→X');
+    expect(rows(c)[1]).toEqual(['B', x(), 'C']);
+    c = setOwnArrow(c, x(), { dir: 'down' });
+    expect(show(c)[2]).toBe('    →X');
+    c = setOwnArrow(c, x(), { kind: 'negative', label: 'blocks', color: '#2563eb' });
+    expect(c.arrows.find((a) => a.to === x())).toMatchObject({ kind: 'negative', label: 'blocks', color: '#2563eb', side: 'right' });
+  });
+
+  it('takes the type and label typed into it', () => {
+    const c = commitTyped(withX().chart, x(), '+ (via cAMP) Target');
+    expect(show(c.chart)[2]).toBe('    →Target (via cAMP)');
+    expect(c.chart.arrows.find((a) => a.to === x())!.kind).toBe('positive');
+  });
+
+  it('can have boxes under it, one level further in', () => {
+    const res = addChildItem(withX().chart, x(), 'Y');
+    expect(rows(res.chart)).toEqual([['A'], ['B', x(), 'C'], ['D', res.boxId]]);
+    expect(show(res.chart)).toEqual(['A', '  ↓B', '    →X', '      ↓Y', '    ↓D', '  ↓C']);
+  });
+
+  it('is followed, on Enter, by a new box under its host', () => {
+    const res = addItemAfter(withX().chart, x(), 'N');
+    expect(show(res.chart)).toEqual(['A', '  ↓B', '    →X', '    ↓N', '    ↓D', '  ↓C']);
+    expect(rows(res.chart)[2]).toEqual([res.boxId, 'D']);
+    // With nothing under the host yet, the row is made.
+    const flat = addBesideItem(mk([['A']], []), 'A', 'right', 'X');
+    const made = addItemAfter(flat.chart, flat.boxId, 'N');
+    expect(show(made.chart)).toEqual(['A', '  →X', '  ↓N']);
+  });
+
+  it('goes a level up: after its host, no longer beside it', () => {
+    expect(canOutdent(withX().chart, x())).toBe(true);
+    const c = outdentItem(setOwnArrow(withX().chart, x(), { label: 'kept' }), x());
+    expect(show(c)).toEqual(['A', '  ↓B', '    ↓D', '  ↓X (kept)', '  ↓C']);
+    expect(rows(c)).toEqual([['A'], ['B', x(), 'C'], ['D']]);
+    expect(c.arrows.find((a) => a.to === x())).toMatchObject({ from: 'A' });
+    expect(c.arrows.find((a) => a.to === x())!.side).toBeUndefined();
+  });
+
+  it('goes a level down: under the item above it at its level', () => {
+    const two = addBesideItem(withX().chart, 'B', 'left', 'L');
+    expect(canIndent(two.chart, two.boxId)).toBe(false);
+    expect(canIndent(two.chart, x())).toBe(true);
+    const c = indentItem(two.chart, x());
+    expect(show(c)).toEqual(['A', '  ↓B', '    ←L', '      ↓X', '    ↓D', '  ↓C']);
+    expect(rows(c)).toEqual([['A'], [two.boxId, 'B', 'C'], [x(), 'D']]);
+    expect(c.arrows.find((a) => a.to === x())).toMatchObject({ from: two.boxId });
+    expect(c.arrows.find((a) => a.to === x())!.side).toBeUndefined();
+    // A box under the host goes under the box beside it the same way.
+    const under = indentItem(withX().chart, 'D');
+    expect(show(under)).toEqual(['A', '  ↓B', '    →X', '      ↓D', '  ↓C']);
+    expect(rows(under)).toEqual([['A'], ['B', x(), 'C'], ['D']]);
+  });
+
+  it('gives a box under it back to its host on level up', () => {
+    const y = addChildItem(withX().chart, x(), 'Y');
+    const c = outdentItem(y.chart, y.boxId);
+    expect(show(c)).toEqual(['A', '  ↓B', '    →X', '    ↓Y', '    ↓D', '  ↓C']);
+    expect(rows(c)).toEqual([['A'], ['B', x(), 'C'], [y.boxId, 'D']]);
+    expect(c.arrows.find((a) => a.to === y.boxId)).toMatchObject({ from: 'B' });
+  });
+
+  it('goes under its host’s host on level up, when it is the second box in a line', () => {
+    const y = addBesideItem(withX().chart, x(), 'right', 'Y');
+    const c = outdentItem(y.chart, y.boxId);
+    expect(show(c)).toEqual(['A', '  ↓B', '    →X', '    ↓Y', '    ↓D', '  ↓C']);
+    expect(rows(c)).toEqual([['A'], ['B', x(), 'C'], [y.boxId, 'D']]);
+    expect(c.arrows.find((a) => a.to === y.boxId)).toEqual({ id: expect.any(String), from: 'B', to: y.boxId, kind: 'default', label: '' });
+  });
+
+  it('takes a box with no arrow under it a row up on level up, after the whole line', () => {
+    const base = mk([['A', 'X'], ['Z']], [['A', 'X', 'right']]);
+    const c = outdentItem(base, 'Z');
+    expect(rows(c)).toEqual([['A', 'X', 'Z']]);
+    expect(show(c)).toEqual(['A', '  →X', 'Z']);
+  });
+
+  it('is removed with the boxes under it going to its host', () => {
+    const y = addChildItem(withX().chart, x(), 'Y');
+    const c = removeItem(y.chart, x());
+    expect(show(c)).toEqual(['A', '  ↓B', '    ↓Y', '    ↓D', '  ↓C']);
+    expect(rows(c)).toEqual([['A'], ['B', 'C'], [y.boxId, 'D']]);
+    expect(c.arrows.some((a) => a.side)).toBe(false);
+  });
+
+  it('closes the line when a box in the middle of it is removed', () => {
+    let c = withX().chart;
+    const y = addBesideItem(c, x(), 'right', 'Y');
+    c = setOwnArrow(y.chart, y.boxId, { label: 'then' });
+    const out = removeItem(c, x());
+    expect(show(out)).toEqual(['A', '  ↓B', '    →Y (then)', '    ↓D', '  ↓C']);
+    expect(out.arrows.find((a) => a.to === y.boxId)).toMatchObject({ from: 'B', side: 'right' });
+  });
+
+  it('takes its host’s place among the items when the host is removed', () => {
+    const c = removeItem(withX().chart, 'B');
+    expect(show(c)).toEqual(['A', '  ↓X', '  ↓D', '  ↓C']);
+    expect(rows(c)).toEqual([['A'], [x(), 'D', 'C']]);
+    expect(c.arrows.some((a) => a.side)).toBe(false);
+  });
+
+  it('moves with its host, and other boxes move past the two of them', () => {
+    const c = withX().chart;
+    expect(rows(moveItem(c, 'C', -1))[1]).toEqual(['C', 'B', x()]);
+    expect(rows(moveItem(c, 'B', 1))[1]).toEqual(['C', 'B', x()]);
+    expect(moveItem(c, x(), 1)).toBe(c);
+    expect(moveItem(c, x(), -1)).toBe(c);
+    const left = addBesideItem(tree(), 'C', 'left', 'L');
+    expect(rows(left.chart)[1]).toEqual(['B', left.boxId, 'C']);
+    expect(rows(moveItem(left.chart, 'C', -1))[1]).toEqual([left.boxId, 'C', 'B']);
+    expect(rows(moveItem(left.chart, 'B', 1))[1]).toEqual([left.boxId, 'C', 'B']);
+  });
+
+  it('takes other arrows as links: from a box in another row, never from one of its row', () => {
+    const c = withX().chart;
+    const t = linkTargets(c, x());
+    expect(t.find((k) => k.box.id === 'B')).toMatchObject({ ok: false, why: 'same level' });
+    expect(t.find((k) => k.box.id === 'A')).toMatchObject({ ok: true });
+    const linked = addLink(c, 'A', x());
+    expect(show(linked)).toEqual(['A', '  ~↓X', '  ↓B', '    →X', '    ↓D', '  ↓C']);
+    expect(outline(linked).find((i) => i.box.text === 'X')!.arrow!.side).toBe('right');
+    expect(idOf(linked, 'X')).toBe(x());
+  });
+
+  it('keeps a box with no arrow under the box beside its host when that is the item above it', () => {
+    // Z is in the row below, with no arrow: it sits under X, the last item of the row above listed before it.
+    const base = mk([['A', 'X'], ['Z']], [['A', 'X', 'right']]);
+    expect(show(base)).toEqual(['A', '  →X', '    Z']);
+    expect(outline(base).find((i) => i.box.id === 'Z')).toMatchObject({ parent: 'X', row: 1 });
   });
 });

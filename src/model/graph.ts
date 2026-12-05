@@ -19,6 +19,11 @@ export interface ChartIndex {
    * the outside of the chart.
    */
   loops: Arrow[];
+  /**
+   * Per box that sits beside another box of its row: the sideways arrow from
+   * that box (its host). Such an arrow is in none of the lists above.
+   */
+  placedBy: Map<string, Arrow>;
 }
 
 /** The two boxes an arrow joins, higher first, whichever way it points. */
@@ -42,6 +47,7 @@ export function indexChart(chart: Chart): ChartIndex {
     });
   });
   const loops: Arrow[] = [];
+  const placedBy = sidewaysArrows(chart.arrows, rowOf);
   const down = new Set(chart.arrows.filter((a) => !a.up).map(pairKey));
   for (const a of chart.arrows) {
     if (!boxById.has(a.from) || !boxById.has(a.to)) continue;
@@ -54,7 +60,41 @@ export function indexChart(chart: Chart): ChartIndex {
     outgoing.get(a.from)!.push(a);
     incoming.get(a.to)!.push(a);
   }
-  return { boxById, rowOf, posOf, incoming, outgoing, loops };
+  return { boxById, rowOf, posOf, incoming, outgoing, loops, placedBy };
+}
+
+/**
+ * The sideways arrows that hold: both boxes in one row, one box on each side
+ * of a host at most, each box beside one host only. A box beside its host has
+ * the host on its other side, so a line of boxes only goes on outwards, and
+ * never comes back to where it started. Of two that cannot both hold, the
+ * first in the chart stays. Keyed by the box each one places.
+ */
+function sidewaysArrows(arrows: Arrow[], rowOf: Map<string, number>): Map<string, Arrow> {
+  const placedBy = new Map<string, Arrow>();
+  const taken = new Set<string>();
+  for (const a of arrows) {
+    if (!a.side || a.from === a.to) continue;
+    const rf = rowOf.get(a.from);
+    if (rf === undefined || rf !== rowOf.get(a.to)) continue;
+    if (placedBy.has(a.to) || taken.has(`${a.from}|${a.side}`)) continue;
+    placedBy.set(a.to, a);
+    taken.add(`${a.from}|${a.side}`);
+  }
+  for (let again = true; again; ) {
+    again = false;
+    for (const a of [...placedBy.values()].reverse()) {
+      const host = placedBy.get(a.from);
+      let cur: string | undefined = a.from;
+      for (let i = 0; cur && cur !== a.to && i <= placedBy.size; i++) cur = placedBy.get(cur)?.from;
+      if ((host && host.side !== a.side) || cur === a.to) {
+        placedBy.delete(a.to);
+        again = true;
+        break;
+      }
+    }
+  }
+  return placedBy;
 }
 
 /** Arrows pointing at one box that run together into the same edge of it. */
@@ -128,6 +168,8 @@ export function orderedChildren(id: string, idx: ChartIndex): string[] {
 export function primaryParents(idx: ChartIndex): Map<string, string> {
   const result = new Map<string, string>();
   for (const id of idx.boxById.keys()) {
+    // A box beside another is placed by that box, whatever arrows come down to it.
+    if (idx.placedBy.has(id)) continue;
     const parents = orderedParents(id, idx);
     if (parents.length > 0) result.set(id, parents[Math.floor((parents.length - 1) / 2)]);
   }
@@ -140,6 +182,8 @@ export interface Forest {
   children: Map<string, string[]>;
   /** Tree roots, left to right. */
   roots: string[];
+  /** The boxes sitting on the left and right of a box, in its row; they are no one's children and no roots. */
+  beside: Map<string, { left?: string; right?: string }>;
 }
 
 /**
@@ -158,10 +202,13 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
     }
   }
 
+  const beside = new Map<string, { left?: string; right?: string }>();
+  for (const [id, a] of idx.placedBy) beside.set(a.from, { ...beside.get(a.from), [a.side!]: id });
+
   const rootOf = (id: string): string => {
     let cur = id;
     for (let guard = 0; guard < 10000; guard++) {
-      const p = primary.get(cur);
+      const p = primary.get(cur) ?? idx.placedBy.get(cur)?.from;
       if (!p) return cur;
       cur = p;
     }
@@ -174,7 +221,7 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
   const START = '\u0000start';
   chart.rows.forEach((row, r) => {
     row.boxes.forEach((b, i) => {
-      if (primary.has(b.id)) return;
+      if (primary.has(b.id) || idx.placedBy.has(b.id)) return;
       if (r === 0) {
         roots.push(b.id);
         return;
@@ -190,7 +237,7 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
       anchorOf.set(b.id, key);
     });
   });
-  return { primary, children, roots };
+  return { primary, children, roots, beside };
 }
 
 /**
@@ -251,26 +298,37 @@ function cleanSideBoxes(sideBoxes: SideBox[], arrowIds: Set<string>): SideBox[] 
 }
 
 /**
- * Removes arrows that point at missing boxes, join two boxes of one row, run
- * backwards (`from` must be the higher box) or repeat another arrow (two
- * boxes have one arrow down and one up at most). Label
- * boxes whose arrow is gone go too (see cleanSideBoxes).
+ * Removes arrows that point at missing boxes, join two boxes of one row
+ * without one sitting beside the other (see sidewaysArrows), run backwards
+ * (`from` must be the higher box) or repeat another arrow (two boxes have one
+ * arrow down and one up at most). A sideways arrow whose boxes are no longer
+ * in one row becomes an ordinary arrow pointing the same way. Label boxes
+ * whose arrow is gone go too (see cleanSideBoxes).
  */
 export function cleanArrows(chart: Chart): Chart {
   const idx = indexChart(chart);
   const seen = new Set<string>();
-  const arrows = chart.arrows.filter((a) => {
+  const arrows: Arrow[] = [];
+  for (const a of chart.arrows) {
     const rf = idx.rowOf.get(a.from);
     const rt = idx.rowOf.get(a.to);
-    if (rf === undefined || rt === undefined || rt <= rf) return false;
-    const key = arrowKey(a);
-    if (seen.has(key)) return false;
+    if (rf === undefined || rt === undefined) continue;
+    let next = a;
+    if (rf === rt) {
+      if (idx.placedBy.get(a.to) !== a) continue;
+    } else if (a.side) {
+      const { side: _side, up, ...rest } = a;
+      next = rt > rf ? { ...rest, ...(up ? { up } : {}) } : { ...rest, from: a.to, to: a.from, ...(up ? {} : { up: true as const }) };
+    } else if (rt < rf) continue;
+    const key = arrowKey(next);
+    if (seen.has(key)) continue;
     seen.add(key);
-    return true;
-  });
-  let next = arrows.length === chart.arrows.length ? chart : { ...chart, arrows };
+    arrows.push(next);
+  }
+  let next = arrows.length === chart.arrows.length && arrows.every((a, i) => a === chart.arrows[i]) ? chart : { ...chart, arrows };
   if (next.sideBoxes) {
-    const sideBoxes = cleanSideBoxes(next.sideBoxes, new Set(arrows.map((a) => a.id)));
+    // A sideways arrow's label stands between its two boxes: it has no label boxes.
+    const sideBoxes = cleanSideBoxes(next.sideBoxes, new Set(arrows.filter((a) => !a.side).map((a) => a.id)));
     if (sideBoxes !== next.sideBoxes) next = { ...next, sideBoxes };
   }
   return next;
@@ -293,9 +351,14 @@ export function normalize(input: Chart): Chart {
     const idx = indexChart(chart);
     const forest = buildForest(chart, idx);
     const order: string[][] = chart.rows.map(() => []);
+    // A box, with the box on its left before it and the one on its right
+    // after it, each with everything under it.
     const visit = (id: string) => {
+      const b = forest.beside.get(id);
+      if (b?.left) visit(b.left);
       order[idx.rowOf.get(id)!].push(id);
       for (const c of forest.children.get(id)!) visit(c);
+      if (b?.right) visit(b.right);
     };
     for (const r of forest.roots) visit(r);
 

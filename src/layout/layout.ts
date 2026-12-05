@@ -26,6 +26,9 @@
  *    pointing at the label; label and box are kept clear of everything else
  *  - where arrows into one box run together, the joined stretch can carry a
  *    label of its own, beside that stretch; a green or red one colours it
+ *  - a box beside another box sits in its row, on its left or right, as near
+ *    as the arrow between them and what hangs under either allows; that arrow
+ *    runs straight between the two facing sides, its label above the line
  */
 import { buildForest, indexChart, joinOf, normalize, orderedParents, sideLevels, type ChartIndex, type Forest } from '../model/graph';
 import {
@@ -90,6 +93,10 @@ export const METRICS = {
   loopLanePad: 8,
   /** Space between the chart and its legend of categories. */
   legendGap: 18,
+  /** Clear space between a box and the box beside it, for the arrow between them. */
+  besideGap: 48,
+  /** Space between a sideways arrow's line and its label above it. */
+  besideLabelGap: 5,
   /** Space between one legend entry and the next. */
   legendItemGap: 18,
   /** Space between a legend swatch and its name. */
@@ -159,6 +166,8 @@ export interface LaidArrow {
   up?: boolean;
   /** Skips rows, so it is drawn around the outside of the chart. */
   loop?: boolean;
+  /** Runs sideways between two boxes of one row: the side of `from` that `to` sits on. */
+  beside?: Side;
   label?: LaidLabel;
   /** Dashes and thickness, when not a plain line. */
   line?: LineStyle;
@@ -664,12 +673,28 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
 
   /* ---------- 2. labels: size, which stretch of line, which side ---------- */
   const loopIds = new Set(idx.loops.map((a) => a.id));
-  const structural = chart.arrows.filter((a) => !loopIds.has(a.id));
+  /** Joins two boxes of one row: drawn sideways, with a label of its own kind. */
+  const level = (a: Arrow) => rowOf(a.from) === rowOf(a.to);
+  const structural = chart.arrows.filter((a) => !loopIds.has(a.id) && !level(a));
   const sideByArrow = new Map<string, SideBox[]>();
   for (const sb of chart.sideBoxes ?? []) sideByArrow.set(sb.arrowId, [...(sideByArrow.get(sb.arrowId) ?? []), sb]);
   const labels = new Map<string, LabelInfo>();
   const loopLabels = new Map<string, LabelInfo>();
+  // The label of a sideways arrow stands above its line, between its two boxes.
+  const besideLabels = new Map<string, ReturnType<typeof measureUnit>>();
+  for (const a of idx.placedBy.values()) {
+    if (a.kind !== 'default' || a.label.trim()) besideLabels.set(a.id, measureUnit(a, [], chart, measure));
+  }
+  const besideLift = (a: Arrow) => M.besideLabelGap + Math.max(0, ((a.line?.width ?? LINE_WIDTH) - LINE_WIDTH) / 2);
+  /** Clear space between a box and its host: room for the arrow and its label; a hidden one keeps them a neighbour's distance apart. */
+  const besideGap = (boxId: string) => {
+    const a = idx.placedBy.get(boxId);
+    if (!a) return M.hGap;
+    const m = besideLabels.get(a.id);
+    return Math.max(M.besideGap, m ? Math.ceil(m.width + 2 * (M.arrowLen + 3)) : 0);
+  };
   for (const a of chart.arrows) {
+    if (level(a)) continue;
     const sb = sideByArrow.get(a.id) ?? [];
     if (a.kind === 'default' && !a.label.trim() && !sb.length) continue;
     const m = measureUnit(a, sb, chart, measure);
@@ -809,6 +834,18 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
       offset.set(k, o);
       for (const [key, [lo, hi]] of contours[i]) addExtent(c, key, lo + o, hi + o);
     });
+    // The boxes beside it, each with everything under it: as near as the
+    // arrow between them and whatever hangs under either allows.
+    const beside = forest.beside.get(id);
+    for (const side of ['left', 'right'] as const) {
+      const sid = beside?.[side];
+      if (!sid) continue;
+      const sc = layoutNode(sid);
+      const apart = side === 'right' ? separation(c, sc) : separation(sc, c);
+      const o = Math.max(widthOf(id) + besideGap(sid), Number.isFinite(apart) ? apart : 0) * (side === 'right' ? 1 : -1);
+      offset.set(sid, o);
+      for (const [key, [lo, hi]] of sc) addExtent(c, key, lo + o, hi + o);
+    }
     return c;
   };
 
@@ -826,6 +863,8 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
   const place = (id: string, at: number) => {
     x.set(id, at);
     for (const k of forest.children.get(id)!) place(k, at + offset.get(k)!);
+    const beside = forest.beside.get(id);
+    for (const k of [beside?.left, beside?.right]) if (k) place(k, at + offset.get(k)!);
   };
   forest.roots.forEach((r, k) => place(r, rootPos[k]));
 
@@ -1076,10 +1115,19 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
     const r = loopLabelRow(l.arrow);
     spill[r] = Math.max(spill[r], Math.ceil((l.label.unitHeight - rowHeight[r]) / 2 + M.labelPadY));
   }
+  // A sideways arrow's label stands above its line; where it is taller than
+  // the half of the row above the line, everything in the gap above keeps
+  // clear of what sticks out.
+  const rise = new Array<number>(nRows).fill(0);
+  for (const a of idx.placedBy.values()) {
+    const m = besideLabels.get(a.id);
+    const r = rowOf(a.from);
+    if (m) rise[r] = Math.max(rise[r], Math.ceil(m.height + besideLift(a) - rowHeight[r] / 2 + M.labelPadY));
+  }
   const outPad = spill.map((sp) => Math.max(M.loopOutPad, sp));
-  spill.forEach((sp, r) => (inPad[r] = Math.max(inPad[r], sp)));
+  spill.forEach((sp, r) => (inPad[r] = Math.max(inPad[r], sp, rise[r])));
   const outBlock = (r: number) => (outCount[r] ? outPad[r] + (outCount[r] - 1) * M.trackSpacing + M.loopLanePad : spill[r]);
-  const inBlock = (r: number) => (inCount[r] ? inPad[r] + (inCount[r] - 1) * M.trackSpacing + M.loopLanePad : spill[r]);
+  const inBlock = (r: number) => (inCount[r] ? inPad[r] + (inCount[r] - 1) * M.trackSpacing + M.loopLanePad : Math.max(spill[r], rise[r]));
   let gapHeight = M.minRowGap;
   gaps.forEach((g, r) => {
     const routed =
@@ -1091,7 +1139,7 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
   gapHeight = Math.ceil(gapHeight);
 
   const rowTop: number[] = [];
-  let y = M.margin + (inCount[0] ? inPad[0] + (inCount[0] - 1) * M.trackSpacing : spill[0]);
+  let y = M.margin + (inCount[0] ? inPad[0] + (inCount[0] - 1) * M.trackSpacing : Math.max(spill[0], rise[0]));
   chart.rows.forEach((_, r) => {
     rowTop[r] = y;
     y += rowHeight[r] + gapHeight;
@@ -1201,6 +1249,30 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
       ...(l.arrow.line ? { line: l.arrow.line } : {}),
       loop: true,
     });
+  }
+
+  /* ---------- 8b. sideways arrows, from a box to the box beside it ---------- */
+  for (const a of idx.placedBy.values()) {
+    const host = laidById.get(a.from)!;
+    const other = laidById.get(a.to)!;
+    const right = a.side === 'right';
+    const y = host.y + host.height / 2;
+    const atHost = sidePoint(host, right ? 'right' : 'left', 0);
+    const atOther = sidePoint(other, right ? 'left' : 'right', 0);
+    const laid: LaidArrow = {
+      id: a.id,
+      from: a.from,
+      to: a.to,
+      kind: a.kind,
+      color: arrowColor(a),
+      points: a.up ? [atOther, atHost] : [atHost, atOther],
+      beside: right ? 'right' : 'left',
+      ...(a.up ? { up: true } : {}),
+      ...(a.line ? { line: a.line } : {}),
+    };
+    const m = besideLabels.get(a.id);
+    if (m && m.width > 0) laid.label = placeLabelAbove(a, m, (atHost.x + atOther.x) / 2, y - besideLift(a));
+    arrows.push(laid);
   }
 
   /* ---------- 9. joined stretches ---------- */
@@ -1409,6 +1481,34 @@ function labelPlacement(
   return { mode: 'S1', side, owner: a.to, fixed: true };
 }
 
+/** The label of a sideways arrow: centred on `cx`, its bottom at `bottom`, the symbol before the text. */
+function placeLabelAbove(a: Arrow, m: { lines: string[]; width: number; height: number; fontSize: number }, cx: number, bottom: number): LaidLabel {
+  const hasSym = a.kind !== 'default';
+  const symW = hasSym ? 2 * M.symbolR : 0;
+  const gap = hasSym && m.lines.length ? M.symbolGap : 0;
+  const lh = m.fontSize * LINE_HEIGHT;
+  const x0 = cx - m.width / 2;
+  const cy = bottom - m.height / 2;
+  return {
+    arrowId: a.id,
+    side: a.side ?? 'right',
+    kind: a.kind,
+    color: arrowColor(a),
+    fontSize: m.fontSize,
+    lines: m.lines,
+    lineHeight: lh,
+    x: x0,
+    y: bottom - m.height,
+    width: m.width,
+    height: m.height,
+    textX: x0 + symW + gap,
+    textAnchor: 'start',
+    textTop: cy - (m.lines.length * lh) / 2,
+    lineX: cx,
+    symbol: hasSym ? { cx: x0 + M.symbolR, cy, r: M.symbolR, kind: a.kind as 'positive' | 'negative' } : undefined,
+  };
+}
+
 function placeLabel(info: LabelInfo, lineX: number, cy: number): LaidLabel {
   const a = info.arrow;
   const color = arrowColor(a);
@@ -1542,8 +1642,9 @@ function centreMergeChildren(
     for (const b of row.boxes) {
       const parents = orderedParents(b.id, idx);
       if (parents.length < 2) continue;
-      const primary = forest.primary.get(b.id)!;
-      if (forest.children.get(primary)!.length !== 1) continue;
+      // A box beside another goes where that box goes.
+      const primary = forest.primary.get(b.id);
+      if (!primary || forest.children.get(primary)!.length !== 1) continue;
       const want = (x.get(parents[0])! + x.get(parents[parents.length - 1])!) / 2;
       const raw = want - x.get(b.id)!;
       if (Math.abs(raw) < EPS) continue;
@@ -1552,6 +1653,8 @@ function centreMergeChildren(
       const collect = (id: string) => {
         subtree.add(id);
         for (const k of forest.children.get(id)!) collect(k);
+        const beside = forest.beside.get(id);
+        for (const k of [beside?.left, beside?.right]) if (k) collect(k);
       };
       collect(b.id);
 

@@ -326,14 +326,17 @@ function mapBox(chart: Chart, boxId: string, fn: (b: Box) => Box): Chart {
 /**
  * Moves a box one step left (-1) or right (+1) within its row. Boxes stay
  * grouped under their parent, so a move that would break a group is a no-op.
+ * A box beside another goes where that box goes: it does not move by itself,
+ * and other boxes move past the two of them together.
  */
 export function moveBox(chart: Chart, boxId: string, dir: -1 | 1): Chart {
   const idx = indexChart(chart);
   const r = idx.rowOf.get(boxId);
   const i = idx.posOf.get(boxId);
-  if (r === undefined || i === undefined) return chart;
-  const j = i + dir;
+  if (r === undefined || i === undefined || idx.placedBy.has(boxId)) return chart;
   const row = chart.rows[r];
+  let j = i + dir;
+  while (j >= 0 && j < row.boxes.length && idx.placedBy.has(row.boxes[j].id)) j += dir;
   if (j < 0 || j >= row.boxes.length) return chart;
   const boxes = [...row.boxes];
   [boxes[i], boxes[j]] = [boxes[j], boxes[i]];
@@ -388,6 +391,7 @@ export function addUpArrow(chart: Chart, lowerId: string, upperId: string, kind:
  * Changes an arrow. `from` picks another higher box; `up` turns it around.
  * A second arrow the same way between the same two boxes is refused. A colour
  * that is the type's own is not kept; `hidden` keeps the arrow but draws nothing.
+ * A sideways arrow can be turned around, but keeps its two boxes.
  */
 export function updateArrow(
   chart: Chart,
@@ -409,7 +413,7 @@ export function updateArrow(
     const idx = indexChart(chart);
     const rf = idx.rowOf.get(from);
     const rt = idx.rowOf.get(arrow.to);
-    if (rf === undefined || rt === undefined || rf >= rt) return chart;
+    if (idx.placedBy.get(arrow.to) === arrow ? patch.from !== undefined : rf === undefined || rt === undefined || rf >= rt) return chart;
     const up = !!(patch.up ?? arrow.up);
     if (chart.arrows.some((a) => a.id !== arrowId && a.from === from && a.to === arrow.to && !!a.up === up)) return chart;
   }
@@ -491,7 +495,8 @@ export function removeJoin(chart: Chart, boxId: string): Chart {
  * `target`) at another label box of that arrow, one column further out.
  */
 export function addSideBox(chart: Chart, arrowId: string, text = '', target?: string): { chart: Chart; boxId: string } {
-  if (!chart.arrows.some((a) => a.id === arrowId)) return { chart, boxId: '' };
+  // Not for a sideways arrow: its label stands between its two boxes.
+  if (!chart.arrows.some((a) => a.id === arrowId && !a.side)) return { chart, boxId: '' };
   if (target && !chart.sideBoxes?.some((s) => s.id === target && s.arrowId === arrowId)) return { chart, boxId: '' };
   const box: SideBox = { ...newBox(chart, text), arrowId, kind: 'default', ...(target ? { target } : {}) };
   const list = chart.sideBoxes ?? [];

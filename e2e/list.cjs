@@ -44,6 +44,12 @@ const under = async (page, line, n) => {
 };
 const field = (page, text) => page.locator(`textarea[aria-label^="Item ${text},"]`);
 const tool = (page, name) => page.locator('.list-bar .tool', { hasText: new RegExp(`^${name}$`) });
+/** A choice of the Add menu ("Below", "Under", "To the left", "To the right"), opening the menu if need be. */
+const addChoice = async (page, name) => {
+  if (!(await page.locator('.add-list').isVisible())) await tool(page, 'Add').click();
+  return page.locator('.add-list').getByRole('menuitem', { name: new RegExp(`^${name}`) });
+};
+const add = async (page, name) => (await addChoice(page, name)).click();
 const boxes = (page) => page.locator('.chart-svg [data-box]').count();
 const arrows = (page) => page.locator('.chart-svg polyline.hit').count();
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
@@ -151,7 +157,7 @@ const menu = async (page, name) => {
   same(await list(page), ['Stress', '  CRH (releases)', '  Renin', '    Angiotensin', '  Adrenaline (via SNS)'], 'Up moves it before the item above at its level');
   await tool(page, 'Level up').click();
   same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'Level up puts it after the box it was under');
-  await tool(page, 'Under').click();
+  await add(page, 'Under');
   await page.keyboard.type('Aldosterone');
   same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin', '  Aldosterone'], 'Under adds an item with an arrow from the selected one');
 
@@ -208,6 +214,73 @@ const menu = async (page, name) => {
   });
   same(await list(page), ['Hypothalamus', '  Pituitary', '    Adrenal cortex', '  Feedback'], 'pasted indented lines become items');
   check((await arrows(page)) === 3, 'with their arrows');
+
+  /* ---- a box beside a box ---- */
+  const place = async (text) => {
+    const c = await stored(page);
+    const box = c.rows.flatMap((r) => r.boxes).find((b) => b.text === text);
+    const r = await page.locator(`.chart-svg [data-box="${box.id}"]`).boundingBox();
+    return { id: box.id, row: c.rows.findIndex((row) => row.boxes.includes(box)), x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  };
+  const sideways = async () => (await stored(page)).arrows.find((a) => a.side);
+  await field(page, 'Pituitary').click();
+  await add(page, 'To the right');
+  await page.keyboard.type('Posterior lobe');
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Posterior lobe', '    Adrenal cortex', '  Feedback'], 'Right adds a box, listed under the one it is beside');
+  await page.waitForTimeout(450);
+  let host = await place('Pituitary');
+  let beside = await place('Posterior lobe');
+  check(beside.row === host.row && Math.abs(beside.y - host.y) < 1 && beside.x > host.x, 'on the chart it is in the same row, on the right');
+  check((await arrows(page)) === 4, 'with an arrow between the two');
+  same([(await sideways()).from, (await sideways()).to, (await sideways()).side], [host.id, beside.id, 'right'], 'saved as a sideways arrow from the box it is beside');
+  check(await (await addChoice(page, 'To the left')).isDisabled(), 'no box can go between the two');
+  check(await (await addChoice(page, 'To the right')).isEnabled(), 'but the line can go on to the right');
+  await page.keyboard.press('Escape');
+  check(!(await page.locator('.add-list').isVisible()), 'Escape closes the Add menu');
+  await field(page, 'Pituitary').click();
+  check((await (await addChoice(page, 'To the right')).isDisabled()) && (await (await addChoice(page, 'To the left')).isEnabled()), 'the box it is beside has its left side free, its right taken');
+  await page.keyboard.press('Escape');
+
+  await field(page, 'Posterior lobe').click();
+  await page.locator('.li.sel .li-row:not(.link) .li-label').fill('stores ADH');
+  await page.waitForTimeout(450);
+  check((await sideways()).label === 'stores ADH', 'its arrow takes a label');
+  check(await page.locator('.chart-svg').getByText('stores ADH').isVisible(), 'which the chart shows');
+  await page.locator('.li.sel .li-row:not(.link) .li-arrow').click();
+  const sideCard = page.locator('.arrow-card');
+  check((await sideCard.locator('.ac-head b').textContent()) === 'Arrow from “Pituitary” to “Posterior lobe”', 'its settings say which two boxes it joins');
+  check((await sideCard.locator('.ac-row.notes').count()) === 0, 'and offer no note boxes');
+  await sideCard.getByRole('radio', { name: 'Left' }).click();
+  await page.waitForTimeout(450);
+  check((await sideways()).up === true, 'Left turns the arrow round');
+  await sideCard.getByRole('radio', { name: 'No arrow' }).click();
+  await page.waitForTimeout(450);
+  host = await place('Pituitary');
+  beside = await place('Posterior lobe');
+  check((await sideways()).hidden === true && (await arrows(page)) === 3, 'No arrow draws no line');
+  check(Math.abs(beside.y - host.y) < 1 && beside.x > host.x, 'and the box stays where it is');
+  await sideCard.getByRole('radio', { name: 'Right' }).click();
+  await sideCard.getByRole('radio', { name: 'Stimulates' }).click();
+  await page.waitForTimeout(450);
+  same([(await sideways()).up, (await sideways()).hidden, (await sideways()).kind], [undefined, undefined, 'positive'], 'Right and Stimulates bring back a green arrow to it');
+  await sideCard.getByRole('button', { name: 'Done' }).click();
+
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Posterior lobe (stores ADH)', '    Adrenal cortex', '  Feedback'], 'it is still there after a reload');
+  await menu(page, 'Mermaid code');
+  check((await page.locator('.mermaid-panel textarea').first().inputValue()).includes('"side":"right"'), 'and is written to the Mermaid file');
+  await page.locator('.view-head').getByRole('button', { name: 'List' }).click();
+
+  await field(page, 'Posterior lobe').click();
+  await tool(page, 'Level up').click();
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Adrenal cortex', '  Posterior lobe (stores ADH)', '  Feedback'], 'Level up makes it an ordinary item again');
+  await page.waitForTimeout(450);
+  check(!(await sideways()), 'with an ordinary arrow');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await field(page, 'Posterior lobe').click();
+  await tool(page, 'Delete').click();
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Adrenal cortex', '  Feedback'], 'Delete removes it');
 
   /* ---- tabs and the menu ---- */
   await page.getByRole('tab', { name: 'Terms' }).click();

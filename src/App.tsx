@@ -18,7 +18,7 @@ import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sam
 import { addLink, linkTargets, removeItem } from './model/outline';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { AISettings } from './ui/AISettings';
-import { Icon, type IconName, type Selection } from './ui/controls';
+import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
 import { useChartHistory } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidPanel } from './ui/MermaidPanel';
@@ -616,25 +616,6 @@ export default function App() {
 }
 
 /** Closes a popup on a tap outside it or on Escape. */
-function usePopup() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
-  return { open, setOpen, ref };
-}
-
 const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
   { id: 'list', label: 'List', icon: 'list', title: 'The chart as a list: an item under another gets an arrow from it' },
   { id: 'terms', label: 'Terms', icon: 'tag', title: 'The chart’s words, what each stands for and other names for it' },
