@@ -12,9 +12,11 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "node e2e/smoke.cjs",
-    "e2e:ipad": "node e2e/ipad.cjs"
+    "e2e:ipad": "node e2e/ipad.cjs",
+    "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "jspdf": "^4.2.1",
     "mermaid": "^12.4.1",
     "react": "^19.3.1",

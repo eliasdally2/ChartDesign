@@ -607,6 +607,16 @@ function writeBox(t: string): string {
 
 const MOD_WORD: Record<ArrowKind, string> = { default: 'label', positive: 'stimulate', negative: 'inhibit' };
 
+/** A box on a line of its own, quoted where it would otherwise read differently. */
+export const nlBoxLine = (text: string) => writeBox(collapse(text));
+
+/** One connection as a line: `tail → (stimulate: label) head`, boxes quoted where needed. */
+export function nlLine(tail: string, head: string, kind: ArrowKind = 'default', label = ''): string {
+  const l = collapse(label);
+  const mod = kind !== 'default' || l ? `(${MOD_WORD[kind]}${l ? `: ${l}` : ''}) ` : '';
+  return `${writeBox(collapse(tail))} → ${mod}${writeBox(collapse(head))}`;
+}
+
 /**
  * Writes the chart as lines, with rows set by hand wherever the lines alone
  * would put a box elsewhere, so building from them gives the same chart.
@@ -627,7 +637,7 @@ export function chartToNL(input: Chart, opts: { newBelow?: boolean } = {}): { nl
   );
   const written = new Map([...text].map(([id, t]) => [id, writeBox(t)]));
   const out: string[] = arrows.map((a) => {
-    const label = a.label.trim().replace(/\s+/g, ' ');
+    const label = collapse(a.label);
     const mod = a.kind !== 'default' || label ? `(${MOD_WORD[a.kind]}${label ? `: ${label}` : ''}) ` : '';
     return `${written.get(tailOf(a))} → ${mod}${written.get(headOf(a))}`;
   });
