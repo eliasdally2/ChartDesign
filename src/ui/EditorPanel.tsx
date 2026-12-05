@@ -27,6 +27,7 @@ import { duplicateTexts, joinSameText, termList } from '../model/terms';
 import type { Arrow, Box, Chart, SideBox } from '../model/types';
 import { boxCaption, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
+import { TermSuggest, useTyping } from './TermSuggest';
 
 interface Props {
   chart: Chart;
@@ -179,6 +180,7 @@ interface CardProps {
 function BoxCard(p: CardProps) {
   const { chart, box, rowIndex, apply } = p;
   const textRef = useAutoText(box.text, p.focusBox === box.id, p.onFocused);
+  const typing = useTyping();
   // Boxes in any higher row with no arrow yet down to this one, or up from it.
   const higher = availableHigherBoxes(chart, box.id);
   const higherUp = availableHigherBoxes(chart, box.id, true);
@@ -243,6 +245,8 @@ function BoxCard(p: CardProps) {
           rows={1}
           placeholder="Text in this box…"
           aria-label={`Text of row ${rowIndex + 1}, box ${p.position + 1}`}
+          onFocus={typing.onFocus}
+          onBlur={typing.onBlur}
           onChange={(e) => apply((c) => updateBoxText(c, box.id, e.target.value), `text:${box.id}`)}
         />
         <TextPicker
@@ -252,6 +256,7 @@ function BoxCard(p: CardProps) {
           onPick={(t) => apply((c) => updateBoxText(c, box.id, t))}
         />
       </div>
+      {typing.typing && <TermSuggest chart={chart} typed={box.text} onPick={(t) => apply((c) => updateBoxText(c, box.id, t))} />}
       {p.dups.has(boxKey(box.text)) && (
         <div className="dup-note" role="status">
           <span className="hint">Another box has the same text. In Lines and for the AI they are one box.</span>
@@ -316,6 +321,7 @@ function JoinEditor(p: CardProps & { join: Join }) {
   const value = box.join ?? { label: '', kind: 'default' as const };
   const names = join.arrows.map((a) => boxCaption(chart.rows.flatMap((r) => r.boxes).find((b) => b.id === otherEnd(a, box.id)), 20));
   const selectJoin = () => p.select({ type: 'join', id: box.id });
+  const typing = useTyping();
   return (
     <div className={`join-in${p.joinSelected ? ' selected' : ''}`}>
       <div className="join-title">
@@ -335,7 +341,11 @@ function JoinEditor(p: CardProps & { join: Join }) {
           value={value.label}
           placeholder="Label of the joined line"
           aria-label="Joined line label"
-          onFocus={selectJoin}
+          onFocus={() => {
+            selectJoin();
+            typing.onFocus();
+          }}
+          onBlur={typing.onBlur}
           onChange={(e) => apply((c) => updateJoin(c, box.id, { label: e.target.value }), `join:${box.id}`)}
         />
         <TextPicker
@@ -353,6 +363,7 @@ function JoinEditor(p: CardProps & { join: Join }) {
           </button>
         )}
       </div>
+      {typing.typing && <TermSuggest chart={chart} typed={value.label} onPick={(t) => apply((c) => updateJoin(c, box.id, { label: t }))} />}
     </div>
   );
 }
@@ -404,6 +415,7 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
     .filter((g) => g.boxes.length > 0);
   const tree = sideTree(chart, a.id);
   const selectArrow = () => p.select({ type: 'arrow', id: a.id });
+  const typing = useTyping();
   // The line's look is folded away until asked for, or while it is not the plain one.
   const [styleOpen, setStyleOpen] = useState(() => !!a.line);
 
@@ -444,7 +456,11 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
           value={a.label}
           placeholder={p.joined.has(a.id) ? 'This arrow only' : 'Label (optional)'}
           aria-label="Arrow label"
-          onFocus={selectArrow}
+          onFocus={() => {
+            selectArrow();
+            typing.onFocus();
+          }}
+          onBlur={typing.onBlur}
           onChange={(e) => apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`)}
         />
         <TextPicker
@@ -466,6 +482,7 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
           Style
         </button>
       </div>
+      {typing.typing && <TermSuggest chart={chart} typed={a.label} onPick={(t) => apply((c) => updateArrow(c, a.id, { label: t }))} />}
       {styleOpen && (
         <div className="arrow-line">
           <LineStylePicker

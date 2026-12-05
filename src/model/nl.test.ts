@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
-import { buildFromNL, chartToNL, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
+import { boxAtCaret, buildFromNL, chartToNL, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
 import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import type { Chart } from './types';
 import { randomFull } from '../test/randomCharts';
@@ -403,5 +403,22 @@ describe('the lines follow the chart', () => {
 
   it('are written from a chart that never had lines', () => {
     expect(currentLines(sampleChart()).text).toBe(chartToNL(sampleChart()).nl.text);
+  });
+});
+
+describe('the box at the cursor', () => {
+  it('is the text between the arrows around the cursor, without labels in brackets or arrow words', () => {
+    expect(boxAtCaret('A → (stimulate: x) Cort', 23)).toEqual({ start: 19, end: 23, text: 'Cort' });
+    expect(boxAtCaret('Stress → Cort', 3)).toEqual({ start: 0, end: 6, text: 'Stress' });
+    expect(boxAtCaret('a → b\nc → Cor', 13)).toEqual({ start: 10, end: 13, text: 'Cor' });
+    expect(boxAtCaret('A → leads to Cort', 17)).toEqual({ start: 13, end: 17, text: 'Cort' });
+    expect(boxAtCaret('- Stre → b', 5)).toEqual({ start: 2, end: 6, text: 'Stre' });
+    expect(boxAtCaret('Cort (inhibit) → b', 2)).toEqual({ start: 0, end: 4, text: 'Cort' });
+  });
+
+  it('is none inside a label, on a comment line or on an empty stretch', () => {
+    expect(boxAtCaret('A → (stimulate: Cor) b', 19)).toBeNull();
+    expect(boxAtCaret('// Cort', 7)).toBeNull();
+    expect(boxAtCaret('A → ', 4)).toBeNull();
   });
 });

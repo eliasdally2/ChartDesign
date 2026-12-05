@@ -491,6 +491,30 @@ async function openMore(page, name) {
   check((await page.getByLabel('Generated Mermaid code').inputValue()).includes('%% cd:cat'), 'categories: kept in the Mermaid code');
   await page.screenshot({ path: path.join(OUT, 'categories.png') });
 
+  // Terms are suggested while typing; a near miss gets a "Same as" hint.
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('tab', { name: 'Lines' }).click();
+  await nlInput.fill('Stress → ACTH\nACTH → Cortisol\n');
+  await nlInput.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Glucose → Cort');
+  const suggest = page.locator('.term-suggest');
+  check((await suggest.getByRole('button', { name: 'Cortisol', exact: true }).count()) === 1, 'suggestions: typing "Cort" in Lines offers Cortisol');
+  await suggest.getByRole('button', { name: 'Cortisol', exact: true }).click();
+  await page.waitForTimeout(100);
+  check(
+    (await nlInput.inputValue()).endsWith('Glucose → Cortisol') && (await boxes()) === 4,
+    'suggestions: tapping it completes the box at the cursor',
+  );
+  check(await nlInput.evaluate((el) => document.activeElement === el && el.selectionStart === el.value.length), 'suggestions: the cursor stays in the lines, after the term');
+  await page.getByRole('tab', { name: 'Build' }).click();
+  const stressText = page.locator('.card textarea.box-text').first();
+  await stressText.fill('Cortisl');
+  check((await page.locator('.term-near').innerText()).includes('Same as Cortisol?'), 'hint: a near miss typed in Build is spotted');
+  await page.getByRole('button', { name: 'Use Cortisol' }).click();
+  check((await stressText.inputValue()) === 'Cortisol', 'hint: "Use Cortisol" puts the term in the box');
+  check((await page.locator('.dup-note').count()) === 2, 'hint: the two Cortisol boxes are then marked as the same');
+
   // Writing check: slips found in the chart's text, fixed by a tap, or ignored.
   await page.getByRole('button', { name: 'New' }).click();
   await page.getByRole('tab', { name: 'Lines' }).click();

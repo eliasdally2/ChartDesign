@@ -233,6 +233,66 @@ export function parseNL(text: string): NLLineText[] {
   return out;
 }
 
+/**
+ * The box being typed where the cursor is: the text between the arrows
+ * around it, without a bullet, an arrow phrase ("leads to") or a type in
+ * brackets, as the lines read it. None inside brackets, on a `//` line, or
+ * where there is no text yet.
+ */
+export function boxAtCaret(text: string, caret: number): { start: number; end: number; text: string } | null {
+  const lineStart = text.lastIndexOf('\n', caret - 1) + 1;
+  const lineEnd = text.indexOf('\n', caret) < 0 ? text.length : text.indexOf('\n', caret);
+  const line = text.slice(lineStart, lineEnd);
+  const at = caret - lineStart;
+  if (line.trimStart().startsWith('//')) return null;
+  let s = 0;
+  let e = line.length;
+  let after: string | null = null;
+  for (const m of line.matchAll(new RegExp(ARROW_RE.source, 'g'))) {
+    const ms = m.index!;
+    const me = ms + m[0].length;
+    if (me <= at) {
+      s = me;
+      after = m[0];
+    } else if (ms >= at) {
+      e = ms;
+      break;
+    } else return null;
+  }
+  if (after === null) {
+    const bullet = /^\s*(?:[-*•‣◦]|\d+[.)])\s+/.exec(line);
+    if (bullet) s = bullet[0].length;
+  }
+  if (at < s) return null;
+  // Inside brackets: a label or type is being typed, not a box.
+  let depth = 0;
+  for (let i = s; i < at; i++) depth += line[i] === '(' ? 1 : line[i] === ')' ? -1 : 0;
+  if (depth > 0) return null;
+  let seg = line.slice(s, e);
+  if (after !== null && !LEFT.has(after)) {
+    const lp = leadingPhrase(seg);
+    if (lp && lp.rest) {
+      const start = s + seg.trimEnd().length - lp.rest.length;
+      if (at < start) return null;
+      s = start;
+      seg = line.slice(s, e);
+    }
+  }
+  if (after !== null) {
+    const lead = LEADING.exec(seg);
+    if (lead && readModifier(lead[1], false)) {
+      s += lead[0].length;
+      seg = line.slice(s, e);
+    }
+  }
+  const trail = TRAILING.exec(seg);
+  if (trail && s + trail.index >= at && readModifier(trail[1], true)) e = s + trail.index;
+  while (s < e && /\s/.test(line[s])) s++;
+  while (e > s && /\s/.test(line[e - 1])) e--;
+  if (s === e || at < s) return null;
+  return { start: lineStart + s, end: lineStart + e, text: line.slice(s, e) };
+}
+
 /* ---------- building a chart ---------- */
 
 export type Dir = 'down' | 'up';

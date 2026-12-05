@@ -26,6 +26,7 @@ import { buildScene, type Prim } from '../render/scene';
 import { termList } from '../model/terms';
 import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
+import { TermSuggest } from './TermSuggest';
 
 interface Props {
   chart: Chart;
@@ -271,6 +272,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             {editBox && (
               <InlineEditor
                 key={editBox.id}
+                chart={chart}
                 text={findBox(chart, editBox.id)?.text ?? ''}
                 style={editBox.style}
                 scale={scale}
@@ -327,6 +329,7 @@ function focusLabelInput() {
  * behaving on iPad Safari.
  */
 function InlineEditor(props: {
+  chart: Chart;
   text: string;
   style: BoxStyle;
   scale: number;
@@ -343,39 +346,50 @@ function InlineEditor(props: {
     ref.current?.select();
   }, []);
   const { style: s, scale: k, rect } = props;
+  const height = Math.max(rect.height * k, s.fontSize * LINE_HEIGHT * k + 8);
   return (
-    <textarea
-      ref={ref}
-      className="inline-editor"
-      value={props.text}
-      aria-label="Box text"
-      spellCheck
-      style={{
-        left: rect.x * k,
-        top: rect.y * k,
-        width: rect.width * k,
-        height: Math.max(rect.height * k, s.fontSize * LINE_HEIGHT * k + 8),
-        fontFamily: FONT_STACK,
-        fontSize: s.fontSize * k,
-        lineHeight: LINE_HEIGHT,
-        fontWeight: s.bold ? 'bold' : 'normal',
-        fontStyle: s.italic ? 'italic' : 'normal',
-        color: s.textColor,
-        background: s.fill,
-        paddingTop: props.padTop * k,
-        paddingLeft: 10 * k,
-        paddingRight: 10 * k,
-        borderRadius: s.shape === 'rounded' ? 8 * k : 0,
-      }}
-      onChange={(e) => props.onChange(e.target.value)}
-      onBlur={props.onDone}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
-          e.preventDefault();
-          props.onDone();
-        }
-      }}
-    />
+    <>
+      <textarea
+        ref={ref}
+        className="inline-editor"
+        value={props.text}
+        aria-label="Box text"
+        spellCheck
+        style={{
+          left: rect.x * k,
+          top: rect.y * k,
+          width: rect.width * k,
+          height,
+          fontFamily: FONT_STACK,
+          fontSize: s.fontSize * k,
+          lineHeight: LINE_HEIGHT,
+          fontWeight: s.bold ? 'bold' : 'normal',
+          fontStyle: s.italic ? 'italic' : 'normal',
+          color: s.textColor,
+          background: s.fill,
+          paddingTop: props.padTop * k,
+          paddingLeft: 10 * k,
+          paddingRight: 10 * k,
+          borderRadius: s.shape === 'rounded' ? 8 * k : 0,
+        }}
+        onChange={(e) => props.onChange(e.target.value)}
+        onBlur={props.onDone}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+            e.preventDefault();
+            props.onDone();
+          }
+        }}
+      />
+      {/* Terms to tap under the box; a tap keeps the editor open and its focus. */}
+      <TermSuggest
+        chart={props.chart}
+        typed={props.text}
+        onPick={props.onChange}
+        className="floating"
+        style={{ left: (rect.x + rect.width / 2) * k, top: rect.y * k + height + 6 }}
+      />
+    </>
   );
 }
 

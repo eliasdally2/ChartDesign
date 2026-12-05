@@ -680,6 +680,60 @@ select {
   background: #fff8e6;
   border-radius: var(--radius);
 }
+/* Terms suggested under a field being typed, and the "Same as …?" hint. */
+.term-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.term-suggest.floating {
+  position: absolute;
+  z-index: 3;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  width: max-content;
+  max-width: 360px;
+  transform: translateX(-50%);
+}
+.term-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.term-chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.term-chip.unused {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+}
+.term-near {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid #e8c36a;
+  background: #fff8e6;
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+/* Room for the suggestions while the lines are typed in, so the text does not jump. */
+.nl-suggest {
+  min-height: 32px;
+}
 .nl-lines {
   margin: 0;
   padding: 0;

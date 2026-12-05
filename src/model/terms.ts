@@ -212,6 +212,156 @@ export function addTerms(chart: Chart, lines: string): Chart {
   return { ...chart, textList: (list ? list + '\n' : '') + add.join('\n') };
 }
 
+/* ---------- suggestions while typing ---------- */
+
+/** Where `k` starts a word of `text` (both lower case): at the start or after a space, hyphen or bracket. */
+function startsAWord(text: string, k: string): boolean {
+  for (let i = text.indexOf(k); i >= 0; i = text.indexOf(k, i + 1)) {
+    if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true;
+  }
+  return false;
+}
+
+/**
+ * Terms with a word that starts with what is typed (any case): those that
+ * start with it, then those with it inside, then those found by what they
+ * stand for or another name, used terms first in each. A term typed exactly
+ * is left out: there is nothing to complete.
+ */
+export function suggestTerms(typed: string, terms: TermEntry[], limit = 6): TermEntry[] {
+  const k = boxKey(typed);
+  if (!k) return [];
+  const found: { t: TermEntry; rank: number }[] = [];
+  for (const t of terms) {
+    if (t.key === k) continue;
+    const byText = startsAWord(t.key, k);
+    const byInfo = !byText && [t.meaning, ...t.other].some((x) => startsAWord(boxKey(x), k));
+    // The term's own start first, then a word inside it, then its meaning or other names; used ones first in each.
+    if (byText || byInfo) found.push({ t, rank: (t.key.startsWith(k) ? 0 : byText ? 2 : 4) + (t.used ? 0 : 1) });
+  }
+  return found
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, limit)
+    .map((f) => f.t);
+}
+
+/** Letters and digits only, lower case: "Beta-cells." and "beta cells" read the same. */
+const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const wordsOf = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const GREEK = new Set(
+  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega'.split(' '),
+);
+
+/**
+ * What tells two names of different things apart even when they are one
+ * letter off: numbers (H1, H2), one-letter words such as Roman numerals or
+ * vitamins (Angiotensin I, II; Vitamin D, E), and Greek letters (α-, β-cells).
+ */
+function markers(t: string): string {
+  const out: string[] = [];
+  for (const w of wordsOf(t)) {
+    if (w.length === 1 || /^(?:ii|iii|iv|vi|vii|viii|ix)$/.test(w) || GREEK.has(w)) out.push(w);
+    for (const d of w.match(/\d+/g) ?? []) out.push(d);
+    for (const g of w.match(/[\u0370-\u03ff]/g) ?? []) out.push(g);
+  }
+  return out.sort().join(' ');
+}
+
+/** Word beginnings with opposite meanings: one letter or two apart, but never the same thing. */
+const OPPOSITE_STARTS: [string, string][] = [
+  ['hyper', 'hypo'],
+  ['intra', 'inter'],
+  ['endo', 'exo'],
+  ['macro', 'micro'],
+  ['brady', 'tachy'],
+  ['hetero', 'homo'],
+  ['ana', 'cata'],
+  ['pre', 'post'],
+  ['de', 're'],
+  ['in', 'de'],
+  ['in', 'ex'],
+  ['af', 'ef'],
+  ['ab', 'ad'],
+  ['up', 'down'],
+];
+const opposite = (a: string, b: string) =>
+  OPPOSITE_STARTS.some(([p, q]) => (a.startsWith(p) && b.startsWith(q)) || (a.startsWith(q) && b.startsWith(p)));
+
+/** Letters added, dropped, changed or swapped to get from one word to the other (at most `max` + 1 is reported). */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** The words of one name are a run of the other's words ("Blood glucose" in "High blood glucose"). */
+function inside(a: string[], b: string[]): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length === long.length) return false;
+  for (let i = 0; i + short.length <= long.length; i++) if (short.every((w, j) => long[i + j] === w)) return true;
+  return false;
+}
+
+/**
+ * A different term that what is typed looks like: its meaning or another
+ * name for it; the same words with other capitals, punctuation, hyphens or a
+ * plural s; or one word one letter off (two in a word of ten letters or
+ * more) from a term of six letters or more. Never a term typed exactly, one
+ * name inside another, a term still being typed, or names told apart by a
+ * number, a one-letter word, a Greek letter or opposite word beginnings.
+ */
+export function nearTerm(typed: string, terms: TermEntry[]): { term: TermEntry; why: 'meaning' | 'other' | 'form' | 'typo' } | null {
+  const k = boxKey(typed);
+  if (!k || terms.some((t) => t.key === k)) return null;
+  const meaning = terms.find((t) => t.meaning && boxKey(t.meaning) === k);
+  if (meaning) return { term: meaning, why: 'meaning' };
+  const other = terms.find((t) => t.other.some((o) => boxKey(o) === k));
+  if (other) return { term: other, why: 'other' };
+
+  const tb = bare(k);
+  const tw = wordsOf(k);
+  const tm = markers(k);
+  const fair = terms.filter((t) => markers(t.key) === tm && !inside(tw, wordsOf(t.key)));
+  const noS = (x: string) => (x.length > 3 ? x.replace(/s$/, '') : x);
+  const form = fair.find((t) => bare(t.key) === tb || noS(bare(t.key)) === noS(tb));
+  if (form) return { term: form, why: 'form' };
+
+  let best: { term: TermEntry; d: number } | null = null;
+  for (const t of fair) {
+    const ww = wordsOf(t.key);
+    if (bare(t.key).length < 6 || ww.length !== tw.length || bare(t.key).startsWith(tb)) continue;
+    const diff = ww.map((w, i) => [tw[i], w] as const).filter(([a, b]) => a !== b);
+    if (diff.length !== 1) continue;
+    const [a, b] = diff[0];
+    if (opposite(a, b)) continue;
+    const max = b.length >= 10 ? 2 : 1;
+    const d = editDistance(a, b, max);
+    if (d <= max && (!best || d < best.d || (d === best.d && t.used && !best.term.used))) best = { term: t, d };
+  }
+  return best && { term: best.term, why: 'typo' };
+}
+
+/**
+ * The terms apart from the text being typed in one field: a text only that
+ * field uses is not a term of its own yet, so it is not matched against itself.
+ */
+export function termsBesides(chart: Chart, own: string): TermEntry[] {
+  const key = boxKey(own);
+  const list = termList(chart);
+  const uses = chartTexts(chart).filter((t) => boxKey(t) === key).length;
+  const listed = (chart.textList ?? '').split(/\r?\n/).some((line) => boxKey(LIST_LINE.exec(line)![2]) === key);
+  if (uses !== 1 || listed || infoByKey(chart).has(key)) return list;
+  return list.filter((t) => t.key !== key);
+}
+
 /** Removes a term the chart does not use: its text-list line and its meaning. */
 export function deleteTerm(chart: Chart, text: string): Chart {
   const key = boxKey(text);

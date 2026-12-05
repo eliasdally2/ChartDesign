@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { boxKey, buildFromNL, currentLines, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
+import { boxAtCaret, boxKey, buildFromNL, currentLines, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
 import { duplicateTexts, joinSameText } from '../model/terms';
 import { emptyChart } from '../model/ops';
 import type { Chart, NaturalText } from '../model/types';
 import { Icon } from './controls';
 import type { Apply } from './history';
+import { TermSuggest, useTyping } from './TermSuggest';
 
 const FIRST_BOX = emptyChart().rows[0].boxes[0].text;
 
@@ -57,6 +58,10 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
   const info: NLBuild = useMemo(() => buildFromNL(nl.text, settingsOf(nl), chart, nl.text), [nl, chart]);
   const area = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<number | null>(null);
+  // Where the cursor is while the lines are typed in, for the terms to suggest.
+  const typing = useTyping();
+  const [cursor, setCursor] = useState<number | null>(null);
+  const atCursor = typing.typing && cursor !== null ? boxAtCaret(nl.text, Math.min(cursor, nl.text.length)) : null;
 
   useLayoutEffect(() => {
     if (caret.current === null || !area.current) return;
@@ -101,6 +106,16 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
     caret.current = start + added.length - back - trail.length * Math.min(back, 1);
     setText(before + added + after);
     ta?.focus();
+  };
+
+  /** Puts a term in place of the box being typed at the cursor, the cursor after it. */
+  const pickTerm = (term: string) => {
+    if (!atCursor) return;
+    const v = nl.text;
+    caret.current = atCursor.start + term.length;
+    setCursor(caret.current);
+    setText(v.slice(0, atCursor.start) + term + v.slice(atCursor.end));
+    area.current?.focus();
   };
 
   const boxCount = info.textOf.size;
@@ -166,6 +181,11 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
             </button>
           ))}
         </div>
+        {typing.typing && (
+          <div className="nl-suggest">
+            {atCursor && <TermSuggest chart={chart} typed={atCursor.text} onPick={pickTerm} />}
+          </div>
+        )}
         <textarea
           ref={area}
           className="nl-input"
@@ -178,6 +198,9 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
           aria-label="Connections, one per line"
           placeholder={EXAMPLE}
           onChange={(e) => setText(e.target.value)}
+          onFocus={typing.onFocus}
+          onBlur={typing.onBlur}
+          onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
         />
         {!nl.text.trim() && (
           <button type="button" className="ghost small nl-example" onClick={() => setText(EXAMPLE)}>

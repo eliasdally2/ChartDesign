@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sampleChart, updateBoxText, updateTextList } from './ops';
-import { addTerms, deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, readTerms, renameTerm, setTermInfo, termList } from './terms';
+import { addTerms, deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, nearTerm, readTerms, renameTerm, setTermInfo, suggestTerms, termList, termsBesides, type TermEntry } from './terms';
 import type { Chart } from './types';
 
 const texts = (c: Chart) => termList(c).map((t) => t.text);
@@ -141,5 +141,111 @@ describe('addTerms', () => {
     expect(c.textList).toBe('Glucagon\nInsulin\nGLUT4');
     expect(addTerms(c, ' \n- ')).toBe(c);
     expect(addTerms(sampleChart(), 'Amylin').textList).toBe('Amylin');
+  });
+});
+
+const entry = (text: string, meaning = '', other: string[] = [], used = true): TermEntry => ({
+  text,
+  key: text.toLowerCase().replace(/\s+/g, ' ').trim(),
+  meaning,
+  other,
+  used,
+  source: used ? 'chart' : 'list',
+});
+
+describe('suggestTerms', () => {
+  const terms = [
+    entry('Cortisol release'),
+    entry('ACTH', 'adrenocorticotropic hormone'),
+    entry('Cortisol', '', [], false),
+    entry('High blood glucose'),
+    entry('Corticotropin-releasing hormone', '', ['CRH']),
+    entry('Stress'),
+  ];
+  const texts = (typed: string, limit?: number) => suggestTerms(typed, terms, limit).map((t) => t.text);
+
+  it('offers terms with a word starting with what is typed, any case, used ones first', () => {
+    expect(texts('cort')).toEqual(['Cortisol release', 'Corticotropin-releasing hormone', 'Cortisol']);
+    expect(texts('BLOOD')).toEqual(['High blood glucose']);
+    expect(texts('releasing')).toEqual(['Corticotropin-releasing hormone']);
+  });
+
+  it('puts terms that start with what is typed before those with it inside', () => {
+    const list = [entry('High blood glucose'), entry('Glucose uptake'), entry('gluconeogenesis', '', [], false)];
+    expect(suggestTerms('gluc', list).map((t) => t.text)).toEqual(['Glucose uptake', 'gluconeogenesis', 'High blood glucose']);
+  });
+
+  it('also finds a term by what it stands for or another name', () => {
+    expect(texts('adreno')).toEqual(['ACTH']);
+    expect(texts('crh')).toEqual(['Corticotropin-releasing hormone']);
+  });
+
+  it('leaves out an exact match, offers nothing for nothing typed, and keeps to the limit', () => {
+    expect(texts('stress')).toEqual([]);
+    expect(texts('  ')).toEqual([]);
+    expect(texts('c', 2)).toHaveLength(2);
+  });
+});
+
+describe('nearTerm', () => {
+  const near = (typed: string, ...terms: TermEntry[]) => {
+    const n = nearTerm(typed, terms);
+    return n && [n.term.text, n.why];
+  };
+
+  it('finds a term by its meaning or another name', () => {
+    expect(near('adrenocorticotropic hormone', entry('ACTH', 'adrenocorticotropic hormone'))).toEqual(['ACTH', 'meaning']);
+    expect(near('Corticotropin', entry('ACTH', '', ['corticotropin']))).toEqual(['ACTH', 'other']);
+  });
+
+  it('finds the same term written with other capitals, punctuation, hyphens or a plural s', () => {
+    expect(near('Cortisol.', entry('Cortisol'))).toEqual(['Cortisol', 'form']);
+    expect(near('beta cells', entry('Beta-cells'))).toEqual(['Beta-cells', 'form']);
+    expect(near('Glucocorticoid receptors', entry('Glucocorticoid receptor'))).toEqual(['Glucocorticoid receptor', 'form']);
+  });
+
+  it('finds a likely typo of a long enough term', () => {
+    expect(near('Cortisl', entry('Cortisol'))).toEqual(['Cortisol', 'typo']);
+    expect(near('Hypothalmaus', entry('Hypothalamus'))).toEqual(['Hypothalamus', 'typo']);
+    expect(near('Renn', entry('Renin'))).toBeNull();
+  });
+
+  it('never matches things told apart by a number, a Roman numeral or a Greek letter', () => {
+    expect(near('Angiotensin I', entry('Angiotensin II'))).toBeNull();
+    expect(near('H1 receptor', entry('H2 receptor'))).toBeNull();
+    expect(near('IL-1', entry('IL-6'))).toBeNull();
+    expect(near('α-cells', entry('β-cells'))).toBeNull();
+    expect(near('Vitamin D', entry('Vitamin E'))).toBeNull();
+  });
+
+  it('never matches words with opposite beginnings, or more than one word off', () => {
+    expect(near('Hypertension', entry('Hypotension'))).toBeNull();
+    expect(near('Depolarisation', entry('Repolarisation'))).toBeNull();
+    expect(near('Intracellular fluid', entry('Intercellular fluid'))).toBeNull();
+    expect(near('Increased cortisol', entry('Decreased cortisol'))).toBeNull();
+    expect(near('Cortisl relase', entry('Cortisol release'))).toBeNull();
+    expect(near('Cortisl release', entry('Cortisol release'))).toEqual(['Cortisol release', 'typo']);
+  });
+
+  it('never matches one name inside another, an exact term, or a term still being typed', () => {
+    expect(near('High blood glucose', entry('Blood glucose'))).toBeNull();
+    expect(near('Blood glucose', entry('High blood glucose'))).toBeNull();
+    expect(near('cortisol', entry('Cortisol'), entry('Cortisl'))).toBeNull();
+    expect(near('Cortiso', entry('Cortisol'))).toBeNull();
+  });
+});
+
+describe('termsBesides', () => {
+  it('leaves out the text being typed when nothing else uses it', () => {
+    const c = updateBoxText(sampleChart(), 'n5', 'Cortisl');
+    expect(termsBesides(c, 'Cortisl').map((t) => t.text)).not.toContain('Cortisl');
+    expect(termsBesides(c, 'Cortisl').map((t) => t.text)).toContain('High blood glucose');
+  });
+
+  it('keeps it when another box uses it, or it is in the list or has a meaning', () => {
+    const twice = updateBoxText(sampleChart(), 'n4', 'glucose uptake into muscle and fat');
+    expect(termsBesides(twice, 'Glucose uptake into muscle and fat').map((t) => t.key)).toContain('glucose uptake into muscle and fat');
+    const listed = updateTextList(updateBoxText(sampleChart(), 'n5', 'Cortisol'), 'Cortisol');
+    expect(termsBesides(listed, 'Cortisol').map((t) => t.text)).toContain('Cortisol');
   });
 });
