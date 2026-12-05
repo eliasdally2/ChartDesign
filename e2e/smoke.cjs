@@ -20,9 +20,9 @@ const check = (ok, msg) => {
   if (!ok) failures++;
 };
 
-/** Opens a tab kept under More (Text list, Mermaid code). */
+/** Opens a tab kept under More (Writing, Mermaid code). */
 async function openMore(page, name) {
-  await page.getByRole('tab', { name: /More|Text list|Mermaid code/ }).click();
+  await page.getByRole('tab', { name: /More|Writing|Mermaid code/ }).click();
   await page.getByRole('menuitem', { name: new RegExp(name) }).click();
 }
 
@@ -74,19 +74,52 @@ async function openMore(page, name) {
   const greenLines = await page.locator('.chart-svg line[stroke="#1a7f37"]').count();
   check(greenLines > 0, 'green arrow drawn');
 
-  // Text list: paste once, then pick box texts and labels from it.
-  await openMore(page, 'Text list');
-  await page.getByLabel('Text list, one item per line').fill('- Ligand binding\n• Signal relay\n\n1. phosphorylation\nLigand binding');
-  check((await page.locator('.textlist-items li').count()) === 3, 'text list: one item per line, cleaned up');
-  check((await page.getByRole('tab', { name: /Text list/ }).innerText()).includes('3'), 'text list: count on the tab');
+  // Terms: the chart's words are listed as they are typed; a pasted list adds more, to pick in Build.
+  await page.getByRole('tab', { name: 'Terms' }).click();
+  const termTexts = () => page.locator('.term-row .term-text').evaluateAll((ts) => ts.map((t) => t.value));
+  let terms = await termTexts();
+  check(terms.join('|') === 'Stimulus|Receptor|Second receptor|activates', `terms: the chart's words, as typed (${terms.join('|')})`);
+  check((await page.locator('.term-row.used').count()) === 4, 'terms: all of them marked as used');
+  await page.getByText('Paste a list').click();
+  await page.getByLabel('Terms to add, one per line').fill('- Ligand binding\n• Signal relay\n\n1. phosphorylation\nLigand binding\nreceptor');
+  await page.getByRole('button', { name: 'Add these terms' }).click();
+  terms = await termTexts();
+  check(terms.slice(4).join('|') === 'Ligand binding|Signal relay|phosphorylation', `terms: a pasted list adds new terms once, cleaned up (${terms.join('|')})`);
+  check((await page.locator('.term-row.used').count()) === 4, 'terms: pasted terms are not used yet');
   await page.getByRole('tab', { name: 'Build' }).click();
-  await page.locator('.card').first().getByLabel('Pick the box text from the text list').selectOption('0');
-  check((await page.locator('.card textarea.box-text').first().inputValue()) === 'Ligand binding', 'text list: box text picked');
-  check((await page.locator('.chart-svg text', { hasText: 'Ligand binding' }).count()) === 1, 'text list: picked text drawn');
-  await page.locator('.card').nth(1).getByLabel('Pick the label from the text list').selectOption('2');
-  check((await page.locator('.chart-svg text', { hasText: 'phosphorylation' }).count()) === 1, 'text list: label picked');
-  const options = await page.locator('.card').first().getByLabel('Pick the box text from the text list').locator('option').allInnerTexts();
-  check(options[1].startsWith('✓') && !options[2].startsWith('✓'), 'text list: used items are ticked');
+  await page.locator('.card').first().getByLabel('Pick the box text from your terms').selectOption({ label: 'Ligand binding' });
+  check((await page.locator('.card textarea.box-text').first().inputValue()) === 'Ligand binding', 'terms: box text picked');
+  check((await page.locator('.chart-svg text', { hasText: 'Ligand binding' }).count()) === 1, 'terms: picked text drawn');
+  await page.locator('.card').nth(1).getByLabel('Pick the label from your terms').selectOption({ label: 'phosphorylation' });
+  check((await page.locator('.chart-svg text', { hasText: 'phosphorylation' }).count()) === 1, 'terms: label picked');
+  const options = await page.locator('.card').first().getByLabel('Pick the box text from your terms').locator('option').allInnerTexts();
+  check(options.includes('✓ Ligand binding') && options.includes('Signal relay'), 'terms: used terms are ticked in the picker');
+  // A meaning and other names are kept with the chart; renaming a term renames its box.
+  await page.getByRole('tab', { name: 'Terms' }).click();
+  check(!(await termTexts()).includes('Stimulus'), 'terms: a word no box uses any more leaves the list');
+  await page.getByLabel('What “Receptor” stands for').fill('the protein that binds the signal');
+  await page.getByLabel('Other names for “Receptor”').fill('binding site, sensor');
+  await page.waitForTimeout(700);
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+  await page.getByRole('tab', { name: 'Terms' }).click();
+  check(
+    (await page.getByLabel('What “Receptor” stands for').inputValue()) === 'the protein that binds the signal' &&
+      (await page.getByLabel('Other names for “Receptor”').inputValue()) === 'binding site, sensor',
+    'terms: a meaning and other names are still there after a reload',
+  );
+  const renameField = page.getByLabel('Rename the term “Receptor”');
+  await renameField.fill('Receptor protein');
+  await renameField.press('Enter');
+  check(
+    (await page.locator('.chart-svg text', { hasText: 'Receptor protein' }).count()) === 1 &&
+      (await page.getByLabel('What “Receptor protein” stands for').inputValue()) === 'the protein that binds the signal',
+    'terms: renaming a term renames its box and keeps its meaning',
+  );
+  await page.getByRole('button', { name: 'Delete the term “Signal relay”' }).click();
+  check(!(await termTexts()).includes('Signal relay'), 'terms: an unused term can be deleted');
+  check((await page.getByRole('button', { name: /Delete the term “Ligand binding”/ }).count()) === 0, 'terms: a used term has no delete button');
+  await page.getByRole('tab', { name: 'Build' }).click();
 
   // Style a box from the preview.
   await page.locator('.chart-svg [data-box]').first().click();
@@ -326,6 +359,12 @@ async function openMore(page, name) {
 
   // Natural language: lines build the chart as they are typed, in any order.
   await page.getByRole('button', { name: 'New' }).click();
+  // New keeps the terms set up so far, with their meanings.
+  await page.getByRole('tab', { name: 'Terms' }).click();
+  check(
+    (await page.getByLabel('What “Receptor protein” stands for').inputValue()) === 'the protein that binds the signal',
+    'terms: New keeps the meanings',
+  );
   await page.getByRole('tab', { name: 'Lines' }).click();
   const nlInput = page.getByLabel('Connections, one per line');
   check((await nlInput.inputValue()) === '', 'natural language: a new chart has no lines');
@@ -457,9 +496,8 @@ async function openMore(page, name) {
   await page.getByRole('tab', { name: 'Lines' }).click();
   await nlInput.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
   await page.waitForTimeout(100);
-  const writingTab = page.getByRole('tab', { name: /Writing/ });
-  check(/\d/.test(await writingTab.innerText()), 'writing: the tab counts the slips');
-  await writingTab.click();
+  check(/\d/.test(await page.getByRole('tab', { name: /More/ }).innerText()), 'writing: the More tab counts the slips');
+  await openMore(page, 'Writing');
   await page.getByRole('button', { name: 'Fix: “hypothalamus”' }).click();
   check((await page.locator('.chart-svg text', { hasText: 'teh hypothalamus' }).count()) === 1, 'writing: one tap fixes that word only');
   await page.locator('.writing-issue', { hasText: 'Chemical formula' }).getByRole('button', { name: 'Ignore' }).click();
@@ -476,7 +514,7 @@ async function openMore(page, name) {
     (await nlInput.inputValue()).startsWith('The hypothalamus → (stimulate) Pituitary') && (await page.locator('.nl-banner').count()) === 0,
     'writing: the natural language lines follow the fixes',
   );
-  await page.getByRole('tab', { name: /Writing/ }).click();
+  await openMore(page, 'Writing');
   await page.screenshot({ path: path.join(OUT, 'writing.png') });
 
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);

@@ -357,7 +357,7 @@ export function textItems(chart: Chart): TextItem[] {
     if (k.name.trim()) items.push({ where: { type: 'category', id: k.id }, kind: 'name', place: 'Category name', text: k.name });
   }
   (chart.textList ?? '').split('\n').forEach((line, i) => {
-    if (line.trim()) items.push({ where: { type: 'list', line: i }, kind: 'list', place: `Text list, line ${i + 1}`, text: line });
+    if (line.trim()) items.push({ where: { type: 'list', line: i }, kind: 'list', place: 'Terms tab', text: line });
   });
   return items;
 }

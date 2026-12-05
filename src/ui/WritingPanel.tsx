@@ -47,7 +47,7 @@ export function WritingPanel({ chart, apply, select }: { chart: Chart; apply: Ap
           <span className="row-meta">{issues.length ? `${issues.length} to look at` : 'All clear'}</span>
         </header>
         <p className="hint">
-          Checks the text of boxes, labels, label boxes, categories, the title and the text list, and so the natural language
+          Checks the text of boxes, labels, label boxes, categories, the title and the terms you added, and so the natural language
           lines and the Mermaid code too. It looks for capitals, spacing, repeated words, brackets, symbols typed with keys (→ ≥ ±
           µ CO₂) and the spelling of common and medical words. It is built in: nothing is sent anywhere.
         </p>

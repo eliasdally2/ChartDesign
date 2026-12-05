@@ -193,6 +193,25 @@ export function renameTerm(chart: Chart, from: string, to: string): Chart {
   return duplicateTexts(out).some((d) => d.key === boxKey(name)) ? joinSameText(out) : out;
 }
 
+/**
+ * Adds typed or pasted lines to the list as terms: bullets and numbers left
+ * out, each once, and none that is already a term.
+ */
+export function addTerms(chart: Chart, lines: string): Chart {
+  const have = new Set(termList(chart).map((t) => t.key));
+  const add: string[] = [];
+  for (const line of lines.split(/\r?\n/)) {
+    const text = sameText(LIST_LINE.exec(line)![2]);
+    const key = boxKey(text);
+    if (!text || have.has(key)) continue;
+    have.add(key);
+    add.push(text);
+  }
+  if (!add.length) return chart;
+  const list = (chart.textList ?? '').replace(/\s+$/, '');
+  return { ...chart, textList: (list ? list + '\n' : '') + add.join('\n') };
+}
+
 /** Removes a term the chart does not use: its text-list line and its meaning. */
 export function deleteTerm(chart: Chart, text: string): Chart {
   const key = boxKey(text);

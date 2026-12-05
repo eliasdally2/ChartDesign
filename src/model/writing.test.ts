@@ -130,7 +130,7 @@ describe('writing check: leaves correct text alone', () => {
 });
 
 describe('writing check on a chart', () => {
-  it('covers boxes, labels, joined lines, label boxes, categories, title and text list', () => {
+  it('covers boxes, labels, joined lines, label boxes, categories, title and added terms', () => {
     let c = sampleChart();
     c = { ...c, name: 'insulin chart', textList: 'Glucose\nteh liver' };
     c = addSideBox(c, c.arrows[0].id, 'note.').chart;
@@ -141,7 +141,7 @@ describe('writing check on a chart', () => {
     expect(found.some((i) => i.item.place === 'Chart title' && i.rule === 'capital')).toBe(true);
     expect(found.some((i) => i.item.place === 'Label box' && i.rule === 'stop')).toBe(true);
     expect(found.some((i) => i.item.place === 'Category name' && i.rule === 'capital')).toBe(true);
-    expect(found.some((i) => i.item.place.startsWith('Text list') && i.rule === 'spelling')).toBe(true);
+    expect(found.some((i) => i.item.place === 'Terms tab' && i.rule === 'spelling')).toBe(true);
     const done = fixAll(c);
     expect(checkChart(done)).toEqual([]);
     expect(done.name).toBe('Insulin chart');

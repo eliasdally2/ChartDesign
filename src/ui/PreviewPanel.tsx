@@ -23,7 +23,7 @@ import {
 } from '../model/ops';
 import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
-import { parseTextList, usedTexts } from '../model/textList';
+import { termList } from '../model/terms';
 import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
@@ -417,8 +417,9 @@ function Inspector({
   const box = selection?.type === 'box' ? findBox(chart, selection.id) : undefined;
   const sideBox = selection?.type === 'box' ? chart.sideBoxes?.find((sb) => sb.id === selection.id) : undefined;
   const arrow = selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id) : undefined;
-  const items = parseTextList(chart.textList);
-  const used = items.length ? usedTexts(chart) : new Set<string>();
+  const terms = termList(chart);
+  const items = terms.map((t) => t.text);
+  const used = new Set(terms.filter((t) => t.used).map((t) => t.text));
   const idx = indexChart(chart);
 
   const join = selection?.type === 'join' ? joinOf(idx, selection.id) : null;

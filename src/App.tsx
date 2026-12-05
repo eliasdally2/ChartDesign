@@ -28,8 +28,7 @@ import { WritingPanel } from './ui/WritingPanel';
 import { useWritingIgnore } from './ui/writingIgnore';
 import { checkChart } from './model/writing';
 import { PreviewPanel } from './ui/PreviewPanel';
-import { TextListPanel } from './ui/TextListPanel';
-import { parseTextList } from './model/textList';
+import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
 import { StartScreen, type StartWay } from './ui/StartScreen';
 import { TAB_STORE, writeStored } from './ui/stored';
@@ -300,7 +299,6 @@ export default function App() {
     },
   ];
 
-  const textCount = useMemo(() => parseTextList(chart.textList).length, [chart.textList]);
   const writingCount = useMemo(() => checkChart(chart, writingIgnored).length, [chart, writingIgnored]);
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
@@ -357,8 +355,8 @@ export default function App() {
             className="ghost"
             title="Start a new, empty chart (Undo brings the current one back)"
             onClick={() => {
-              // A new chart keeps the text list, so it can be pasted first.
-              reset({ ...emptyChart(), textList: chart.textList });
+              // A new chart keeps the terms you added, so they can be set up first.
+              reset({ ...emptyChart(), textList: chart.textList, ...(chart.terms ? { terms: chart.terms } : {}) });
               setSelection(null);
               setEditing(null);
               setStartClosed(false);
@@ -413,7 +411,7 @@ export default function App() {
           <TabBar
             tab={tab}
             setTab={setTab}
-            counts={{ cats: chart.categories?.length ?? 0, writing: writingCount, texts: textCount }}
+            counts={{ cats: chart.categories?.length ?? 0, writing: writingCount }}
             aiRunning={aiRunning}
           />
           {/* The AI tab stays open behind the others, so a request keeps going while you look elsewhere. */}
@@ -446,7 +444,7 @@ export default function App() {
               ) : tab === 'cats' ? (
                 <CategoriesPanel chart={chart} apply={apply} />
               ) : tab === 'texts' ? (
-                <TextListPanel chart={chart} apply={apply} />
+                <TermsPanel chart={chart} apply={apply} />
               ) : tab === 'writing' ? (
                 <WritingPanel chart={chart} apply={apply} select={select} />
               ) : (
@@ -532,10 +530,10 @@ const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
   { id: 'rows', label: 'Build', icon: 'build', title: 'Rows, boxes and arrows, one by one' },
   { id: 'nl', label: 'Lines', icon: 'lines', title: 'Type the chart as lines, like “Stress → Cortisol”' },
   { id: 'cats', label: 'Categories', icon: 'tag', title: 'Colour boxes by what part of the chart they belong to' },
-  { id: 'writing', label: 'Writing', icon: 'pen', title: 'Check the spelling and wording in the boxes and labels' },
+  { id: 'texts', label: 'Terms', icon: 'list', title: 'The chart’s words, what each stands for and other names for it' },
 ];
 const MORE_TABS: { id: Tab; label: string; icon: IconName; note: string }[] = [
-  { id: 'texts', label: 'Text list', icon: 'list', note: 'Paste your words once, then pick them for boxes and labels.' },
+  { id: 'writing', label: 'Writing', icon: 'pen', note: 'Check the spelling and wording in the boxes and labels.' },
   { id: 'mermaid', label: 'Mermaid code', icon: 'code', note: 'The chart as Mermaid code, to copy or to paste in.' },
 ];
 
@@ -552,6 +550,8 @@ function TabBar({
 }) {
   const { open, setOpen, ref } = usePopup();
   const more = MORE_TABS.find((t) => t.id === tab);
+  // The More button counts what its tabs count (the Writing check's slips), or the open one's.
+  const moreCount = more ? counts[more.id] : MORE_TABS.reduce((n, t) => n + (counts[t.id] ?? 0), 0);
   return (
     <nav className="tabs" role="tablist" aria-label="Editor">
       {MAIN_TABS.map((t) => (
@@ -582,7 +582,7 @@ function TabBar({
           aria-haspopup="menu"
           aria-expanded={open}
           className={more ? 'on' : ''}
-          title="More: text list, Mermaid code"
+          title="More: writing check, Mermaid code"
           onClick={() => setOpen(!open)}
         >
           <span className="tab-icon">
@@ -590,7 +590,7 @@ function TabBar({
           </span>
           <span className="tab-label">
             {more?.label ?? 'More'}
-            {more && !!counts[more.id] && <span className="tab-count">{counts[more.id]}</span>}
+            {!!moreCount && <span className="tab-count">{moreCount}</span>}
           </span>
         </button>
         {open && (

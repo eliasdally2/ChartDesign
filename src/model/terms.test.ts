@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sampleChart, updateBoxText, updateTextList } from './ops';
-import { deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, readTerms, renameTerm, setTermInfo, termList } from './terms';
+import { addTerms, deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, readTerms, renameTerm, setTermInfo, termList } from './terms';
 import type { Chart } from './types';
 
 const texts = (c: Chart) => termList(c).map((t) => t.text);
@@ -131,5 +131,15 @@ describe('deleteTerm', () => {
     expect(c.textList).toBe('Insulin');
     expect(c.terms ?? {}).toEqual({});
     expect(deleteTerm(c, 'High blood glucose')).toBe(c);
+  });
+});
+
+describe('addTerms', () => {
+  it('adds pasted lines as new terms, bullets left out, once each, skipping terms already there', () => {
+    let c = updateTextList(sampleChart(), 'Glucagon');
+    c = addTerms(c, '- Insulin\n• glucagon\n\n2) GLUT4\nInsulin\nhigh blood glucose\n');
+    expect(c.textList).toBe('Glucagon\nInsulin\nGLUT4');
+    expect(addTerms(c, ' \n- ')).toBe(c);
+    expect(addTerms(sampleChart(), 'Amylin').textList).toBe('Amylin');
   });
 });

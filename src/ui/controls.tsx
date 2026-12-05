@@ -234,8 +234,8 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
 }
 
 /**
- * A small list button that opens the text list as a dropdown (the phone or
- * tablet's own picker on touch screens). Nothing shows while the list is empty.
+ * A small list button that opens the chart's terms as a dropdown (the phone
+ * or tablet's own picker on touch screens). Nothing shows while there are none.
  */
 export function TextPicker({
   items,
@@ -251,16 +251,16 @@ export function TextPicker({
 }) {
   if (!items.length) return null;
   return (
-    <label className="text-picker" title={`Pick the ${what} from your text list`}>
+    <label className="text-picker" title={`Pick the ${what} from your terms`}>
       <Icon name="list" />
       <select
         value=""
-        aria-label={`Pick the ${what} from the text list`}
+        aria-label={`Pick the ${what} from your terms`}
         onChange={(e) => {
           if (e.target.value !== '') onPick(items[Number(e.target.value)]);
         }}
       >
-        <option value="">Pick the {what} from your text list…</option>
+        <option value="">Pick the {what} from your terms…</option>
         {items.map((t, i) => (
           <option key={i} value={i}>
             {used.has(t) ? '✓ ' : ''}

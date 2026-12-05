@@ -23,8 +23,7 @@ import {
   updateSideBoxKind,
 } from '../model/ops';
 import { boxKey } from '../model/nl';
-import { duplicateTexts, joinSameText } from '../model/terms';
-import { parseTextList, usedTexts } from '../model/textList';
+import { duplicateTexts, joinSameText, termList } from '../model/terms';
 import type { Arrow, Box, Chart, SideBox } from '../model/types';
 import { boxCaption, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
@@ -41,7 +40,8 @@ interface Props {
 
 export function EditorPanel({ chart, apply, selection, select, focusBox, setFocusBox }: Props) {
   const idx = indexChart(chart);
-  const texts = { items: parseTextList(chart.textList), used: usedTexts(chart) };
+  const terms = termList(chart);
+  const texts = { items: terms.map((t) => t.text), used: new Set(terms.filter((t) => t.used).map((t) => t.text)) };
   const dups = new Set(duplicateTexts(chart).map((d) => d.key));
   const cardRefs = useRef(new Map<string, HTMLElement>());
   // A label box is edited in the card of its arrow's lower box.
@@ -158,7 +158,7 @@ interface CardProps {
   /** Every arrow that runs along a joined line somewhere. */
   joined: Set<string>;
   joinSelected: boolean;
-  /** The chart's text list, and which of its items are already used. */
+  /** The chart's terms, and which of them are already used. */
   texts: { items: string[]; used: Set<string> };
   /** Texts (as keys) used by more than one box. */
   dups: Set<string>;
