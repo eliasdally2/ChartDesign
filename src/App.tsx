@@ -12,6 +12,7 @@ import { mermaidFromMarkdown } from './export/markdown';
 import { computeLayout } from './layout/layout';
 import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
 import { fromMermaid } from './mermaid/mermaid';
+import { readNaturalText } from './model/nl';
 import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, removeArrow, removeBox, removeJoin, sampleChart } from './model/ops';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
@@ -19,6 +20,7 @@ import { Icon, type Selection } from './ui/controls';
 import { EditorPanel } from './ui/EditorPanel';
 import { useChartHistory } from './ui/history';
 import { MermaidPanel } from './ui/MermaidPanel';
+import { NaturalLanguagePanel } from './ui/NaturalLanguagePanel';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TextListPanel } from './ui/TextListPanel';
 import { parseTextList } from './model/textList';
@@ -34,6 +36,7 @@ function loadSaved(): Chart {
         return normalize({
           ...c,
           settings: { ...DEFAULT_SETTINGS, ...c.settings, boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...c.settings?.boxStyle } },
+          nl: readNaturalText(c.nl),
         });
       }
     }
@@ -89,7 +92,7 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusBox, setFocusBox] = useState<string | null>(null);
-  const [tab, setTab] = useState<'rows' | 'texts' | 'mermaid'>('rows');
+  const [tab, setTab] = useState<'rows' | 'nl' | 'texts' | 'mermaid'>('rows');
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
   const [busy, setBusy] = useState<string | null>(null);
@@ -197,7 +200,7 @@ export default function App() {
       } else if (/\.json$/i.test(file.name)) {
         const c = JSON.parse(text) as Chart;
         if (c?.version !== 1 || !Array.isArray(c.rows)) throw new Error('This JSON file is not a ChartDesign chart.');
-        importChart(normalize(c), [], `“${file.name}”`);
+        importChart(normalize({ ...c, nl: readNaturalText(c.nl) }), [], `“${file.name}”`);
         return;
       }
       const res = fromMermaid(code);
@@ -350,6 +353,9 @@ export default function App() {
             <button type="button" role="tab" aria-selected={tab === 'rows'} className={tab === 'rows' ? 'on' : ''} onClick={() => setTab('rows')}>
               Build
             </button>
+            <button type="button" role="tab" aria-selected={tab === 'nl'} className={tab === 'nl' ? 'on' : ''} onClick={() => setTab('nl')}>
+              Natural language
+            </button>
             <button type="button" role="tab" aria-selected={tab === 'texts'} className={tab === 'texts' ? 'on' : ''} onClick={() => setTab('texts')}>
               Text list
               {textCount > 0 && <span className="tab-count">{textCount}</span>}
@@ -368,6 +374,8 @@ export default function App() {
                 focusBox={focusBox}
                 setFocusBox={setFocusBox}
               />
+            ) : tab === 'nl' ? (
+              <NaturalLanguagePanel chart={chart} apply={apply} />
             ) : tab === 'texts' ? (
               <TextListPanel chart={chart} apply={apply} />
             ) : (

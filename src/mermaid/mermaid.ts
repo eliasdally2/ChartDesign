@@ -14,6 +14,7 @@
  * skips rows).
  */
 import { normalize } from '../model/graph';
+import { readNaturalText } from '../model/nl';
 import {
   ARROW_COLORS,
   DEFAULT_SETTINGS,
@@ -375,7 +376,7 @@ export function fromMermaid(src: string): ImportResult {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
       else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
       else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
-      else if (m[1] === 'nl') metaNL = readNL(JSON.parse(m[2]));
+      else if (m[1] === 'nl') metaNL = readNaturalText(JSON.parse(m[2]));
       else metaSide = JSON.parse(m[2]) ?? {};
     } catch {
       warnings.push('Some ChartDesign settings in the file could not be read and were skipped.');
@@ -621,27 +622,6 @@ export function fromMermaid(src: string): ImportResult {
     ...(metaNL ? { nl: metaNL } : {}),
   });
   return { chart, warnings };
-}
-
-/** The saved Natural language lines, or nothing if they are not in the expected shape. */
-function readNL(v: unknown): NaturalText | undefined {
-  if (!v || typeof v !== 'object') return undefined;
-  const o = v as Record<string, unknown>;
-  if (typeof o.text !== 'string' || typeof o.sig !== 'string') return undefined;
-  const rows: Record<string, number> = {};
-  if (o.rows && typeof o.rows === 'object') {
-    for (const [k, r] of Object.entries(o.rows)) if (typeof r === 'number' && Number.isFinite(r) && r >= 0) rows[k] = Math.floor(r);
-  }
-  const dirs: Record<string, 'up' | 'down'> = {};
-  if (o.dirs && typeof o.dirs === 'object') {
-    for (const [k, d] of Object.entries(o.dirs)) if (d === 'up' || d === 'down') dirs[k] = d;
-  }
-  return {
-    text: o.text,
-    ...(Object.keys(rows).length ? { rows } : {}),
-    ...(Object.keys(dirs).length ? { dirs } : {}),
-    sig: o.sig,
-  };
 }
 
 /**

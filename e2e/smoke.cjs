@@ -264,6 +264,66 @@ const check = (ok, msg) => {
     'reopened chart keeps its text',
   );
 
+  // Natural language: lines build the chart as they are typed, in any order.
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('tab', { name: 'Natural language' }).click();
+  const nlInput = page.getByLabel('Connections, one per line');
+  check((await nlInput.inputValue()) === '', 'natural language: a new chart has no lines');
+  await nlInput.fill('a -> b\na -> c\nb -> d\nd -> c\na -> e');
+  await page.waitForTimeout(100);
+  const hits = () => page.locator('.chart-svg polyline.hit').count();
+  check((await boxes()) === 5 && (await hits()) === 5, 'natural language: 5 boxes and 5 arrows');
+  const rowY = () =>
+    page.evaluate(() =>
+      Object.fromEntries(
+        [...document.querySelectorAll('.chart-svg [data-box]')].map((g) => [g.textContent.trim(), Math.round(+g.querySelector('rect').getAttribute('y'))]),
+      ),
+    );
+  let y = await rowY();
+  check(y.a < y.b && y.b === y.c && y.c === y.e && y.d > y.b, 'natural language: a on top; b, c, e in one row; d below');
+  const dirText = async (from, to) => {
+    const sel = page.getByLabel(`Direction of the arrow from “${from}” to “${to}”`);
+    return sel.locator('option:checked').innerText();
+  };
+  check((await dirText('d', 'c')).startsWith('↑'), 'natural language: d → c points up to c, already higher');
+  // The insert buttons, at the end of the text.
+  await nlInput.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\ne');
+  await page.getByRole('button', { name: '→', exact: true }).click();
+  await page.getByRole('button', { name: '(stimulate)' }).click();
+  await page.keyboard.type('f\nf');
+  await page.getByRole('button', { name: '→', exact: true }).click();
+  await page.getByRole('button', { name: '(inhibit)' }).click();
+  await page.keyboard.type('a');
+  check((await nlInput.inputValue()).endsWith('e → (stimulate) f\nf → (inhibit) a'), 'natural language: insert buttons');
+  await page.waitForTimeout(100);
+  check((await page.locator('.chart-svg line[stroke="#1a7f37"]').count()) > 0, 'natural language: (stimulate) draws green');
+  check((await page.locator('.chart-svg [stroke="#d1242f"]').count()) > 0, 'natural language: (inhibit) draws red');
+  check((await page.locator('.chart-svg circle[stroke="#1a7f37"]').count()) === 1, 'natural language: ⊕ on the green arrow');
+  check((await page.locator('.chart-svg circle[stroke="#d1242f"]').count()) === 1, 'natural language: ⊖ on the red arrow');
+  // A row set by hand: e in the top row, so a → e points up to it.
+  await page.getByLabel('Row of “e”').first().selectOption('0');
+  await page.waitForTimeout(100);
+  y = await rowY();
+  check(y.e < y.a && (await dirText('a', 'e')).startsWith('↑'), 'natural language: row set by hand turns the arrow up');
+  check((await page.getByLabel('Row of “e”').first().locator('option:checked').innerText()) === 'Row 1', 'natural language: the row set shows');
+  // The Mermaid code follows the lines.
+  await page.getByRole('tab', { name: 'Mermaid code' }).click();
+  const mm = await page.getByLabel('Generated Mermaid code').inputValue();
+  check(mm.includes('%% cd:nl') && /-->\|"⊖"\|/.test(mm), 'natural language: Mermaid code follows the lines');
+  // A change in another tab: the lines say they no longer match, until rewritten.
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await page.locator('.card textarea.box-text').first().fill('E renamed');
+  await page.getByRole('tab', { name: 'Natural language' }).click();
+  check((await page.locator('.nl-banner').count()) === 1, 'natural language: notices a change made in Build');
+  await page.getByRole('button', { name: 'Rewrite the lines from the chart' }).click();
+  check(
+    (await page.locator('.nl-banner').count()) === 0 && (await nlInput.inputValue()).includes('E renamed'),
+    'natural language: lines rewritten from the chart',
+  );
+  await page.screenshot({ path: path.join(OUT, 'natural-language.png') });
+
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

@@ -64,6 +64,20 @@ Your chart is saved in the browser automatically (local storage) and comes back 
   - Between neighbouring rows an arrow runs straight between the two rows. An arrow that **skips rows** runs around the outside of the chart instead: it leaves the bottom of the box it starts from and comes down into the top of the box it points at. Pointing up, that is a **feedback loop**.
 - **‹ ›** reorder boxes within a row. Boxes always stay grouped under their parent, so arrows never cross, and moves that would break that are greyed out.
 - **Row above** inserts a row. Arrows that crossed that gap now pass through its new box (A → B becomes A → new → B). Deleting a row joins the rows above and below the same way.
+- The **Natural language** tab builds the chart from plain lines, redrawing it as you type. Write one connection per line:
+  ```
+  a → b
+  a → c
+  b → d
+  d → c
+  a → e
+  ```
+  - `a → b` puts **a** above **b**. The same text is the **same box** wherever it appears, whatever the order of the lines (capitals and spacing don't matter). If the box after the arrow is already higher up (here **c**, in the row under **a**, while **d** is below it), the arrow **points up** to it. In a loop of arrows, the line that closes the loop points back up.
+  - `(stimulate)` right after the arrow makes it **green ⊕**, `(inhibit)` **red ⊖**. Add a label after a colon: `(inhibit: gluconeogenesis)`, or `(label: text)` for a black arrow with a label. `->` and `←` work too, and so do chains (`a → b → c`). A line with no arrow is a box on its own; `//` starts a comment. Put a box's text in double quotes if it contains an arrow.
+  - The buttons above the text insert `→`, `(stimulate)`, `(inhibit)` and `(label: …)` at the cursor, so there's no need to find an arrow on the iPad keyboard.
+  - Under the text, each line lists its boxes and arrows. Each box has a **row** menu (*auto* shows the row the app picked) and each arrow a **direction** menu (↓ down / ↑ up). Setting a box's row by hand turns its arrows to match (a box set above the box it was pointing at gets an upward arrow); *auto* goes back to the app's choice.
+  - Box colours, label boxes and joined-line labels set in the other tabs are kept as long as the box (same text) and the arrow (same two boxes) are still in the lines. The arrow's type and label come from its line. If you change the boxes or arrows in another tab, the tab says so and offers to **rewrite the lines from the chart** or **rebuild the chart from the lines**; until you choose, what you type is kept but not drawn.
+  - The lines are saved with the chart and in the `.md` and `.mmd` downloads.
 - The **Text list** tab holds the texts a chart needs: type or paste them once, **one per line** (blank lines, bullets and numbers at the start of a line are left out). Then the **list button** next to any box text or arrow label, on the left or on the chart, picks one from a dropdown instead of typing it again. Items already in the chart are ticked. The list is saved with the chart (also inside the `.md` and `.mmd` downloads), and **New** keeps it, so you can paste the list first.
 - The **Mermaid code** tab shows the chart's code live, can paste in an existing Mermaid flowchart, and can show how a plain Mermaid renderer would draw the code.
 
@@ -116,7 +130,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 
 ```
 src/
-  model/      chart data, edit operations, row ordering (graph.ts)
+  model/      chart data, edit operations, row ordering (graph.ts), natural language lines (nl.ts)
   layout/     the layout engine (layout.ts) and text wrapping (text.ts)
   render/     layout → drawing primitives → SVG; shared by preview and exports
   mermaid/    Mermaid writer and reader
@@ -129,6 +143,7 @@ src/
 - **Gap zones.** Each gap between rows has zones above the arrows' horizontal runs, below them, and just above the next row. Lines run through the zones they really cross, and a label is only kept apart from what shares its zone, so labels above and below the runs never push boxes apart for nothing.
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
 - **Arrows that skip rows** sit outside the chart in their own lanes: each gap between rows has room at the top for those leaving the row above and at the bottom for those entering the row below, so their lines never run through labels.
+- **Natural language.** Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built, which is how the tab notices a change made elsewhere. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
 - **Fonts.** Everything uses Liberation Sans (SIL Open Font License, see `public/fonts/`), which has the same letter widths as Arial. Text is measured in the browser with that font, so wrapping is exact.
 
 ## Tests

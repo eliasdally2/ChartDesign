@@ -119,6 +119,22 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 12 } });
       check((await page.locator('.menu-list').count()) === 0, 'menu closes on an outside tap');
 
+      // Natural language by touch: the tab is reachable, and the insert buttons
+      // leave the cursor (and so the keyboard) in the text.
+      const nlTab = page.getByRole('tab', { name: 'Natural language' });
+      await nlTab.scrollIntoViewIfNeeded();
+      await nlTab.tap();
+      const nl = page.getByLabel('Connections, one per line');
+      await nl.tap();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type('\nTouch');
+      await page.getByRole('button', { name: '→', exact: true }).tap();
+      const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+      await page.keyboard.type('Typed');
+      check(focused === 'Connections, one per line', 'natural language: insert button keeps the cursor in the text');
+      check((await nl.inputValue()).endsWith('Touch → Typed'), 'natural language: typed after the inserted arrow');
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-natural-language.png') });
+
       check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
       await context.close();
     }

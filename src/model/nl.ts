@@ -89,9 +89,14 @@ export function parseNL(text: string): NLLineText[] {
     let s = raw.replace(/^\s*(?:[-*•‣◦]|\d+[.)])\s+/, '').trim();
     if (!s || s.startsWith('//')) return;
     s = s.replace(/[;,]\s*$/, '');
+    // Text in double quotes is taken as it is: it may hold arrows and brackets.
+    const quoted: string[] = [];
+    s = s.replace(/"[^"]*"|“[^”]*”/g, (q) => `\u0000${quoted.push(q) - 1}\u0000`);
+    const unquote = (t: string) => t.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)]);
+    const boxText = (t: string) => collapse(unquote(t).trim().replace(/^"([^"]*)"$|^“([^”]*)”$|^'([^']*)'$/, '$1$2$3'));
     const parts = s.split(ARROW_RE);
     if (parts.length === 1) {
-      out.push({ line, boxes: [collapse(s)], edges: [] });
+      out.push({ line, boxes: [boxText(s)], edges: [] });
       return;
     }
     // parts: text, arrow, text, arrow, ..., text
@@ -102,7 +107,7 @@ export function parseNL(text: string): NLLineText[] {
     for (let i = 0; i < arrows.length; i++) mods.push({});
     const merge = (i: number, m: Modifier | null) => {
       if (!m) return false;
-      mods[i] = { ...mods[i], ...m };
+      mods[i] = { ...mods[i], ...m, ...(m.label !== undefined ? { label: collapse(unquote(m.label)) } : {}) };
       return true;
     };
     for (let k = 0; k < segs.length; k++) {
@@ -120,14 +125,17 @@ export function parseNL(text: string): NLLineText[] {
           seg = seg.slice(0, seg.length - trail[0].length);
         }
       }
-      segs[k] = collapse(seg.replace(/^["“”']|["“”']$/g, ''));
+      segs[k] = boxText(seg);
     }
+    // A line that cannot be used still keeps its boxes, so a line being typed
+    // ("a → ") does not drop "a" and its look for a moment.
+    const named = segs.filter(Boolean);
     if (arrows.some((a) => BOTH.has(a))) {
-      out.push({ line, boxes: [], edges: [], error: 'An arrow points one way only: write ← or →.' });
+      out.push({ line, boxes: named, edges: [], error: 'An arrow points one way only: write ← or →.' });
       return;
     }
-    if (segs.some((t) => !t)) {
-      out.push({ line, boxes: [], edges: [], error: 'Write a box on both sides of each arrow.' });
+    if (named.length < segs.length) {
+      out.push({ line, boxes: named, edges: [], error: 'Write a box on both sides of each arrow.' });
       return;
     }
     const edges: NLEdgeText[] = arrows.map((a, i) => {
@@ -136,7 +144,7 @@ export function parseNL(text: string): NLLineText[] {
     });
     const self = edges.find((e) => boxKey(e.tail) === boxKey(e.head));
     if (self) {
-      out.push({ line, boxes: [], edges: [], error: `“${self.tail}” points at itself.` });
+      out.push({ line, boxes: named, edges: [], error: `“${self.tail}” points at itself.` });
       return;
     }
     out.push({ line, boxes: segs, edges });
@@ -160,6 +168,7 @@ export interface NLEdgeInfo extends NLEdgeText {
 
 export interface NLLineInfo {
   line: number;
+  /** Box texts on the line, as written. */
   boxes: string[];
   edges: NLEdgeInfo[];
   error?: string;
@@ -232,8 +241,8 @@ function reaches(below: Map<string, Set<string>>, from: string, to: string): boo
 /**
  * Builds a chart from the lines, keeping what it can of `base`: a box with
  * the same text keeps its id, look, and joined-line label; an arrow between
- * the same two boxes keeps its id, type, label and label box unless the line
- * says otherwise. Boxes and arrows the lines do not mention are left out.
+ * the same two boxes keeps its id and label box, and takes its type and label
+ * from its line. Boxes and arrows the lines do not mention are left out.
  * `prevText` (the lines the base was built from) lets a box whose text was
  * just edited on its line keep its look.
  */
@@ -251,7 +260,7 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
   };
   const lines: NLLineInfo[] = parsed.map((p) => ({
     line: p.line,
-    boxes: p.boxes.map(see),
+    boxes: p.boxes.map((t) => (see(t), t)),
     edges: p.edges.map((e) => {
       const forced = settings.dirs?.[pairKey(e.tail, e.head)];
       return { ...e, tailKey: boxKey(e.tail), headKey: boxKey(e.head), dir: null, ...(forced ? { forced } : {}) };
@@ -398,8 +407,9 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
       id: was?.id ?? fresh('e'),
       from,
       to,
-      kind: e.kind ?? was?.kind ?? 'default',
-      label: e.label ?? was?.label ?? '',
+      // The line says the type and label: none written means plain, no label.
+      kind: e.kind ?? 'default',
+      label: e.label ?? '',
     };
     if (e.dir === 'up') arrow.up = true;
     arrows.push(arrow);
@@ -451,6 +461,14 @@ export function nlInSync(chart: Chart): boolean {
 
 /* ---------- writing lines from a chart ---------- */
 
+/** A box's text for a line: in double quotes where it would otherwise read differently (an arrow in it, say). */
+function writeBox(t: string): string {
+  if (t.includes('"')) return t;
+  const reads = (line: string, i: number) => parseNL(line)[0]?.boxes[i];
+  const plain = reads(t, 0) === t && reads(`${t} → x`, 0) === t && reads(`x → ${t} → x`, 1) === t && reads(`x → ${t}`, 1) === t;
+  return plain ? t : `"${t}"`;
+}
+
 const MOD_WORD: Record<ArrowKind, string> = { default: 'label', positive: 'stimulate', negative: 'inhibit' };
 
 /**
@@ -470,13 +488,14 @@ export function chartToNL(input: Chart): { nl: NaturalText; merged: number } {
   const arrows = [...chart.arrows].sort(
     (p, q) => Number(!!p.up) - Number(!!q.up) || order(tailOf(p)) - order(tailOf(q)) || order(headOf(p)) - order(headOf(q)),
   );
+  const written = new Map([...text].map(([id, t]) => [id, writeBox(t)]));
   const out: string[] = arrows.map((a) => {
     const label = a.label.trim().replace(/\s+/g, ' ');
     const mod = a.kind !== 'default' || label ? `(${MOD_WORD[a.kind]}${label ? `: ${label}` : ''}) ` : '';
-    return `${text.get(tailOf(a))} → ${mod}${text.get(headOf(a))}`;
+    return `${written.get(tailOf(a))} → ${mod}${written.get(headOf(a))}`;
   });
   const linked = new Set(chart.arrows.flatMap((a) => [a.from, a.to]));
-  for (const b of boxes) if (!linked.has(b.id)) out.push(text.get(b.id)!);
+  for (const b of boxes) if (!linked.has(b.id)) out.push(written.get(b.id)!);
   const lines = out.join('\n');
   const merged = boxes.length - new Set(boxes.map((b) => boxKey(text.get(b.id)!))).size;
 
@@ -509,4 +528,25 @@ export function chartToNL(input: Chart): { nl: NaturalText; merged: number } {
   }
   const res = buildFromNL(lines, { rows, dirs }, chart);
   return { nl: res.chart?.nl ?? { text: lines, sig: nlSignature(chart) }, merged };
+}
+
+/** The saved Natural language lines, or nothing if they are not in the expected shape. */
+export function readNaturalText(v: unknown): NaturalText | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.text !== 'string' || typeof o.sig !== 'string') return undefined;
+  const rows: Record<string, number> = {};
+  if (o.rows && typeof o.rows === 'object') {
+    for (const [k, r] of Object.entries(o.rows)) if (typeof r === 'number' && Number.isFinite(r) && r >= 0) rows[k] = Math.floor(r);
+  }
+  const dirs: Record<string, 'up' | 'down'> = {};
+  if (o.dirs && typeof o.dirs === 'object') {
+    for (const [k, d] of Object.entries(o.dirs)) if (d === 'up' || d === 'down') dirs[k] = d;
+  }
+  return {
+    text: o.text,
+    ...(Object.keys(rows).length ? { rows } : {}),
+    ...(Object.keys(dirs).length ? { dirs } : {}),
+    sig: o.sig,
+  };
 }

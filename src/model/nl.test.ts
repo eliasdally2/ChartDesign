@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, parseNL } from './nl';
-import { addArrow, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
+import { addArrow, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import type { Chart } from './types';
 import { randomFull } from '../test/randomCharts';
 
@@ -51,6 +51,14 @@ describe('reading lines', () => {
     const [l] = parseNL('Na(+) influx → (R)-adrenaline release (blood) → Glucose (plasma)');
     expect(l.boxes).toEqual(['Na(+) influx', '(R)-adrenaline release (blood)', 'Glucose (plasma)']);
     expect(l.edges.every((e) => !e.kind && !e.label)).toBe(true);
+  });
+
+  it('takes text in double quotes as it is', () => {
+    const [l] = parseNL('"Glucose → G6P" → (inhibit: "low" pH) “Na (+)”');
+    expect(l.boxes).toEqual(['Glucose → G6P', 'Na (+)']);
+    expect(l.edges).toEqual([{ tail: 'Glucose → G6P', head: 'Na (+)', kind: 'negative', label: '"low" pH' }]);
+    // Quotes inside a box's text stay.
+    expect(parseNL('He said "hi" → b')[0].boxes).toEqual(['He said "hi"', 'b']);
   });
 
   it('explains lines it cannot use', () => {
@@ -146,20 +154,28 @@ describe('building a chart from lines', () => {
 });
 
 describe('building over an existing chart', () => {
-  it('keeps the look of boxes, and the type, label and label box of arrows, by text', () => {
-    let base = build('Insulin → Glucose uptake\nInsulin → Liver').chart!;
+  it('keeps the look of boxes and the label boxes of arrows, by text; types and labels come from the lines', () => {
+    let base = build('Insulin → (stimulate: GLUT4) Glucose uptake\nInsulin → Liver').chart!;
     const uptake = base.rows[1].boxes.find((b) => b.text === 'Glucose uptake')!;
     base = updateBoxStyle(base, uptake.id, { bold: true });
     const arrow = base.arrows.find((a) => a.to === uptake.id)!;
-    base = updateArrow(base, arrow.id, { kind: 'positive', label: 'GLUT4' });
     base = addSideBox(base, arrow.id, 'Muscle and fat').chart;
 
     const next = build('insulin → glucose uptake\nInsulin → (inhibit) Liver\nGlucose uptake → Blood glucose falls', {}, base).chart!;
     const box = next.rows[1].boxes.find((b) => b.id === uptake.id)!;
     expect(box).toMatchObject({ style: { bold: true }, text: 'glucose uptake' });
-    expect(next.arrows.find((a) => a.id === arrow.id)).toMatchObject({ kind: 'positive', label: 'GLUT4' });
+    // "(stimulate: GLUT4)" taken off the line: a plain arrow again, same id and label box.
+    expect(next.arrows.find((a) => a.id === arrow.id)).toMatchObject({ kind: 'default', label: '' });
     expect(next.sideBoxes).toHaveLength(1);
     expect(arrows(next)).toContain('insulin ↓ Liver ⊖');
+  });
+
+  it('keeps the boxes of a line still being typed', () => {
+    let base = build('Insulin → Glucose uptake').chart!;
+    base = updateBoxStyle(base, base.rows[0].boxes[0].id, { bold: true });
+    const typing = build('Insulin → ', {}, base);
+    expect(typing.lines[0].error).toMatch(/both sides/);
+    expect(typing.chart!.rows[0].boxes[0]).toMatchObject({ id: base.rows[0].boxes[0].id, style: { bold: true } });
   });
 
   it('lets a box renamed on its line keep its look', () => {
@@ -254,6 +270,20 @@ describe('writing lines from a chart', () => {
       expect(back.arrows.map((a) => a.id).sort()).toEqual(normalize(c).arrows.map((a) => a.id).sort());
       expect(back.sideBoxes?.length ?? 0).toBe(normalize(c).sideBoxes?.length ?? 0);
     }
+  });
+
+  it('puts box texts in quotes only where they would read differently', () => {
+    let c = updateBoxText(emptyChart(), 'n1', 'Glucose → G6P');
+    c = addChildBox(c, 'n1', 'Na (+)').chart;
+    c = addChildBox(c, 'n1', 'Glucose (plasma)').chart;
+    c = addChildBox(c, 'n1', '- not a bullet').chart;
+    const nl = roundTrip(c);
+    expect(nl.text.split('\n')).toEqual([
+      '"Glucose → G6P" → "Na (+)"',
+      '"Glucose → G6P" → Glucose (plasma)',
+      // On a line of its own the dash would read as a bullet.
+      '"Glucose → G6P" → "- not a bullet"',
+    ]);
   });
 
   it('sets rows by hand where the lines alone would put a box elsewhere', () => {
