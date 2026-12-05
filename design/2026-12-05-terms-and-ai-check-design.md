@@ -65,7 +65,9 @@ The same thing written two ways becomes two boxes. "ACTH" and "adrenocorticotrop
 
 - `Chart.terms?: Record<string, { meaning?: string; other?: string[] }>`, keyed by the term's lower-case, space-collapsed text (`boxKey`). Saved as `%% cd:terms` in the Mermaid file.
 - `Chart.textList` stays: it holds the terms typed in the list that the chart does not use yet. Old files' text lists keep working as extra terms.
-- The **term list** = every text used in the chart (box texts, arrow labels, joined-line labels, label boxes) ∪ the text list's items, without repeats (same key), each with its meaning and other names if any, and whether it is used.
+- The **term list** = every text used in the chart (box texts, arrow labels, joined-line labels, label boxes) ∪ the text list's items ∪ the terms in `Chart.terms`, without repeats (same key), each with its meaning and other names if any, and whether it is used.
+- A term with a meaning or other names **stays in the list when nothing uses it any more** (its box deleted or retyped), shown as not used, until the user deletes it there. *(My call: the list is the user's glossary; nothing in it is hidden.)* Terms in an AI answer that the applied chart does not use are not added.
+- **Make chart** and **New** keep the terms (`Chart.terms` and the text list), as New already keeps the text list, so a glossary made first is used from the first AI run.
 - **Renaming** a term in the list changes every box text and label with that key, and moves its meaning to the new key. Renaming it to an existing term joins the two (their boxes become one box, as in Lines).
 - Meanings and other names typed by the user are kept; the AI only fills them in where empty.
 - The tab **Text list** becomes **Terms** and moves into the main tab row. Writing moves under More, so the tab row still fits an iPad mini in portrait. *(My call: the Terms list is now central, the writing check occasional.)*
@@ -73,11 +75,12 @@ The same thing written two ways becomes two boxes. "ACTH" and "adrenocorticotrop
 ### Suggestions and near matches
 
 - While a box text or label is being typed (Build, the chart's inline editor, Lines), a strip of matching terms shows under the field; tapping one puts it in. In Lines the match is for the box being typed at the cursor.
-- A box text that is not a term but **looks like one** gets a hint with a button to use the term. "Looks like" means any of these:
+- While a box text or label is being typed, if the typed text **looks like** a different term already in the list, a hint offers that term. The typed text is the suspect; the hint is for the field being typed only, not a standing mark on every box. "Looks like" means any of these:
   - it equals a term's meaning or one of its other names;
   - it differs only in capitals, punctuation, hyphens or a plural s;
   - it is a likely typo of a term of six letters or more (one or two letters off).
-- *(My call: no hint for one name inside another, like "Blood glucose" in "High blood glucose": too many of those are different things.)* The hint never changes anything by itself.
+- *(My call: no hint for one name inside another, like "Blood glucose" in "High blood glucose", and none where the two differ in a number, a Roman numeral or a Greek letter, like Angiotensin I / II, H1 / H2, IL-1 / IL-6: those are different things.)*
+- The hint's button only puts the term's text in the field being typed. It never joins boxes; in Lines the same text already is one box, and in Build the two boxes are then marked as below.
 - Two boxes with the same text (possible in Build) are one box in Lines. Build marks them, and Lines says "‘X’ is in 2 boxes; in Lines they are one" with **Join them**.
 
 ### Lines in step
@@ -88,7 +91,7 @@ The same thing written two ways becomes two boxes. "ACTH" and "adrenocorticotrop
 
 ### The AI
 
-Request 1, the **draft**. Instructions as today, plus the stages and the term rules. Input: the paragraph, and the chart's term list with meanings and other names ("existing terms: reuse these exact words for these things"; empty for a blank chart or Make chart). Answer, in this order:
+Request 1, the **draft**. Instructions as today, plus the stages and the term rules. Input: the paragraph, and the whole term list with meanings and other names ("existing terms: reuse these exact words for these things"), for Make chart and Add to chart alike, and on a blank chart too. Answer, in this order:
 
 - `summary`: 2–3 sentences on what the paragraph says.
 - `terms`: `{ term, stands_for, other_names[] }` for every box and every label that names a thing.
@@ -108,7 +111,7 @@ Request 2, the **check**. Input: the paragraph, the existing terms, the draft. A
 
 **The app**:
 - checks the corrected answer as today (`checkExtraction`: unknown ids, repeats, self-links);
-- maps any box text that matches an existing term's meaning or other name to that term;
+- maps any box text that matches an existing term's meaning or other name to that term, and lists each such match in the result ("Used your term ACTH for “adrenocorticotropic hormone”"), so a wrong other name is seen and can be corrected in Terms; *(my call: other names filled in by the AI count too, as they are shown and editable in Terms)*
 - merges the terms' meanings into `Chart.terms` (only where empty);
 - applies the answer through Lines, as today (Make chart / Add to chart, Undo).
 
