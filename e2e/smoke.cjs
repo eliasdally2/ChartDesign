@@ -165,6 +165,28 @@ const check = (ok, msg) => {
   await page.locator('.chart-svg [data-box]', { hasText: 'Feedback note' }).click();
   check((await page.locator('.insp-title').textContent()) === 'Label box', 'label box selected on the chart');
 
+  // Two arrows into one box: a label for the joined line, apart from each arrow's own.
+  await card3.getByLabel('Add an arrow from a box in a higher row').selectOption({ label: 'Second receptor' });
+  check(
+    (await card3.getByLabel('Arrow label').first().getAttribute('placeholder')) === 'This arrow only',
+    'a joined arrow offers a label of its own',
+  );
+  await card3.getByLabel('Joined line label').fill('both receptors');
+  await card3.locator('.join-in').getByRole('radio', { name: /Green/ }).click();
+  check((await page.locator('.chart-svg text', { hasText: 'both receptors' }).count()) === 1, 'joined line label drawn');
+  const greenJoinHead = await page.evaluate(() => {
+    const box = [...document.querySelectorAll('.chart-svg [data-box]')].find((g) => g.textContent === 'Response');
+    const top = +box.querySelector('rect').getAttribute('y');
+    return [...document.querySelectorAll('.chart-svg path[fill="#1a7f37"]')].some((p) => {
+      const n = (p.getAttribute('d') || '').match(/-?[\d.]+/g)?.map(Number) ?? [];
+      return n.length === 6 && Math.abs(n[3] - top) < 2;
+    });
+  });
+  check(greenJoinHead, 'a green joined line colours its arrowhead');
+  await page.locator('.chart-svg polyline.hit-join').first().dispatchEvent('click');
+  check((await page.locator('.insp-title').textContent()) === 'Joined line', 'joined line selected on the chart');
+  check((await page.locator('.inspector').getByLabel('Joined line label').inputValue()) === 'both receptors', 'inspector shows its label');
+
   await page.screenshot({ path: path.join(OUT, 'built-chart.png') });
 
   // Downloads.
@@ -235,7 +257,8 @@ const check = (ok, msg) => {
   await page.locator('input[type=file]').setInputFiles(path.join(OUT, 'chart-image.md'));
   await page.waitForTimeout(200);
   check((await boxes()) === 5, 'exported .md reopens, label box included');
-  check((await page.locator('.chart-svg polyline.hit').count()) === 4, 'reopened chart keeps its loop');
+  check((await page.locator('.chart-svg polyline.hit').count()) === 5, 'reopened chart keeps its loop');
+  check((await page.locator('.chart-svg text', { hasText: 'both receptors' }).count()) === 1, 'reopened chart keeps its joined line label');
   check(
     (await page.locator('.chart-svg text', { hasText: 'Membrane receptor' }).count()) >= 1,
     'reopened chart keeps its text',

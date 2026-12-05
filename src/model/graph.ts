@@ -50,6 +50,56 @@ export function indexChart(chart: Chart): ChartIndex {
   return { boxById, rowOf, posOf, incoming, outgoing, loops };
 }
 
+/** Arrows pointing at one box that run together into the same edge of it. */
+export interface Join {
+  /** Top: arrows coming down into the box. Bottom: arrows coming up into it from the row below. */
+  edge: 'top' | 'bottom';
+  arrows: Arrow[];
+}
+
+/**
+ * Where two or more arrows end at the same edge of a box, the last stretch of
+ * line is shared: they are joined. Arrows coming down into the top (including
+ * ones that skip rows, whichever way they point) count first; otherwise
+ * upward arrows from the row below, which join under the box.
+ */
+export function joinOf(idx: ChartIndex, boxId: string): Join | null {
+  const top = [
+    ...(idx.incoming.get(boxId) ?? []).filter((a) => !a.up),
+    ...idx.loops.filter((a) => (a.up ? a.from : a.to) === boxId),
+  ];
+  if (top.length >= 2) return { edge: 'top', arrows: top };
+  const bottom = (idx.outgoing.get(boxId) ?? []).filter((a) => a.up);
+  if (bottom.length >= 2) return { edge: 'bottom', arrows: bottom };
+  return null;
+}
+
+/** The box at the other end of a joined arrow, seen from the box it points at. */
+export const otherEnd = (a: Arrow, boxId: string) => (a.from === boxId ? a.to : a.from);
+
+/** Drops the joined-line label of every box whose arrows no longer join. */
+export function cleanJoins(chart: Chart): Chart {
+  if (!chart.rows.some((r) => r.boxes.some((b) => b.join))) return chart;
+  const idx = indexChart(chart);
+  const stale = (b: Box) => !!b.join && !joinOf(idx, b.id);
+  if (!chart.rows.some((r) => r.boxes.some(stale))) return chart;
+  return {
+    ...chart,
+    rows: chart.rows.map((row) =>
+      row.boxes.some(stale)
+        ? {
+            ...row,
+            boxes: row.boxes.map((b) => {
+              if (!stale(b)) return b;
+              const { join: _gone, ...rest } = b;
+              return rest;
+            }),
+          }
+        : row,
+    ),
+  };
+}
+
 /** Parents of a box, ordered left to right as they sit in the row above. */
 export function orderedParents(id: string, idx: ChartIndex): string[] {
   return (idx.incoming.get(id) ?? [])
@@ -178,7 +228,7 @@ export function normalize(input: Chart): Chart {
   if (chart.rows.some((r) => r.boxes.length === 0) && chart.rows.some((r) => r.boxes.length > 0)) {
     chart = { ...chart, rows: chart.rows.filter((r) => r.boxes.length > 0) };
   }
-  chart = cleanArrows(chart);
+  chart = cleanJoins(cleanArrows(chart));
   // Primary parents depend on the order of the row above, so each pass can
   // settle one more row; repeat until nothing moves.
   for (let pass = 0; pass < chart.rows.length + 2; pass++) {

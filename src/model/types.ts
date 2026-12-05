@@ -5,8 +5,10 @@
  * An arrow joins a higher box to a lower one and points down, or up when
  * marked so. Between neighbouring rows it runs straight between them; when it
  * skips rows it is drawn around the outside of the chart (pointing up, that is
- * a feedback loop). A "label box" points at an arrow's label from the side. Placement is never stored: the layout
- * engine derives every coordinate from this model.
+ * a feedback loop). A "label box" points at an arrow's label from the side.
+ * Where several arrows into one box run together, that joined line can have a
+ * label of its own. Placement is never stored: the layout engine derives every
+ * coordinate from this model.
  */
 
 export type ArrowKind = 'default' | 'positive' | 'negative';
@@ -28,6 +30,17 @@ export interface Box {
   text: string;
   /** Per-box overrides on top of the chart's default box style. */
   style: Partial<BoxStyle>;
+  /**
+   * Label of the joined line: the stretch where two or more arrows pointing at
+   * this box run together. Kept only while arrows really join there.
+   */
+  join?: JoinLabel;
+}
+
+export interface JoinLabel {
+  label: string;
+  /** Type of the joined stretch; a green or red one also colours it. */
+  kind: ArrowKind;
 }
 
 export interface Row {

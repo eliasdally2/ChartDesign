@@ -1,4 +1,4 @@
-import { indexChart, normalize, orderedParents } from './graph';
+import { indexChart, joinOf, normalize, orderedParents } from './graph';
 import {
   DEFAULT_SETTINGS,
   type Arrow,
@@ -7,6 +7,7 @@ import {
   type BoxStyle,
   type Chart,
   type ChartSettings,
+  type JoinLabel,
   type Row,
   type SideBox,
 } from './types';
@@ -199,20 +200,38 @@ export function removeBox(chart: Chart, boxId: string): Chart {
   return normalize({ ...chart, rows, arrows });
 }
 
-/** Removes a row; the rows above and below are joined up through it. */
+/**
+ * Removes a row; the rows above and below are joined up through it. A joined
+ * line into a removed box that leads on to one box moves down to that box.
+ */
 export function removeRow(chart: Chart, rowIndex: number): Chart {
-  const gone = new Set(chart.rows[rowIndex]?.boxes.map((b) => b.id) ?? []);
+  const goneBoxes = chart.rows[rowIndex]?.boxes ?? [];
+  const gone = new Set(goneBoxes.map((b) => b.id));
   let rows = chart.rows.filter((_, r) => r !== rowIndex);
   if (rows.length === 0) rows = [{ id: 'r1', boxes: [newBox({ ...chart, rows: [] })] }];
+  const idx = indexChart(chart);
+  const joins = new Map<string, JoinLabel>();
+  for (const b of goneBoxes) {
+    const outs = idx.outgoing.get(b.id)!.filter((a) => !a.up);
+    if (b.join && outs.length === 1 && !idx.boxById.get(outs[0].to)?.join) joins.set(outs[0].to, b.join);
+  }
+  if (joins.size) {
+    rows = rows.map((row) =>
+      row.boxes.some((b) => joins.has(b.id))
+        ? { ...row, boxes: row.boxes.map((b) => (joins.has(b.id) ? { ...b, join: joins.get(b.id)! } : b)) }
+        : row,
+    );
+  }
   return normalize({ ...chart, rows, ...bridgeOver(chart, gone) });
 }
 
 /**
  * Inserts a row with one new box above `rowIndex`. Downward arrows that
  * crossed that gap now pass through the new box (A→B becomes A→new→B),
- * keeping their type, label and label box on the lower half. An upward arrow
- * across the gap stays as it is and becomes a loop. A new top row points at
- * the old top boxes.
+ * keeping their type, label and label box on the lower half. Where they
+ * joined into a box, they now join into the new box, and the joined line's
+ * label moves up with them. An upward arrow across the gap stays as it is and
+ * becomes a loop. A new top row points at the old top boxes.
  */
 export function insertRowAbove(chart: Chart, rowIndex: number): { chart: Chart; boxId: string } {
   const box = newBox(chart);
@@ -227,6 +246,11 @@ export function insertRowAbove(chart: Chart, rowIndex: number): { chart: Chart; 
     const crossing = chart.arrows.filter((a) => above.has(a.from) && below.has(a.to) && !a.up);
     next = { ...next, arrows: chart.arrows.filter((a) => !crossing.includes(a)) };
     for (const a of crossing) next = addArrowRaw(next, a.from, box.id);
+    const joined = chart.rows[rowIndex].boxes.find((b) => b.join && crossing.filter((a) => a.to === b.id).length >= 2);
+    if (joined) {
+      const { join, ...rest } = joined;
+      next = mapBox(mapBox(next, joined.id, () => rest), box.id, (b) => ({ ...b, join }));
+    }
     for (const a of crossing) {
       next = addArrowRaw(next, box.id, a.to, a.kind, a.label);
       const replaced = next.arrows.find((n) => n.from === box.id && n.to === a.to)!;
@@ -387,6 +411,26 @@ export function availableHigherBoxes(chart: Chart, boxId: string): { row: number
     if (boxes.length) out.push({ row: k, boxes });
   }
   return out;
+}
+
+/* ---------- joined lines ---------- */
+
+/**
+ * Sets the label or type of the line where arrows into `boxId` join, creating
+ * it if needed. Does nothing when no arrows join there.
+ */
+export function updateJoin(chart: Chart, boxId: string, patch: Partial<JoinLabel>): Chart {
+  const box = findBox(chart, boxId);
+  if (!box || isSideBox(chart, boxId) || !joinOf(indexChart(chart), boxId)) return chart;
+  const join: JoinLabel = { label: '', kind: 'default', ...box.join, ...patch };
+  return mapBox(chart, boxId, (b) => ({ ...b, join }));
+}
+
+export function removeJoin(chart: Chart, boxId: string): Chart {
+  return mapBox(chart, boxId, (b) => {
+    const { join: _gone, ...rest } = b;
+    return rest;
+  });
 }
 
 /* ---------- label boxes ---------- */

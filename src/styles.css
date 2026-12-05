@@ -452,6 +452,26 @@ select {
   align-self: flex-start;
   color: var(--accent);
 }
+.join-in {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #f7f8fa;
+}
+.join-in.selected {
+  background: var(--accent-weak);
+}
+.join-title {
+  font-size: 12px;
+  color: var(--muted);
+}
+.join-title b {
+  color: var(--text);
+}
 .label-box {
   display: flex;
   flex-direction: column;
@@ -741,13 +761,15 @@ textarea.code {
 .hit-group {
   cursor: pointer;
 }
-.hit {
+.hit,
+.hit-join {
   cursor: pointer;
   pointer-events: stroke;
 }
 @media (pointer: coarse) {
   /* Easier to hit with a finger. */
-  .hit {
+  .hit,
+  .hit-join {
     stroke-width: 26px;
   }
 }

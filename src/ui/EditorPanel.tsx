@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { indexChart } from '../model/graph';
+import { indexChart, joinOf, otherEnd, type Join } from '../model/graph';
 import {
   addArrow,
   addBoxToRow,
@@ -13,9 +13,11 @@ import {
   moveBox,
   removeArrow,
   removeBox,
+  removeJoin,
   removeRow,
   updateArrow,
   updateBoxText,
+  updateJoin,
   updateSideBoxKind,
 } from '../model/ops';
 import { parseTextList, usedTexts } from '../model/textList';
@@ -41,7 +43,18 @@ export function EditorPanel({ chart, apply, selection, select, focusBox, setFocu
   const selectedSide = selection?.type === 'box' ? chart.sideBoxes?.find((s) => s.id === selection.id) : undefined;
   const selectedArrowId = selection?.type === 'arrow' ? selection.id : selectedSide?.arrowId;
   const selectedBoxId =
-    selection?.type === 'box' && !selectedSide ? selection.id : chart.arrows.find((a) => a.id === selectedArrowId)?.to;
+    selection?.type === 'join'
+      ? selection.id
+      : selection?.type === 'box' && !selectedSide
+        ? selection.id
+        : chart.arrows.find((a) => a.id === selectedArrowId)?.to;
+  // Where arrows join into a box, and which arrows run along a joined line.
+  const joins = new Map<string, Join>();
+  for (const id of idx.rowOf.keys()) {
+    const j = joinOf(idx, id);
+    if (j) joins.set(id, j);
+  }
+  const joined = new Set([...joins.values()].flatMap((j) => j.arrows.map((a) => a.id)));
 
   // Keep the selected box's card in view when it was picked on the chart.
   useEffect(() => {
@@ -95,6 +108,9 @@ export function EditorPanel({ chart, apply, selection, select, focusBox, setFocu
                 position={i}
                 arrows={chart.arrows.filter((a) => a.to === box.id && idx.rowOf.has(a.from))}
                 rowOf={idx.rowOf}
+                join={joins.get(box.id) ?? null}
+                joined={joined}
+                joinSelected={selection?.type === 'join' && selection.id === box.id}
                 texts={texts}
                 apply={apply}
                 selected={selectedBoxId === box.id}
@@ -131,6 +147,11 @@ interface CardProps {
   /** Arrows joining this box to a higher one, either way. */
   arrows: Arrow[];
   rowOf: Map<string, number>;
+  /** Arrows that run together into this box, if any. */
+  join: Join | null;
+  /** Every arrow that runs along a joined line somewhere. */
+  joined: Set<string>;
+  joinSelected: boolean;
   /** The chart's text list, and which of its items are already used. */
   texts: { items: string[]; used: Set<string> };
   apply: Apply;
@@ -154,7 +175,7 @@ function BoxCard(p: CardProps) {
   const higher = availableHigherBoxes(chart, box.id);
   // The arrow editors select their own arrow or label box.
   const selectSelf = (target: EventTarget) => {
-    if (!p.selfSelected && !(target as Element).closest?.('.arrow-in')) p.select({ type: 'box', id: box.id });
+    if (!p.selfSelected && !(target as Element).closest?.('.arrow-in, .join-in')) p.select({ type: 'box', id: box.id });
   };
 
   return (
@@ -260,7 +281,58 @@ function BoxCard(p: CardProps) {
           )}
         </div>
       )}
+      {p.join && <JoinEditor {...p} join={p.join} />}
     </article>
+  );
+}
+
+/**
+ * The line where two or more arrows run together into this box: its own
+ * label and type, apart from each arrow's.
+ */
+function JoinEditor(p: CardProps & { join: Join }) {
+  const { chart, box, apply, join } = p;
+  const value = box.join ?? { label: '', kind: 'default' as const };
+  const names = join.arrows.map((a) => boxCaption(chart.rows.flatMap((r) => r.boxes).find((b) => b.id === otherEnd(a, box.id)), 20));
+  const selectJoin = () => p.select({ type: 'join', id: box.id });
+  return (
+    <div className={`join-in${p.joinSelected ? ' selected' : ''}`}>
+      <div className="join-title">
+        <b>Joined line</b>: the arrows {join.edge === 'top' ? 'from' : 'up from'} {names.join(', ')} run together into this box
+      </div>
+      <div className="arrow-line">
+        <KindPicker
+          value={value.kind}
+          label="Type of the joined line"
+          onChange={(kind) => {
+            apply((c) => updateJoin(c, box.id, { kind }));
+            selectJoin();
+          }}
+        />
+        <input
+          className="label-input"
+          value={value.label}
+          placeholder="Label of the joined line"
+          aria-label="Joined line label"
+          onFocus={selectJoin}
+          onChange={(e) => apply((c) => updateJoin(c, box.id, { label: e.target.value }), `join:${box.id}`)}
+        />
+        <TextPicker
+          items={p.texts.items}
+          used={p.texts.used}
+          what="label"
+          onPick={(t) => {
+            apply((c) => updateJoin(c, box.id, { label: t }));
+            selectJoin();
+          }}
+        />
+        {box.join && (
+          <button type="button" className="ghost icon danger" title="Clear the joined line's label and type" onClick={() => apply((c) => removeJoin(c, box.id))}>
+            <Icon name="x" />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -346,7 +418,7 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
         <input
           className="label-input"
           value={a.label}
-          placeholder="Label (optional)"
+          placeholder={p.joined.has(a.id) ? 'This arrow only' : 'Label (optional)'}
           aria-label="Arrow label"
           onFocus={selectArrow}
           onChange={(e) => apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`)}
@@ -361,6 +433,16 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
           }}
         />
       </div>
+      {p.joined.has(a.id) && (a.up ? a.from : a.to) !== box.id && (
+        <button
+          type="button"
+          className="ghost small add-label-box"
+          title="This arrow runs together with others into the box it points at; label that joined line"
+          onClick={() => p.select({ type: 'join', id: a.up ? a.from : a.to })}
+        >
+          Joined line into “{boxCaption(chart.rows.flatMap((r) => r.boxes).find((b) => b.id === (a.up ? a.from : a.to)), 20)}”…
+        </button>
+      )}
       {side ? (
         <LabelBoxEditor {...p} side={side} />
       ) : (

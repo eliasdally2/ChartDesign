@@ -60,6 +60,7 @@ Your chart is saved in the browser automatically (local storage) and comes back 
   - **+ Box pointing to the label** adds a *label box*: a box beside the label with a short arrow pointing at it (for a note, a drug, a receptor…). It has its own text, its own arrow type, and can be styled like any box. On an arrow without a label it points at the line.
   - **↓ Add arrow from…** connects one more box from a higher row, pointing down into this box (several boxes can feed one box).
   - **↑ Add arrow up to…** adds an arrow from this box up to any box in a higher row.
+  - **Joined line**: where two or more arrows run together into this box (several arrows coming down into it, or several arrows coming up into it from the row below), the card shows a *Joined line* block. Its label and type belong to the shared stretch of line only, apart from each arrow's own label (whose field then says *This arrow only*). A green or red joined line also colours that stretch and its arrowhead.
   - Between neighbouring rows an arrow runs straight between the two rows. An arrow that **skips rows** runs around the outside of the chart instead: it leaves the bottom of the box it starts from and comes down into the top of the box it points at. Pointing up, that is a **feedback loop**.
 - **‹ ›** reorder boxes within a row. Boxes always stay grouped under their parent, so arrows never cross, and moves that would break that are greyed out.
 - **Row above** inserts a row. Arrows that crossed that gap now pass through its new box (A → B becomes A → new → B). Deleting a row joins the rows above and below the same way.
@@ -72,6 +73,7 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 - **Double-click (double-tap) a box** (or press Enter) to edit its text in place. Ctrl/⌘+Enter, Esc, or clicking elsewhere finishes.
 - **Click an arrow or its label** to change its type, label or direction, to add a label box, or to delete it.
 - **Click a label box** to style it, change its arrow's type, or delete it; double-click it to edit its text.
+- **Click the stretch where arrows join** (or its label) to label that joined line, change its type, or clear it. An arrow that runs into a joined line has a *Joined line…* button too.
 - With nothing selected, the toolbar sets chart-wide defaults: box text size, label size, and the width at which box text wraps.
 - Zoom with the buttons in the corner, by pinching (iPad, trackpad), or with Ctrl+scroll. Boxes cannot be moved.
 - Undo and redo: Ctrl/⌘+Z and Ctrl/⌘+Shift+Z. Delete or Backspace removes the selected box or arrow.
@@ -99,6 +101,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 - A box fed by several boxes sits **centred between them** when there is room.
 - A label sits **beside its arrow**, level with the middle of the arrow's own vertical stretch. In the **left half** of the chart it goes on the **left** of the line, in the **right half** on the **right**, so mirrored arrows have mirrored labels and labels face outwards. A ⊕/⊖ preset puts its coloured symbol between the line and the label.
 - A **label box** sits further out than its label, on the same side, and the chart makes room for it so it never covers other text, boxes or lines.
+- An arrow's own label never sits beside a **joined line**. Where an arrow's start is shared with its parent's other arrows and its end with the other arrows into its box, its label sits above its own horizontal run, by the corner where it turns into the box. A joined line's label sits beside the shared stretch: below the horizontal runs, just above the box when an arrow from around the outside joins in, or under the box when upward arrows join into it.
 - Where arrows share a stretch of line (the stem of a fork, or the end of a merge), it is drawn once. A shared stretch is black if the arrows on it have different colours, otherwise it takes their colour.
 - Rows are evenly spaced, with enough room for the tallest label.
 
@@ -106,7 +109,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 
 - An arrow joins boxes in **different rows**. Opening Mermaid code with an arrow between two boxes the app puts in the same row keeps everything else and lists what was dropped. Arrows that point back up in Mermaid code become upward arrows.
 - Two boxes are joined by one arrow at most, either down or up.
-- One label box per arrow.
+- One label box per arrow; a joined line has a label but no label box.
 - Only boxes and arrows. Subgraphs and other Mermaid shapes are drawn as boxes.
 
 ## How it works
@@ -122,7 +125,8 @@ src/
 ```
 
 - **Layout.** Each box with parents gets one *primary* parent (the middle one), which turns the chart into a tree. A tidy-tree pass then places it bottom-up. Each subtree keeps its outline per row (boxes, plus arrow lines and labels in the gaps), and siblings are spaced evenly at the smallest distance that keeps every pair of outlines apart. A box with several parents is then slid to their midpoint, together with everything below it, as far as its neighbours allow. Arrows get horizontal "tracks" so runs from different parents never overlap.
-- **Mermaid format.** The output is a standard `flowchart TD` with `style`, `classDef` and `linkStyle` lines, so any Mermaid renderer can draw it. `%% cd:` comment lines, which Mermaid ignores, store the exact rows, label boxes and settings. ⊕/⊖ arrows are written as labels starting with ⊕/⊖ and coloured with `linkStyle`. An upward arrow is written the way it points (`lower --> upper`). A label box is an ordinary node, tied to its arrow's box by an invisible `~~~` link written after all real arrows.
+- **Mermaid format.** The output is a standard `flowchart TD` with `style`, `classDef` and `linkStyle` lines, so any Mermaid renderer can draw it. `%% cd:` comment lines, which Mermaid ignores, store the exact rows, label boxes, joined-line labels and settings. ⊕/⊖ arrows are written as labels starting with ⊕/⊖ and coloured with `linkStyle`. An upward arrow is written the way it points (`lower --> upper`). A label box is an ordinary node, tied to its arrow's box by an invisible `~~~` link written after all real arrows.
+- **Gap zones.** Each gap between rows has zones above the arrows' horizontal runs, below them, and just above the next row. Lines run through the zones they really cross, and a label is only kept apart from what shares its zone, so labels above and below the runs never push boxes apart for nothing.
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
 - **Arrows that skip rows** sit outside the chart in their own lanes: each gap between rows has room at the top for those leaving the row above and at the bottom for those entering the row below, so their lines never run through labels.
 - **Fonts.** Everything uses Liberation Sans (SIL Open Font License, see `public/fonts/`), which has the same letter widths as Arial. Text is measured in the browser with that font, so wrapping is exact.

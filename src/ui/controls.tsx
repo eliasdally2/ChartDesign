@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { ARROW_COLORS, type ArrowKind, type Box } from '../model/types';
 
-export type Selection = { type: 'box'; id: string } | { type: 'arrow'; id: string } | null;
+/** A box, an arrow, or the joined line into a box (by the box's id). */
+export type Selection = { type: 'box'; id: string } | { type: 'arrow'; id: string } | { type: 'join'; id: string } | null;
 
 /** Three-way switch between the arrow presets. */
 export function KindPicker({

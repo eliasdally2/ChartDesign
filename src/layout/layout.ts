@@ -17,8 +17,10 @@
  *    go on the left of the line, in the right half on the right
  *  - a label box sits beyond its label, further out, with a short arrow
  *    pointing at the label; label and box are kept clear of everything else
+ *  - where arrows into one box run together, the joined stretch can carry a
+ *    label of its own, beside that stretch; a green or red one colours it
  */
-import { buildForest, indexChart, normalize, orderedParents, type ChartIndex, type Forest } from '../model/graph';
+import { buildForest, indexChart, joinOf, normalize, orderedParents, type ChartIndex, type Forest } from '../model/graph';
 import {
   ARROW_COLORS,
   resolveBoxStyle,
@@ -139,6 +141,18 @@ export interface LaidPointer {
   points: Pt[];
 }
 
+/** The stretch of line where arrows into one box run together. */
+export interface LaidJoin {
+  /** The box the arrows point at. */
+  boxId: string;
+  edge: 'top' | 'bottom';
+  kind: ArrowKind;
+  color: string;
+  /** From where the last arrow joins to the tip at the box. */
+  points: [Pt, Pt];
+  label?: LaidLabel;
+}
+
 export interface LineSeg {
   x1: number;
   y1: number;
@@ -164,6 +178,8 @@ export interface Layout {
   boxes: LaidBox[];
   arrows: LaidArrow[];
   pointers: LaidPointer[];
+  /** Every joined stretch, labelled or not. */
+  joins: LaidJoin[];
   /** Arrow lines with shared stretches drawn once. */
   segments: LineSeg[];
   heads: ArrowHead[];
@@ -197,6 +213,8 @@ interface LabelInfo {
   reach: number;
   /** Height of the label or its box, whichever is taller. */
   unitHeight: number;
+  /** Its side marks which arrow it belongs to, so it never moves to face outwards. */
+  fixed?: boolean;
 }
 
 /** Horizontal extent of something, relative to a node's centre, in a contour band. */
@@ -214,7 +232,8 @@ interface Unit {
   arrowId: string;
   side: Side;
   lineX: number;
-  loop: boolean;
+  /** Keeps its side whichever half of the chart it is in. */
+  fixed: boolean;
 }
 
 interface Pass {
@@ -225,9 +244,21 @@ interface Pass {
 const M = METRICS;
 const EPS = 0.5;
 
-/** Band keys: box row r is 2r; the gap between rows r and r+1 is 2r+1. */
+/** Id under which a joined line's label is laid out alongside arrow labels. */
+export const joinKey = (boxId: string) => `join:${boxId}`;
+
+/**
+ * Band keys: box row r is 2r; the gap between rows r and r+1 is 2r+1. A gap
+ * also has zones, one above the other, whose labels can never meet: above
+ * the arrows' horizontal runs (S1), below them (S2), and just above the next
+ * row, under the lanes of arrows coming around the outside (in). Lines run
+ * through every zone of their gap; a label sits in one.
+ */
+type Zone = 'S1' | 'S2' | 'in';
 const boxKey = (r: number) => 2 * r;
 const gapKey = (r: number) => 2 * r + 1;
+const zoneKey = (r: number, z: Zone) => gapKey(r) + (z === 'S1' ? 0.25 : z === 'S2' ? 0.5 : 0.75);
+const gapKeys = (r: number) => [gapKey(r), zoneKey(r, 'S1'), zoneKey(r, 'S2'), zoneKey(r, 'in')];
 const gapFor = (key: number) => (key % 2 === 0 ? M.hGap : M.labelGap);
 
 function addExtent(c: Contour, key: number, lo: number, hi: number) {
@@ -278,7 +309,7 @@ function wantedSides({ layout, units }: Pass): Map<string, Side> | null {
   const want = new Map<string, Side>();
   let changed = false;
   for (const u of units) {
-    if (u.loop) continue;
+    if (u.fixed) continue;
     const side: Side = u.lineX < centre - 1 ? 'left' : u.lineX > centre + 1 ? 'right' : u.side;
     want.set(u.arrowId, side);
     if (side !== u.side) changed = true;
@@ -361,7 +392,49 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       continue;
     }
     const p = labelPlacement(a, idx, forest);
-    labels.set(a.id, { arrow: a, mode: p.mode, side: sides.get(a.id) ?? p.side, owner: p.owner, ...m });
+    const side = p.fixed ? p.side : (sides.get(a.id) ?? p.side);
+    labels.set(a.id, { arrow: a, mode: p.mode, side, owner: p.owner, fixed: p.fixed, ...m });
+  }
+  // Joined lines. Their labels sit beside the shared stretch: below the
+  // arrows' horizontal runs (stacked with labels already there, nearest the
+  // box), beside the stem under a box that upward arrows join into, or, when
+  // an arrow from around the outside joins, just above the box, in room made
+  // there for it.
+  interface JoinPlan {
+    boxId: string;
+    edge: 'top' | 'bottom';
+    arrows: Arrow[];
+    kind: ArrowKind;
+    /** Joined just above the box, where arrows from around the outside come in. */
+    stub: boolean;
+    info?: LabelInfo;
+  }
+  const joinPlans: JoinPlan[] = [];
+  for (const row of chart.rows) {
+    for (const b of row.boxes) {
+      const j = joinOf(idx, b.id);
+      if (!j) continue;
+      const kind = b.join?.kind ?? 'default';
+      const plan: JoinPlan = {
+        boxId: b.id,
+        edge: j.edge,
+        arrows: j.arrows,
+        kind,
+        stub: j.edge === 'top' && j.arrows.some((a) => loopIds.has(a.id)),
+      };
+      joinPlans.push(plan);
+      if (!b.join) continue;
+      const id = joinKey(b.id);
+      const neighbour = j.arrows.find((a) => !loopIds.has(a.id));
+      // `from` sets the gap the label sits in (the gap above `to`).
+      const [from, to] = j.edge === 'bottom' ? [b.id, j.arrows[0].to] : [neighbour?.from ?? b.id, b.id];
+      const pseudo: Arrow = { id, from, to, kind, label: b.join.label };
+      const m = measureUnit(pseudo, undefined, chart, measure);
+      if (m.width === 0) continue;
+      const mode: LabelMode = plan.stub ? 'whole' : j.edge === 'bottom' ? 'S1' : 'S2';
+      plan.info = { arrow: pseudo, mode, side: sides.get(id) ?? 'right', owner: b.id, ...m };
+      if (!plan.stub) labels.set(id, plan.info);
+    }
   }
   // Labels sharing one stretch of line on the same side are stacked.
   const stacks = new Map<string, LabelInfo[]>();
@@ -383,21 +456,50 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       const r = rowOf(b.id);
       const w = widthOf(b.id);
       const list: Item[] = [{ key: boxKey(r), lo: -w / 2, hi: w / 2, what: 'box' }];
-      if (idx.incoming.get(b.id)!.length) list.push({ key: gapKey(r - 1), lo: -M.lineClear, hi: M.lineClear, what: 'line' });
-      if (idx.outgoing.get(b.id)!.length) list.push({ key: gapKey(r), lo: -M.lineClear, hi: M.lineClear, what: 'line' });
+      const line = (key: number) => list.push({ key, lo: -M.lineClear, hi: M.lineClear, what: 'line' });
+      // A line out of a box runs down to the arrows' horizontal runs, a line
+      // into one from them; a straight arrow alone runs through the whole gap.
+      const ins = idx.incoming.get(b.id)!;
+      const outs = idx.outgoing.get(b.id)!;
+      if (ins.length) {
+        const lone = ins.length === 1 && idx.outgoing.get(ins[0].from)!.length === 1;
+        (lone ? gapKeys(r - 1) : [gapKey(r - 1), zoneKey(r - 1, 'S2'), zoneKey(r - 1, 'in')]).forEach(line);
+      }
+      if (outs.length) {
+        const lone = outs.length === 1 && idx.incoming.get(outs[0].to)!.length === 1;
+        (lone ? gapKeys(r) : [gapKey(r), zoneKey(r, 'S1')]).forEach(line);
+      }
       items.set(b.id, list);
     }
+  }
+  // The last stretch of an arrow coming around the outside, into a box.
+  for (const a of idx.loops) {
+    const head = a.up ? a.from : a.to;
+    items.get(head)!.push({ key: zoneKey(rowOf(head) - 1, 'in'), lo: -M.lineClear, hi: M.lineClear, what: 'line' });
   }
   for (const info of labels.values()) {
     const r = rowOf(info.arrow.from);
     const [lo, hi] = labelExtent(info);
-    items.get(info.owner)!.push({ key: gapKey(r), lo, hi, what: 'label' });
+    // A straight arrow alone between two boxes has its label level with the
+    // middle of the whole gap.
+    const lone =
+      !info.arrow.id.startsWith('join:') &&
+      idx.outgoing.get(info.arrow.from)!.length === 1 &&
+      idx.incoming.get(info.arrow.to)!.length === 1;
+    const keys = lone ? gapKeys(r) : [zoneKey(r, info.mode === 'S1' ? 'S1' : 'S2')];
+    for (const key of keys) items.get(info.owner)!.push({ key, lo, hi, what: 'label' });
+  }
+  for (const p of joinPlans) {
+    if (!p.stub || !p.info) continue;
+    const [lo, hi] = labelExtent(p.info);
+    items.get(p.boxId)!.push({ key: zoneKey(rowOf(p.boxId) - 1, 'in'), lo, hi, what: 'label' });
   }
 
   const offset = new Map<string, number>();
   const layoutNode = (id: string): Contour => {
     const c: Contour = new Map();
     for (const it of items.get(id)!) addExtent(c, it.key, it.lo, it.hi);
+    const own = new Map([...c].map(([k, [lo, hi]]) => [k, [lo, hi] as [number, number]]));
     const kids = forest.children.get(id)!;
     const contours = kids.map(layoutNode);
     let d = 0;
@@ -406,6 +508,11 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
         const s = separation(contours[i], contours[j]);
         if (Number.isFinite(s)) d = Math.max(d, s / (j - i));
       }
+      // Nothing of a child's (such as a label above its arrow's run) may
+      // cover this box's own line down to the runs.
+      const t = i - (kids.length - 1) / 2;
+      const s = t > 0 ? separation(own, contours[i]) : t < 0 ? separation(contours[i], own) : -Infinity;
+      if (Number.isFinite(s)) d = Math.max(d, s / Math.abs(t));
     }
     kids.forEach((k, i) => {
       const o = (i - (kids.length - 1) / 2) * d;
@@ -577,17 +684,24 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
 
   // A gap holds, top to bottom: the lanes of loops leaving the row above, its
   // own arrows and labels (the core), and the lanes of loops entering the row below.
-  const outBlock = (n: number) => (n ? M.loopOutPad + (n - 1) * M.trackSpacing + M.loopLanePad : 0);
-  const inBlock = (n: number) => (n ? M.loopInPad + (n - 1) * M.trackSpacing + M.loopLanePad : 0);
+  // Below a row's last lane there is room for joined-line labels.
+  const inPad = new Array<number>(nRows).fill(M.loopInPad);
+  for (const p of joinPlans) {
+    if (!p.stub || !p.info) continue;
+    const r = rowOf(p.boxId);
+    inPad[r] = Math.max(inPad[r], Math.ceil(p.info.unitHeight + 2 * M.labelPadY));
+  }
+  const outBlock = (r: number) => (outCount[r] ? M.loopOutPad + (outCount[r] - 1) * M.trackSpacing + M.loopLanePad : 0);
+  const inBlock = (r: number) => (inCount[r] ? inPad[r] + (inCount[r] - 1) * M.trackSpacing + M.loopLanePad : 0);
   let gapHeight = M.minRowGap;
   gaps.forEach((g, r) => {
     const routed = g.tracks > 0 ? Math.max(M.s1Min, g.s1Need) + (g.tracks - 1) * M.trackSpacing + Math.max(M.s2Min, g.s2Need) : 0;
-    gapHeight = Math.max(gapHeight, outBlock(outCount[r]) + Math.max(routed, g.wholeNeed) + inBlock(inCount[r + 1]));
+    gapHeight = Math.max(gapHeight, outBlock(r) + Math.max(routed, g.wholeNeed) + inBlock(r + 1));
   });
   gapHeight = Math.ceil(gapHeight);
 
   const rowTop: number[] = [];
-  let y = M.margin + (inCount[0] ? M.loopInPad + (inCount[0] - 1) * M.trackSpacing : 0);
+  let y = M.margin + (inCount[0] ? inPad[0] + (inCount[0] - 1) * M.trackSpacing : 0);
   chart.rows.forEach((_, r) => {
     rowTop[r] = y;
     y += rowHeight[r] + gapHeight;
@@ -629,8 +743,8 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const arrows: LaidArrow[] = [];
   const regions = new Map<number, { s1: [number, number]; s2: [number, number]; whole: [number, number] }>();
   gaps.forEach((g, r) => {
-    const top = rowTop[r] + rowHeight[r] + outBlock(outCount[r]);
-    const bottom = rowTop[r + 1] - inBlock(inCount[r + 1]);
+    const top = rowTop[r] + rowHeight[r] + outBlock(r);
+    const bottom = rowTop[r + 1] - inBlock(r + 1);
     let s1 = (bottom - top - Math.max(0, g.tracks - 1) * M.trackSpacing) / 2;
     if (g.s1Need > 0 || g.s2Need > 0) s1 = Math.max(M.s1Min, g.s1Need);
     const lastTrack = top + s1 + Math.max(0, g.tracks - 1) * M.trackSpacing;
@@ -670,7 +784,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     const tail = laidById.get(l.tail)!;
     const head = laidById.get(l.head)!;
     const outY = tail.y + tail.height + M.loopOutPad + l.outLane * M.trackSpacing;
-    const inY = head.y - M.loopInPad - l.inLane * M.trackSpacing;
+    const inY = head.y - inPad[rowOf(l.head)] - l.inLane * M.trackSpacing;
     arrows.push({
       id: l.arrow.id,
       from: l.arrow.from,
@@ -690,17 +804,44 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     });
   }
 
-  /* ---------- 9. labels and label boxes ---------- */
+  /* ---------- 9. joined stretches ---------- */
   const arrowById = new Map(arrows.map((a) => [a.id, a]));
+  const joins: LaidJoin[] = joinPlans.map((p) => {
+    const box = laidById.get(p.boxId)!;
+    const tipY = p.edge === 'top' ? topOf(box) : bottomOf(box);
+    // Every arrow's last stretch runs straight into the box; they all share
+    // the part from where the last of them comes in.
+    const starts = p.arrows.map((a) => {
+      const pts = arrowById.get(a.id)!.points;
+      return pts[pts.length - 2].y;
+    });
+    const joinY = p.edge === 'top' ? Math.max(...starts) : Math.min(...starts);
+    return {
+      boxId: p.boxId,
+      edge: p.edge,
+      kind: p.kind,
+      color: ARROW_COLORS[p.kind],
+      points: [
+        { x: box.cx, y: joinY },
+        { x: box.cx, y: tipY },
+      ],
+    };
+  });
+
+  /* ---------- 10. labels and label boxes ---------- */
+  const labelled = new Map<string, { label?: LaidLabel }>([
+    ...arrows.map((a) => [a.id, a] as const),
+    ...joins.map((j) => [joinKey(j.boxId), j] as const),
+  ]);
   const pointers: LaidPointer[] = [];
   const units: Unit[] = [];
   const sideBoxes: LaidBox[] = [];
   const putUnit = (info: LabelInfo, lineX: number, cy: number, loop: boolean) => {
     const placed = placeUnit(info, lineX, cy);
-    if (placed.label) arrowById.get(info.arrow.id)!.label = placed.label;
+    if (placed.label) labelled.get(info.arrow.id)!.label = placed.label;
     if (placed.box) sideBoxes.push(placed.box);
     if (placed.pointer) pointers.push(placed.pointer);
-    units.push({ arrowId: info.arrow.id, side: info.side, lineX, loop });
+    units.push({ arrowId: info.arrow.id, side: info.side, lineX, fixed: loop || !!info.fixed });
   };
   for (const list of stacks.values()) {
     const first = list[0];
@@ -723,28 +864,45 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     const mid = Math.floor((rowOf(l.arrow.from) + rowOf(l.arrow.to)) / 2);
     putUnit(l.label, l.x, rowTop[mid] + rowHeight[mid] / 2, true);
   }
+  // Joined just above the box: between the row's last lane and the box.
+  for (const p of joinPlans) {
+    if (!p.stub || !p.info) continue;
+    const box = laidById.get(p.boxId)!;
+    putUnit(p.info, box.cx, (box.y - inPad[rowOf(p.boxId)] + topOf(box)) / 2, false);
+  }
   for (const b of sideBoxes) {
     boxes.push(b);
     height = Math.max(height, b.y + b.height + M.margin);
   }
 
-  /* ---------- 10. lines: draw shared stretches once ---------- */
-  const segments = [...unionSegments(arrows), ...unionSegments(pointers)];
-  const heads = headsOf([...arrows, ...pointers]);
+  /* ---------- 11. lines: draw shared stretches once ---------- */
+  // A green or red joined line takes its colour, arrowhead included.
+  const recolour = joins.filter((j) => j.kind !== 'default');
+  const segments = [...unionSegments(arrows, recolour), ...unionSegments(pointers)];
+  const heads = headsOf([...arrows, ...pointers], recolour);
 
   const width = Math.ceil(maxX - minX + 2 * M.margin);
-  return { layout: { width, height: Math.ceil(height), boxes, arrows, pointers, segments, heads, stroke: M.stroke }, units };
+  return {
+    layout: { width, height: Math.ceil(height), boxes, arrows, pointers, joins, segments, heads, stroke: M.stroke },
+    units,
+  };
 }
 
 /**
- * Decides where an arrow's label goes.
+ * Decides where an arrow's label goes: always beside a stretch that is the
+ * arrow's own, never beside the line where it joins others into a box.
  *  - Arrow into a box with one parent: beside the stretch entering the box,
  *    on the outer side of its branch (left branches left, right branches right).
  *  - Arrow into a box with several parents, from a box with one child: beside
  *    the stretch leaving the parent, on the outer side.
- *  - Otherwise beside the stretch entering the box.
+ *  - Otherwise (both ends shared): above the arrow's own horizontal run, by
+ *    the corner where it turns down into the box, on the parent's side.
  */
-function labelPlacement(a: Arrow, idx: ChartIndex, forest: Forest): { mode: LabelMode; side: Side; owner: string } {
+function labelPlacement(
+  a: Arrow,
+  idx: ChartIndex,
+  forest: Forest,
+): { mode: LabelMode; side: Side; owner: string; fixed?: boolean } {
   const inCount = idx.incoming.get(a.to)!.length;
   const outCount = idx.outgoing.get(a.from)!.length;
   if (inCount === 1) {
@@ -757,7 +915,7 @@ function labelPlacement(a: Arrow, idx: ChartIndex, forest: Forest): { mode: Labe
   const i = parents.indexOf(a.from);
   const side: Side = i < (parents.length - 1) / 2 ? 'left' : 'right';
   if (outCount === 1) return { mode: 'S1', side, owner: a.from };
-  return { mode: 'S2', side, owner: a.to };
+  return { mode: 'S1', side, owner: a.to, fixed: true };
 }
 
 function placeLabel(info: LabelInfo, lineX: number, cy: number): LaidLabel {
@@ -895,12 +1053,19 @@ interface Path {
   points: Pt[];
 }
 
+/** A vertical stretch drawn in a colour of its own: `points` top or bottom first. */
+interface Recolour {
+  color: string;
+  points: [Pt, Pt];
+}
+
 /**
  * Splits all arrow polylines into horizontal and vertical runs, overlays them,
  * and returns each stretch once. A stretch shared by arrows of different
- * kinds is drawn black; otherwise it takes its arrows' colour.
+ * kinds is drawn black; otherwise it takes its arrows' colour. A stretch
+ * inside one of `recolour` takes that colour instead.
  */
-export function unionSegments(paths: Path[]): LineSeg[] {
+export function unionSegments(paths: Path[], recolour: Recolour[] = []): LineSeg[] {
   interface Iv {
     a: number;
     b: number;
@@ -936,7 +1101,12 @@ export function unionSegments(paths: Path[]): LineSeg[] {
   const out: LineSeg[] = [];
   const sweep = (map: typeof vert, vertical: boolean) => {
     for (const { at, ivs } of map.values()) {
-      const cuts = [...new Set(ivs.flatMap((iv) => [iv.a, iv.b]))].sort((p, q) => p - q);
+      const own = vertical
+        ? recolour
+            .filter((r) => Math.abs(r.points[0].x - at) < 0.01)
+            .map((r) => ({ a: Math.min(r.points[0].y, r.points[1].y), b: Math.max(r.points[0].y, r.points[1].y), color: r.color }))
+        : [];
+      const cuts = [...new Set([...ivs, ...own].flatMap((iv) => [iv.a, iv.b]))].sort((p, q) => p - q);
       let cur: { a: number; b: number; color: string } | null = null;
       const flush = () => {
         if (!cur) return;
@@ -955,7 +1125,9 @@ export function unionSegments(paths: Path[]): LineSeg[] {
           flush();
           continue;
         }
-        const color = kinds.size === 1 ? ARROW_COLORS[[...kinds][0]] : ARROW_COLORS.default;
+        const color =
+          own.find((o) => o.a <= u + 0.01 && o.b >= v - 0.01)?.color ??
+          (kinds.size === 1 ? ARROW_COLORS[[...kinds][0]] : ARROW_COLORS.default);
         if (cur && cur.color === color && Math.abs(cur.b - u) < 0.01) cur.b = v;
         else {
           flush();
@@ -972,9 +1144,10 @@ export function unionSegments(paths: Path[]): LineSeg[] {
 
 /**
  * One arrowhead per tip, pointing the way the line's last stretch runs.
- * Arrows of different kinds meeting at one tip share a black head.
+ * Arrows of different kinds meeting at one tip share a black head, unless the
+ * tip ends a recoloured stretch.
  */
-export function headsOf(paths: Path[]): ArrowHead[] {
+export function headsOf(paths: Path[], recolour: Recolour[] = []): ArrowHead[] {
   const map = new Map<string, { x: number; y: number; dir: HeadDir; kinds: Set<ArrowKind> }>();
   for (const p of paths) {
     const tip = p.points[p.points.length - 1];
@@ -986,10 +1159,13 @@ export function headsOf(paths: Path[]): ArrowHead[] {
     e.kinds.add(p.kind);
     map.set(key, e);
   }
+  const near = (p: Pt, q: Pt) => Math.abs(p.x - q.x) < 0.01 && Math.abs(p.y - q.y) < 0.01;
   return [...map.values()].map((e) => ({
     x: e.x,
     y: e.y,
     dir: e.dir,
-    color: e.kinds.size === 1 ? ARROW_COLORS[[...e.kinds][0]] : ARROW_COLORS.default,
+    color:
+      recolour.find((r) => near(r.points[1], e))?.color ??
+      (e.kinds.size === 1 ? ARROW_COLORS[[...e.kinds][0]] : ARROW_COLORS.default),
   }));
 }

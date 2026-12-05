@@ -12,8 +12,8 @@ import { mermaidFromMarkdown } from './export/markdown';
 import { computeLayout } from './layout/layout';
 import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
 import { fromMermaid } from './mermaid/mermaid';
-import { normalize } from './model/graph';
-import { emptyChart, findBox, removeArrow, removeBox, sampleChart } from './model/ops';
+import { indexChart, joinOf, normalize } from './model/graph';
+import { emptyChart, findBox, removeArrow, removeBox, removeJoin, sampleChart } from './model/ops';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { Icon, type Selection } from './ui/controls';
 import { EditorPanel } from './ui/EditorPanel';
@@ -100,7 +100,11 @@ export default function App() {
   useEffect(() => {
     if (!selection) return;
     const exists =
-      selection.type === 'box' ? !!findBox(chart, selection.id) : chart.arrows.some((a) => a.id === selection.id);
+      selection.type === 'box'
+        ? !!findBox(chart, selection.id)
+        : selection.type === 'join'
+          ? !!joinOf(indexChart(chart), selection.id)
+          : chart.arrows.some((a) => a.id === selection.id);
     if (!exists) setSelection(null);
     if (editing && !findBox(chart, editing)) setEditing(null);
   }, [chart, selection, editing]);
@@ -152,6 +156,7 @@ export default function App() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
         e.preventDefault();
         if (selection.type === 'box') apply((c) => removeBox(c, selection.id));
+        else if (selection.type === 'join') apply((c) => removeJoin(c, selection.id));
         else apply((c) => removeArrow(c, selection.id));
         setSelection(null);
       } else if (e.key === 'Escape') {

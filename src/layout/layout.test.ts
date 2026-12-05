@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalize } from '../model/graph';
+import { indexChart, joinOf, normalize } from '../model/graph';
 import {
   addArrow,
   addBoxToRow,
@@ -14,8 +14,9 @@ import {
   sampleChart,
   updateArrow,
   updateBoxText,
+  updateJoin,
 } from '../model/ops';
-import type { Arrow, ArrowKind, Chart } from '../model/types';
+import { ARROW_COLORS, type Arrow, type ArrowKind, type Chart } from '../model/types';
 import { computeLayout, METRICS, unionSegments, type Layout } from './layout';
 import { approxMeasure } from './text';
 
@@ -138,7 +139,55 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
     }
   }
 
-  const labels = layout.arrows.flatMap((a) => (a.label ? [a.label] : []));
+  // Joined lines: one per box where two or more arrows end at the same edge,
+  // running straight into that edge, on every one of those arrows' lines.
+  const norm = normalize(chart);
+  const idx = indexChart(norm);
+  const joined = norm.rows.flatMap((r) => r.boxes).filter((b) => joinOf(idx, b.id));
+  expect(layout.joins.map((j) => j.boxId).sort()).toEqual(joined.map((b) => b.id).sort());
+  for (const j of layout.joins) {
+    const box = byId.get(j.boxId)!;
+    const [start, tip] = j.points;
+    const want = j.edge === 'top' ? topMid(box) : bottomMid(box);
+    expect(tip.x).toBeCloseTo(want.x, 6);
+    expect(tip.y).toBeCloseTo(want.y, 6);
+    expect(start.x).toBeCloseTo(tip.x, 6);
+    expect(Math.abs(start.y - tip.y)).toBeGreaterThan(METRICS.arrowLen);
+    const lo = Math.min(start.y, tip.y);
+    const hi = Math.max(start.y, tip.y);
+    for (const a of joinOf(idx, j.boxId)!.arrows) {
+      const pts = layout.arrows.find((x) => x.id === a.id)!.points;
+      const [p, q] = pts.slice(-2);
+      expect(p.x).toBeCloseTo(tip.x, 6);
+      expect(q.y).toBeCloseTo(tip.y, 6);
+      expect(Math.min(p.y, q.y)).toBeLessThanOrEqual(lo + 1e-6);
+      expect(Math.max(p.y, q.y)).toBeGreaterThanOrEqual(hi - 1e-6);
+    }
+    if (j.label) {
+      // Beside the joined stretch, level with it.
+      expect(j.label.lineX).toBeCloseTo(tip.x, 6);
+      expect(j.label.y).toBeGreaterThanOrEqual(lo - 1e-6);
+      expect(j.label.y + j.label.height).toBeLessThanOrEqual(hi + 1e-6);
+    }
+    // No arrow's own label sits beside the joined stretch.
+    for (const a of layout.arrows) {
+      const l = a.label;
+      if (!l || Math.abs(l.lineX - tip.x) > 1e-6) continue;
+      expect(l.y + l.height <= lo + 1e-6 || l.y >= hi - 1e-6, `label of ${a.id} beside the joined line into ${j.boxId}`).toBe(true);
+    }
+    if (j.kind !== 'default') {
+      // Its colour, arrowhead included.
+      const color = ARROW_COLORS[j.kind];
+      const on = layout.segments.filter((s) => s.x1 === s.x2 && Math.abs(s.x1 - tip.x) < 1e-6 && Math.min(s.y1, s.y2) < hi - 1 && Math.max(s.y1, s.y2) > lo + 1);
+      expect(on.length).toBeGreaterThan(0);
+      for (const s of on) {
+        if (Math.min(s.y1, s.y2) >= lo - 1e-6 && Math.max(s.y1, s.y2) <= hi + 1e-6) expect(s.color).toBe(color);
+      }
+      expect(layout.heads.find((h) => Math.abs(h.x - tip.x) < 1e-6 && Math.abs(h.y - tip.y) < 1e-6)!.color).toBe(color);
+    }
+  }
+
+  const labels = [...layout.arrows, ...layout.joins].flatMap((a) => (a.label ? [a.label] : []));
   const pointerRects = layout.pointers.map((p) => {
     const [t, h] = p.points;
     return { x: Math.min(t.x, h.x), y: t.y - 0.5, width: Math.abs(t.x - h.x), height: 1 };
@@ -259,6 +308,12 @@ function randomFull(seed: number): Chart {
   }
   // Label boxes.
   for (const a of c.arrows) if (rand() < 0.3) c = addSideBox(c, a.id, randomText(rand, 4)).chart;
+  // Labels on joined lines.
+  const idx = indexChart(c);
+  for (const b of c.rows.flatMap((r) => r.boxes)) {
+    if (!joinOf(idx, b.id) || rand() < 0.3) continue;
+    c = updateJoin(c, b.id, { kind: kinds[Math.floor(rand() * 3)], label: rand() < 0.8 ? randomText(rand, 4) : '' });
+  }
   return c;
 }
 
@@ -492,18 +547,122 @@ describe('upward arrows, loops and label boxes', () => {
     let loops = 0;
     let downLoops = 0;
     let sides = 0;
+    const joins = { top: 0, stub: 0, bottom: 0 };
     for (let seed = 1; seed <= 300; seed++) {
       const c = randomFull(seed);
       const L = lay(c);
       loops += L.arrows.filter((a) => a.loop).length;
       downLoops += L.arrows.filter((a) => a.loop && !a.up).length;
       sides += L.pointers.length;
+      const idx = indexChart(normalize(c));
+      for (const j of L.joins) {
+        if (!j.label) continue;
+        if (j.edge === 'bottom') joins.bottom++;
+        else if (joinOf(idx, j.boxId)!.arrows.some((a) => idx.loops.includes(a))) joins.stub++;
+        else joins.top++;
+      }
       checkInvariants(L, c, { strictLabels: true });
     }
     // The generator really exercises the new parts.
     expect(loops).toBeGreaterThan(50);
     expect(downLoops).toBeGreaterThan(30);
     expect(sides).toBeGreaterThan(100);
+    expect(joins.top).toBeGreaterThan(30);
+    expect(joins.stub).toBeGreaterThan(10);
+    expect(joins.bottom).toBeGreaterThan(5);
+  });
+});
+
+describe('joined lines', () => {
+  const merge = () =>
+    mk(
+      [['Hypoglycaemia', 'Stress'], ['Glucagon', 'Adrenaline'], ['Glycogenolysis']],
+      [
+        ['Hypoglycaemia', 'Glucagon', 'α-cells'],
+        ['Stress', 'Adrenaline', 'SNS'],
+        ['Glucagon', 'Glycogenolysis', 'cAMP'],
+        ['Adrenaline', 'Glycogenolysis', 'β2'],
+      ],
+    );
+
+  it('labels the stretch where two arrows join, and colours it', () => {
+    const c = updateJoin(merge(), 'Glycogenolysis', { label: 'synergy', kind: 'positive' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(L.joins).toHaveLength(1);
+    const j = L.joins[0];
+    const box = L.boxes.find((b) => b.id === 'Glycogenolysis')!;
+    expect(j.label!.lines).toEqual(['synergy']);
+    expect(j.label!.symbol?.kind).toBe('positive');
+    // Still centred between its two parents.
+    const cx = (id: string) => L.boxes.find((b) => b.id === id)!.cx;
+    expect(box.cx).toBeCloseTo((cx('Glucagon') + cx('Adrenaline')) / 2, 6);
+    // Each arrow keeps its own label beside its own stretch, out of its parent.
+    const own = (id: string) => L.arrows.find((a) => a.id === id)!.label!;
+    expect(own('Glucagon>Glycogenolysis').lineX).toBeCloseTo(cx('Glucagon'), 6);
+    expect(own('Adrenaline>Glycogenolysis').lineX).toBeCloseTo(cx('Adrenaline'), 6);
+    // Unlabelled, the joined stretch is still there to tap, drawn as before.
+    const plain = lay(merge());
+    expect(plain.joins).toHaveLength(1);
+    expect(plain.joins[0].label).toBeUndefined();
+    expect(plain.segments.every((s) => s.color === ARROW_COLORS.default)).toBe(true);
+  });
+
+  it("puts an arrow's own label above its run when both its ends are shared", () => {
+    let c = mk(
+      [['Insulin', 'Cortisol'], ['Muscle', 'Liver', 'Fat']],
+      [
+        ['Insulin', 'Muscle', 'GLUT4'],
+        ['Insulin', 'Liver', 'glycogen synthase'],
+        ['Cortisol', 'Liver', 'gluconeogenesis'],
+        ['Cortisol', 'Fat', 'lipolysis'],
+      ],
+    );
+    c = updateJoin(c, 'Liver', { label: 'net balance' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const liver = L.boxes.find((b) => b.id === 'Liver')!;
+    const runY = L.arrows.find((a) => a.id === 'Insulin>Liver')!.points[1].y;
+    const own = (id: string) => L.arrows.find((a) => a.id === id)!.label!;
+    // Beside the corner into the Liver, on each parent's side, above the runs.
+    expect(own('Insulin>Liver')).toMatchObject({ side: 'left', lineX: liver.cx });
+    expect(own('Cortisol>Liver')).toMatchObject({ side: 'right', lineX: liver.cx });
+    expect(own('Insulin>Liver').y + own('Insulin>Liver').height).toBeLessThan(runY);
+    expect(L.joins[0].label!.y).toBeGreaterThan(runY);
+  });
+
+  it('labels arrows joining just above a box, coming around the outside', () => {
+    let c = mk([['A'], ['B', 'C'], ['D'], ['E']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D'], ['D', 'E']]);
+    c = addArrow(c, 'A', 'E');
+    c = updateJoin(c, 'E', { label: 'both needed', kind: 'negative' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const j = L.joins.find((x) => x.boxId === 'E')!;
+    const long = L.arrows.find((a) => a.loop)!;
+    // Between the lane coming in and the box.
+    const E = L.boxes.find((b) => b.id === 'E')!;
+    expect(j.label!.y).toBeGreaterThan(long.points[4].y);
+    expect(j.label!.y + j.label!.height).toBeLessThan(E.y);
+    expect(L.heads.find((h) => Math.abs(h.x - E.cx) < 1e-6 && Math.abs(h.y - j.points[1].y) < 1e-6)!.color).toBe(ARROW_COLORS.negative);
+    // A taller label makes room for itself.
+    const tall = updateJoin(c, 'E', { label: 'both needed at the same time for this to happen at all' });
+    const T = lay(tall);
+    checkInvariants(T, tall, { strictLabels: true });
+    expect(T.joins.find((x) => x.boxId === 'E')!.label!.lines.length).toBeGreaterThan(1);
+  });
+
+  it('labels upward arrows joining under a box', () => {
+    let c = mk([['Hypothalamus'], ['Pituitary'], ['Cortisol', 'Aldosterone']], [['Hypothalamus', 'Pituitary'], ['Pituitary', 'Cortisol'], ['Pituitary', 'Aldosterone']]);
+    c = updateArrow(c, 'Pituitary>Cortisol', { up: true });
+    c = updateArrow(c, 'Pituitary>Aldosterone', { up: true });
+    c = updateJoin(c, 'Pituitary', { label: 'combined feedback', kind: 'negative' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const j = L.joins[0];
+    expect(j.edge).toBe('bottom');
+    const p = L.boxes.find((b) => b.id === 'Pituitary')!;
+    expect(j.label!.y).toBeGreaterThan(p.y + p.height);
+    expect(L.heads.find((h) => h.dir === 'up')!.color).toBe(ARROW_COLORS.negative);
   });
 });
 

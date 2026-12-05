@@ -1,24 +1,27 @@
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Layout } from '../layout/layout';
 import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
+import { indexChart, joinOf, otherEnd } from '../model/graph';
 import {
   addSideBox,
   applyStyleToAll,
   findBox,
   removeArrow,
   removeBox,
+  removeJoin,
   resetBoxStyle,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
   updateDefaultBoxStyle,
+  updateJoin,
   updateSettings,
   updateSideBoxKind,
 } from '../model/ops';
 import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { parseTextList, usedTexts } from '../model/textList';
-import { ColorField, DirectionPicker, Icon, KindPicker, TextPicker, type Selection } from './controls';
+import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -109,9 +112,16 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
 
   const lines = scene.groups.find((g) => g.key === 'lines');
   const labelGroups = scene.groups.filter((g) => g.ref?.type === 'arrow');
+  const joinGroups = scene.groups.filter((g) => g.ref?.type === 'join');
   const boxGroups = scene.groups.filter((g) => g.ref?.type === 'box');
   const selBox = selection?.type === 'box' ? layout.boxes.find((b) => b.id === selection.id) : undefined;
   const selArrow = selection?.type === 'arrow' ? layout.arrows.find((a) => a.id === selection.id) : undefined;
+  const selJoin = selection?.type === 'join' ? layout.joins.find((j) => j.boxId === selection.id) : undefined;
+  const selectJoin = (boxId: string) => {
+    setEditing(null);
+    select({ type: 'join', id: boxId });
+    if (isDoubleTap(`join:${boxId}`)) focusLabelInput();
+  };
   const editBox = editing ? layout.boxes.find((b) => b.id === editing) : undefined;
 
   // Selection happens on click (a tap on a touch screen), so starting a
@@ -139,10 +149,10 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             >
               <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" onClick={deselect} />
               {lines && <g>{lines.prims.map(renderPrim)}</g>}
-              {selArrow && (
+              {(selArrow ?? selJoin) && (
                 <polyline
                   className="sel-arrow"
-                  points={selArrow.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                  points={(selArrow ?? selJoin)!.points.map((p) => `${p.x},${p.y}`).join(' ')}
                   fill="none"
                 />
               )}
@@ -163,6 +173,39 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                   <title>Arrow: tap to change its type or label</title>
                 </polyline>
               ))}
+              {layout.joins.map((j) => (
+                <polyline
+                  key={`hit-join-${j.boxId}`}
+                  className="hit-join"
+                  data-join={j.boxId}
+                  points={j.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    selectJoin(j.boxId);
+                  }}
+                >
+                  <title>Joined line: tap to label it</title>
+                </polyline>
+              ))}
+              {joinGroups.map((g) => {
+                const lb = layout.joins.find((j) => j.boxId === g.ref!.id)!.label!;
+                return (
+                  <g
+                    key={g.key}
+                    className="hit-group"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectJoin(g.ref!.id);
+                    }}
+                  >
+                    <rect x={lb.x - 3} y={lb.y - 3} width={lb.width + 6} height={lb.height + 6} fill="transparent" />
+                    {g.prims.map(renderPrim)}
+                  </g>
+                );
+              })}
               {labelGroups.map((g) => {
                 const a = layout.arrows.find((x) => x.id === g.ref!.id)!;
                 const lb = a.label!;
@@ -354,6 +397,47 @@ function Inspector({
   const arrow = selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id) : undefined;
   const items = parseTextList(chart.textList);
   const used = items.length ? usedTexts(chart) : new Set<string>();
+  const idx = indexChart(chart);
+
+  const join = selection?.type === 'join' ? joinOf(idx, selection.id) : null;
+  const joinBox = join ? idx.boxById.get(selection!.id) : undefined;
+  if (join && joinBox) {
+    const value = joinBox.join ?? { label: '', kind: 'default' as const };
+    const names = join.arrows.map((a) => boxCaption(idx.boxById.get(otherEnd(a, joinBox.id)), 18)).join(', ');
+    return (
+      <div className="inspector" aria-label="Joined line">
+        <span className="insp-title" title={`The arrows from ${names} run together into “${boxCaption(joinBox)}”`}>
+          Joined line
+        </span>
+        <KindPicker
+          value={value.kind}
+          label="Type of the joined line"
+          onChange={(kind) => apply((c) => updateJoin(c, joinBox.id, { kind }))}
+        />
+        <input
+          className="label-input wide"
+          value={value.label}
+          placeholder="Label of the joined line"
+          aria-label="Joined line label"
+          onChange={(e) => apply((c) => updateJoin(c, joinBox.id, { label: e.target.value }), `join:${joinBox.id}`)}
+        />
+        <TextPicker items={items} used={used} what="label" onPick={(t) => apply((c) => updateJoin(c, joinBox.id, { label: t }))} />
+        <span className="hint">
+          {join.arrows.length} arrows run together here: {names}
+        </span>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="ghost small danger"
+          disabled={!joinBox.join}
+          onClick={() => apply((c) => removeJoin(c, joinBox.id))}
+          title="Clear the joined line's label and type"
+        >
+          <Icon name="trash" /> Clear
+        </button>
+      </div>
+    );
+  }
 
   if (box) {
     const s = resolveBoxStyle(box, chart.settings);
@@ -430,6 +514,8 @@ function Inspector({
     const rowOf = (id: string) => chart.rows.findIndex((r) => r.boxes.some((b) => b.id === id));
     const loop = !!arrow.up && rowOf(arrow.to) - rowOf(arrow.from) > 1;
     const side = chart.sideBoxes?.find((sb) => sb.arrowId === arrow.id);
+    const head = arrow.up ? arrow.from : arrow.to;
+    const joined = !!joinOf(idx, head)?.arrows.some((a) => a.id === arrow.id);
     return (
       <div className="inspector" aria-label="Arrow">
         <span className="insp-title">{loop ? 'Loop' : 'Arrow'}</span>
@@ -438,11 +524,21 @@ function Inspector({
         <input
           className="label-input wide"
           value={arrow.label}
-          placeholder="Label (optional)"
+          placeholder={joined ? 'This arrow only' : 'Label (optional)'}
           aria-label="Arrow label"
           onChange={(e) => apply((c) => updateArrow(c, arrow.id, { label: e.target.value }), `label:${arrow.id}`)}
         />
         <TextPicker items={items} used={used} what="label" onPick={(t) => apply((c) => updateArrow(c, arrow.id, { label: t }))} />
+        {joined && (
+          <button
+            type="button"
+            className="ghost small"
+            title="This arrow runs together with others into the box it points at; label that joined line"
+            onClick={() => select({ type: 'join', id: head })}
+          >
+            Joined line…
+          </button>
+        )}
         <span className="spacer" />
         {side ? (
           <button type="button" className="ghost small" title="Select the box beside the label" onClick={() => select({ type: 'box', id: side.id })}>

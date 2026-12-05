@@ -81,6 +81,11 @@ export function toMermaid(chart: Chart): string {
     const side = Object.fromEntries(sides.map((s) => [s.id, [arrowById.get(s.arrowId)!.from, arrowById.get(s.arrowId)!.to, s.kind]]));
     out.push(`%% cd:side ${JSON.stringify(side)}`);
   }
+  const joined = c.rows.flatMap((r) => r.boxes).filter((b) => b.join);
+  if (joined.length) {
+    // Box id -> label and type of the line where arrows join into it.
+    out.push(`%% cd:join ${JSON.stringify(Object.fromEntries(joined.map((b) => [b.id, [b.join!.label, b.join!.kind]])))}`);
+  }
 
   const allBoxes: Box[] = [...c.rows.flatMap((r) => r.boxes), ...sides];
   const shapeOf = (b: Box) => (b.style.shape ?? c.settings.boxStyle.shape) === 'rounded';
@@ -356,12 +361,14 @@ export function fromMermaid(src: string): ImportResult {
   let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string } = {};
   let metaRows: string[][] | undefined;
   let metaSide: Record<string, [string, string, ArrowKind?]> = {};
+  let metaJoin: Record<string, [string, ArrowKind?]> = {};
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
       else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
+      else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
       else metaSide = JSON.parse(m[2]) ?? {};
     } catch {
       warnings.push('Some ChartDesign settings in the file could not be read and were skipped.');
@@ -587,6 +594,13 @@ export function fromMermaid(src: string): ImportResult {
   }
   if (lostSides) {
     warnings.push(`${lostSides} label box${lostSides > 1 ? 'es' : ''} could not be kept: the arrow ${lostSides > 1 ? 'they point' : 'it points'} at is missing.`);
+  }
+
+  /* joined-line labels (dropped by normalize where the arrows no longer join) */
+  for (const [id, j] of Object.entries(metaJoin)) {
+    const b = boxes.get(id);
+    if (!b || !Array.isArray(j) || typeof j[0] !== 'string') continue;
+    boxes.set(id, { ...b, join: { label: j[0], kind: j[1] === 'positive' || j[1] === 'negative' ? j[1] : 'default' } });
   }
 
   const chart: Chart = normalize({

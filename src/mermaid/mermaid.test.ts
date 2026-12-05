@@ -10,6 +10,7 @@ import {
   updateBoxStyle,
   updateBoxText,
   updateDefaultBoxStyle,
+  updateJoin,
   updateSideBoxKind,
 } from '../model/ops';
 import type { Chart } from '../model/types';
@@ -17,7 +18,7 @@ import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from '
 
 const strip = (c: Chart) => ({
   name: c.name,
-  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style }))),
+  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join }))),
   arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
@@ -81,6 +82,20 @@ describe('mermaid', () => {
     expect(chart.arrows.find((a) => a.from === 'A' && a.to === 'C')).toMatchObject({ label: 'direct' });
     expect(chart.arrows.find((a) => a.from === 'A' && a.to === 'C')).not.toHaveProperty('up');
     expect(strip(fromMermaid(toMermaid(chart)).chart)).toEqual(strip(chart));
+  });
+
+  it('round-trips joined-line labels', () => {
+    let c = sampleChart();
+    // n3 and n4 both point at n5.
+    c = updateJoin(c, 'n5', { label: 'together "lower" | glucose', kind: 'positive' });
+    const code = toMermaid(c);
+    expect(code).toContain('%% cd:join');
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+    // A label for arrows that no longer join is dropped.
+    const lone = fromMermaid(code.replace(/\n.*n4 --> n5.*\n/, '\n'));
+    expect(lone.chart.rows.flatMap((r) => r.boxes).some((b) => b.join)).toBe(false);
   });
 
   it('keeps linkStyle colours when invisible links come first', () => {

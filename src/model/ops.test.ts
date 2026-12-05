@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { indexChart } from './graph';
+import { indexChart, normalize } from './graph';
 import {
   addArrow,
   addSideBox,
@@ -9,9 +9,11 @@ import {
   insertRowAbove,
   removeArrow,
   removeBox,
+  removeJoin,
   removeRow,
   updateArrow,
   updateBoxText,
+  updateJoin,
   updateSideBoxKind,
 } from './ops';
 import type { Chart } from './types';
@@ -93,6 +95,40 @@ describe('upward arrows', () => {
     const up = res.chart.arrows.find((a) => a.up)!;
     expect([up.from, up.to, up.label]).toEqual(['B', 'C', 'back']);
     expect(indexChart(res.chart).loops).toHaveLength(1);
+  });
+});
+
+describe('joined lines', () => {
+  // A and B both point at C; C points at D.
+  const merge = () => mk([['A', 'B'], ['C'], ['D']], [['A', 'C'], ['B', 'C'], ['C', 'D']]);
+  const join = (c: Chart, id: string) => c.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!.join;
+
+  it('labels only a line where arrows really join', () => {
+    const c = updateJoin(merge(), 'C', { label: 'together' });
+    expect(join(c, 'C')).toEqual({ label: 'together', kind: 'default' });
+    expect(join(updateJoin(c, 'C', { kind: 'positive' }), 'C')).toEqual({ label: 'together', kind: 'positive' });
+    // D has one arrow in: nothing to label.
+    expect(updateJoin(c, 'D', { label: 'x' })).toBe(c);
+    expect(join(removeJoin(c, 'C'), 'C')).toBeUndefined();
+  });
+
+  it('goes when the arrows stop joining, and only then', () => {
+    const c = updateJoin(merge(), 'C', { label: 'together' });
+    expect(join(removeArrow(c, 'B>C'), 'C')).toBeUndefined();
+    expect(join(normalize(c), 'C')).toEqual({ label: 'together', kind: 'default' });
+    expect(normalize(normalize(c))).toBe(normalize(c));
+    // An arrow from around the outside joins too.
+    const outside = updateJoin(addArrow(chain(), 'A', 'C'), 'C', { label: 'both' });
+    expect(join(outside, 'C')?.label).toBe('both');
+  });
+
+  it('moves up to an inserted row with the arrows, and down when a row goes', () => {
+    const c = updateJoin(merge(), 'C', { label: 'together' });
+    const res = insertRowAbove(c, 1);
+    expect(join(res.chart, res.boxId)?.label).toBe('together');
+    expect(join(res.chart, 'C')).toBeUndefined();
+    const back = removeRow(res.chart, 1);
+    expect(join(back, 'C')?.label).toBe('together');
   });
 });
 

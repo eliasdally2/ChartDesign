@@ -3,7 +3,7 @@
  * export (SVG, PNG, PDF, Markdown) draw from the same primitives, so what you
  * see is exactly what you download.
  */
-import { METRICS, type Layout } from '../layout/layout';
+import { METRICS, type LaidLabel, type Layout } from '../layout/layout';
 import { baselineOffset, FONT_STACK } from '../layout/text';
 
 export type Attrs = Record<string, string | number>;
@@ -16,7 +16,8 @@ export interface Prim {
 
 export interface SceneGroup {
   key: string;
-  ref?: { type: 'box' | 'arrow'; id: string };
+  /** What a tap selects: a box, an arrow, or the joined line into a box (by the box's id). */
+  ref?: { type: 'box' | 'arrow' | 'join'; id: string };
   prims: Prim[];
 }
 
@@ -65,9 +66,7 @@ export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
   }
   groups.push({ key: 'lines', prims: lines });
 
-  for (const a of layout.arrows) {
-    const lb = a.label;
-    if (!lb) continue;
+  const labelPrims = (lb: LaidLabel): Prim[] => {
     const prims: Prim[] = [];
     if (lb.symbol) {
       const { cx, cy, r } = lb.symbol;
@@ -101,7 +100,13 @@ export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
         text: line,
       });
     });
-    groups.push({ key: `label-${a.id}`, ref: { type: 'arrow', id: a.id }, prims });
+    return prims;
+  };
+  for (const a of layout.arrows) {
+    if (a.label) groups.push({ key: `label-${a.id}`, ref: { type: 'arrow', id: a.id }, prims: labelPrims(a.label) });
+  }
+  for (const j of layout.joins) {
+    if (j.label) groups.push({ key: `join-${j.boxId}`, ref: { type: 'join', id: j.boxId }, prims: labelPrims(j.label) });
   }
 
   for (const b of layout.boxes) {
