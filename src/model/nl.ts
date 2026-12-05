@@ -603,6 +603,32 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
 }
 
 /**
+ * Builds as buildFromNL does, except where rows set by hand leave an arrow's
+ * two boxes level, so it could not be drawn: those boxes lose their set rows
+ * and go where their arrows put them. `onLine` limits this to some lines.
+ */
+export function buildFreeingRows(
+  text: string,
+  settings: NLSettings,
+  base: Chart,
+  prevText?: string,
+  onLine: (line: number) => boolean = () => true,
+): NLBuild {
+  const rows = { ...settings.rows };
+  for (;;) {
+    const res = buildFromNL(text, { ...settings, rows }, base, prevText);
+    const unpin = res.lines
+      .filter((l) => onLine(l.line))
+      .flatMap((l) => l.edges)
+      .filter((e) => e.dir === null && e.tailKey !== e.headKey && res.rowOf.get(e.tailKey) === res.rowOf.get(e.headKey))
+      .flatMap((e) => [e.tailKey, e.headKey])
+      .filter((k) => k in rows);
+    if (!unpin.length) return res;
+    for (const k of unpin) delete rows[k];
+  }
+}
+
+/**
  * The settings for switching where new boxes go: arrows the switch would
  * turn round get their present direction set by hand, so the chart as drawn
  * stays the same and only lines typed later follow the new choice.

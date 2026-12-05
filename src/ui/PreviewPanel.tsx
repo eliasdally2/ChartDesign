@@ -345,6 +345,19 @@ function InlineEditor(props: {
     ref.current?.focus();
     ref.current?.select();
   }, []);
+  // Leaving the editor closes it a moment later, so a tap on a term under it
+  // still lands if Safari takes the focus first; the tap brings the focus back.
+  const closing = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(closing.current), []);
+  const onBlur = () => {
+    window.clearTimeout(closing.current);
+    closing.current = window.setTimeout(props.onDone, 250);
+  };
+  const pick = (t: string) => {
+    window.clearTimeout(closing.current);
+    props.onChange(t);
+    ref.current?.focus();
+  };
   const { style: s, scale: k, rect } = props;
   const height = Math.max(rect.height * k, s.fontSize * LINE_HEIGHT * k + 8);
   return (
@@ -373,7 +386,8 @@ function InlineEditor(props: {
           borderRadius: s.shape === 'rounded' ? 8 * k : 0,
         }}
         onChange={(e) => props.onChange(e.target.value)}
-        onBlur={props.onDone}
+        onFocus={() => window.clearTimeout(closing.current)}
+        onBlur={onBlur}
         onKeyDown={(e) => {
           if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
             e.preventDefault();
@@ -385,7 +399,7 @@ function InlineEditor(props: {
       <TermSuggest
         chart={props.chart}
         typed={props.text}
-        onPick={props.onChange}
+        onPick={pick}
         className="floating"
         style={{ left: (rect.x + rect.width / 2) * k, top: rect.y * k + height + 6 }}
       />

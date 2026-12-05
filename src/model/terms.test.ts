@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { sampleChart, updateBoxText, updateTextList } from './ops';
+import { buildFromNL } from './nl';
+import { addSideBox, applyArrowLook, emptyChart, sampleChart, updateBoxText, updateTextList } from './ops';
 import { addTerms, deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, nearTerm, readTerms, renameTerm, setTermInfo, suggestTerms, termList, termsBesides, type TermEntry } from './terms';
-import type { Chart } from './types';
+import type { Arrow, Chart } from './types';
 
 const texts = (c: Chart) => termList(c).map((t) => t.text);
 const boxTexts = (c: Chart) => c.rows.flatMap((r) => r.boxes.map((b) => b.text));
+const fromLines = (text: string) => buildFromNL(text, {}, emptyChart()).chart!;
+/** An arrow as "cause → effect", by box text. */
+const pairOf = (c: Chart, a: Arrow) => {
+  const t = new Map(c.rows.flatMap((r) => r.boxes).map((b) => [b.id, b.text]));
+  return a.up ? `${t.get(a.to)} → ${t.get(a.from)}` : `${t.get(a.from)} → ${t.get(a.to)}`;
+};
+const pairsOf = (c: Chart) => c.arrows.map((a) => pairOf(c, a)).sort();
 
 describe('termList', () => {
   it('lists every box text and arrow label once, in reading order, as used', () => {
@@ -101,6 +109,24 @@ describe('renameTerm', () => {
   it('does nothing for an empty new name', () => {
     const c = sampleChart();
     expect(renameTerm(c, 'Blood glucose falls', '  ')).toBe(c);
+  });
+
+  it('keeps an arrow between two boxes the join would leave in one row', () => {
+    // Rows [A] [X, B] [Y]: joining Y into X must not keep X beside B.
+    const c = renameTerm(fromLines('A → X\nA → B\nB → Y'), 'Y', 'X');
+    expect(pairsOf(c)).toEqual(['A → B', 'A → X', 'B → X']);
+  });
+
+  it('keeps label boxes and line styles on the arrows of the box joined in', () => {
+    let c = fromLines('A → X\nB → Y\nY → C');
+    const yc = c.arrows.find((a) => pairOf(c, a) === 'Y → C')!;
+    c = addSideBox(c, yc.id, 'Note').chart;
+    c = applyArrowLook(c, yc.id, 'default', { dash: 'dashed' });
+    c = renameTerm(c, 'Y', 'X');
+    const xc = c.arrows.find((a) => pairOf(c, a) === 'X → C')!;
+    expect(xc.id).toBe(yc.id);
+    expect(xc.line).toEqual({ dash: 'dashed' });
+    expect((c.sideBoxes ?? []).map((s) => [s.text, s.arrowId])).toEqual([['Note', yc.id]]);
   });
 });
 
@@ -225,6 +251,28 @@ describe('nearTerm', () => {
     expect(near('Increased cortisol', entry('Decreased cortisol'))).toBeNull();
     expect(near('Cortisl relase', entry('Cortisol release'))).toBeNull();
     expect(near('Cortisl release', entry('Cortisol release'))).toEqual(['Cortisol release', 'typo']);
+  });
+
+  it('never matches names told apart by an up or down arrow, a sign or a charge', () => {
+    expect(near('↓ Cortisol', entry('↑ Cortisol'))).toBeNull();
+    expect(near('Cortisol ↓', entry('Cortisol ↑'))).toBeNull();
+    expect(near('pH ↑', entry('pH ↓'))).toBeNull();
+    expect(near('↑ Cortisol', entry('Cortisol'))).toBeNull();
+    expect(near('⊖ Insulin', entry('⊕ Insulin'))).toBeNull();
+    expect(near('Na+', entry('Na'))).toBeNull();
+    expect(near('HCO3-', entry('HCO3'))).toBeNull();
+    expect(near('Ca²⁺', entry('Ca²'))).toBeNull();
+    // The same mark on both still finds a typo or another form.
+    expect(near('↑ Cortisl', entry('↑ Cortisol'))).toEqual(['↑ Cortisol', 'typo']);
+    expect(near('Na+ ions', entry('Na+ ion'))).toEqual(['Na+ ion', 'form']);
+  });
+
+  it('never matches a word and the same word with a negating a- or an- in front', () => {
+    expect(near('Asystole', entry('Systole'))).toBeNull();
+    expect(near('Atypical', entry('Typical'))).toBeNull();
+    expect(near('Aseptic', entry('Septic'))).toBeNull();
+    expect(near('Symptomatic', entry('Asymptomatic'))).toBeNull();
+    expect(near('Anuria', entry('Uria'))).toBeNull();
   });
 
   it('never matches one name inside another, an exact term, or a term still being typed', () => {

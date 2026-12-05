@@ -11,6 +11,7 @@
  */
 import {
   boxKey,
+  buildFreeingRows,
   buildFromNL,
   chartToNL,
   currentLines,
@@ -574,7 +575,10 @@ export function applyNote(chart: Chart, note: MedicalNote): { chart: Chart; skip
       out[line].push(nlBoxLine(t));
     }
   }
-  const text = [...out.flat(), ...adds].join('\n');
-  const built = buildFromNL(text, { rows: own.rows, dirs: own.dirs, newBelow: own.newBelow }, chart, own.text).chart;
+  const kept = out.flat();
+  const text = [...kept, ...adds].join('\n');
+  // An added arrow between two boxes the chart has level moves one of them, so it is drawn.
+  const settings = { rows: own.rows, dirs: own.dirs, newBelow: own.newBelow };
+  const built = buildFreeingRows(text, settings, chart, own.text, (line) => line >= kept.length).chart;
   return { chart: built ?? chart, skipped };
 }

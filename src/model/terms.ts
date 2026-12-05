@@ -6,7 +6,7 @@
  * and list other names for the same thing; the AI is given them so it uses the
  * same words, and the app uses them to spot the same thing written differently.
  */
-import { boxKey, buildFromNL, chartToNL } from './nl';
+import { boxKey, buildFreeingRows, chartToNL } from './nl';
 import { sameText } from './textList';
 import type { Chart, TermInfo } from './types';
 
@@ -147,9 +147,25 @@ export function duplicateTexts(chart: Chart): { key: string; text: string; count
  * written as lines and built again, so arrows in and out of each are kept.
  */
 export function joinSameText(chart: Chart): Chart {
-  if (!duplicateTexts(chart).length) return chart;
+  const dups = new Set(duplicateTexts(chart).map((d) => d.key));
+  if (!dups.size) return chart;
+  // The box that stays is the first with the text; arrows of the others are
+  // pointed at it first, so they keep their ids, label boxes and line styles.
+  const stays = new Map<string, string>();
+  const alias = new Map<string, string>();
+  for (const r of chart.rows) {
+    for (const b of r.boxes) {
+      const key = boxKey(b.text);
+      if (!dups.has(key)) continue;
+      const first = stays.get(key);
+      if (first) alias.set(b.id, first);
+      else stays.set(key, b.id);
+    }
+  }
+  const base: Chart = { ...chart, arrows: chart.arrows.map((a) => ({ ...a, from: alias.get(a.from) ?? a.from, to: alias.get(a.to) ?? a.to })) };
   const { nl } = chartToNL(chart, { newBelow: chart.nl?.newBelow });
-  return buildFromNL(nl.text, { rows: nl.rows, dirs: nl.dirs, newBelow: nl.newBelow }, chart, nl.text).chart ?? chart;
+  // Rows kept from before can leave the joined box level with a box it has an arrow to.
+  return buildFreeingRows(nl.text, { rows: nl.rows, dirs: nl.dirs, newBelow: nl.newBelow }, base, nl.text).chart ?? chart;
 }
 
 /**
@@ -264,6 +280,10 @@ function markers(t: string): string {
     for (const d of w.match(/\d+/g) ?? []) out.push(d);
     for (const g of w.match(/[\u0370-\u03ff]/g) ?? []) out.push(g);
   }
+  // Up or down, \u2295 or \u2296, and charges (Na+, HCO3-): opposites, or a different thing.
+  const s = t.trim();
+  for (const m of s.match(/[\u2191\u2193\u2295\u2296+\u207a\u2212\u207b]/gu) ?? []) out.push(m === '\u207a' ? '+' : m === '\u207b' ? '\u2212' : m);
+  if (/^-|-$/.test(s)) out.push('\u2212');
   return out.sort().join(' ');
 }
 
@@ -285,7 +305,10 @@ const OPPOSITE_STARTS: [string, string][] = [
   ['up', 'down'],
 ];
 const opposite = (a: string, b: string) =>
-  OPPOSITE_STARTS.some(([p, q]) => (a.startsWith(p) && b.startsWith(q)) || (a.startsWith(q) && b.startsWith(p)));
+  OPPOSITE_STARTS.some(([p, q]) => (a.startsWith(p) && b.startsWith(q)) || (a.startsWith(q) && b.startsWith(p))) ||
+  // A negating a- or an- in front: asystole and systole.
+  [`a${b}`, `an${b}`].includes(a) ||
+  [`a${a}`, `an${a}`].includes(b);
 
 /** Letters added, dropped, changed or swapped to get from one word to the other (at most `max` + 1 is reported). */
 function editDistance(a: string, b: string, max: number): number {
@@ -316,7 +339,8 @@ function inside(a: string[], b: string[]): boolean {
  * plural s; or one word one letter off (two in a word of ten letters or
  * more) from a term of six letters or more. Never a term typed exactly, one
  * name inside another, a term still being typed, or names told apart by a
- * number, a one-letter word, a Greek letter or opposite word beginnings.
+ * number, a one-letter word, a Greek letter, an up or down arrow, a sign or
+ * charge, or opposite word beginnings (a negating a- or an- among them).
  */
 export function nearTerm(typed: string, terms: TermEntry[]): { term: TermEntry; why: 'meaning' | 'other' | 'form' | 'typo' } | null {
   const k = boxKey(typed);

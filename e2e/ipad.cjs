@@ -87,10 +87,32 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       const editor = page.locator('.inline-editor');
       check(await editor.isVisible(), 'double tap opens the text editor');
       check(await editor.evaluate((el) => el === document.activeElement), 'editor has focus');
+
+      // A term tapped under the editor lands even when Safari has taken the focus away first.
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Hepat');
+      const chip = page.locator('.term-suggest .term-chip', { hasText: 'Hepatic glucose output' });
+      check((await chip.count()) === 1, 'the editor offers a term while typing');
+      await editor.evaluate((el) => el.blur());
+      const landed = await chip.tap({ timeout: 200 }).then(
+        () => true,
+        () => false,
+      );
+      check(landed && (await editor.inputValue({ timeout: 1000 }).catch(() => '')) === 'Hepatic glucose output', 'a term tapped just after the editor lost focus still lands');
+      check(await editor.evaluate((el) => el === document.activeElement, null, { timeout: 1000 }).catch(() => false), 'the editor has its focus back');
+      if (!landed) {
+        await box.tap();
+        await box.tap();
+      }
+
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('Tapped text');
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 12 } });
-      check(!(await editor.isVisible()), 'tapping outside closes the editor');
+      const closed = await editor.waitFor({ state: 'hidden', timeout: 1000 }).then(
+        () => true,
+        () => false,
+      );
+      check(closed, 'tapping outside closes the editor');
       check((await page.locator('.chart-svg text', { hasText: 'Tapped text' }).count()) === 1, 'typed text is drawn');
       check((await inspectorTitle(page)) === 'Whole chart', 'tapping the background deselects');
 

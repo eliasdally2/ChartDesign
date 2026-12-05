@@ -634,6 +634,23 @@ describe('applyNote', () => {
     expect(none.chart).toBe(before);
   });
 
+  it('draws an added arrow between two boxes the chart has side by side in one row', () => {
+    // Made in Build: C and D sit in row 3 together, so the lines keep them there.
+    const box = (id: string, text: string) => ({ id, text, style: {} });
+    const arrow = (id: string, from: string, to: string) => ({ id, from, to, kind: 'default' as const, label: '' });
+    const before: Chart = {
+      ...emptyChart(),
+      rows: [
+        { id: 'r1', boxes: [box('a', 'A')] },
+        { id: 'r2', boxes: [box('b', 'B')] },
+        { id: 'r3', boxes: [box('c', 'C'), box('d', 'D')] },
+      ],
+      arrows: [arrow('e1', 'a', 'b'), arrow('e2', 'a', 'c'), arrow('e3', 'a', 'd')],
+    };
+    const { chart } = applyNote(before, note({ add: [{ cause: 'C', effect: 'D', type: 'stimulates', label: '' }] }));
+    expect(links(chart).sort()).toEqual(['A → B default', 'A → C default', 'A → D default', 'C → D positive']);
+  });
+
   it('takes one arrow out of a line that holds a chain', () => {
     const before = buildFromNL('A → (stimulate) B → (inhibit) C', {}, emptyChart()).chart!;
     const { chart } = applyNote(before, note({ remove: [{ cause: 'A', effect: 'B' }] }));
