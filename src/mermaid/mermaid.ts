@@ -6,7 +6,9 @@
  * rows, label boxes and settings so the chart reopens here exactly as it was.
  * An upward arrow is written the way it points (`lower --> upper`). A label
  * box is an ordinary node tied to its arrow's box by an invisible `~~~` link,
- * written after every real arrow so `linkStyle` numbers stay right.
+ * written after every real arrow so `linkStyle` numbers stay right. A hidden
+ * arrow is an invisible link too, in its own place among the arrows, and
+ * `%% cd:arrow` keeps what a link cannot say (an arrow's own colour, hidden).
  *
  * fromMermaid() reads that back, and also reads ordinary hand-written
  * flowcharts: nodes, arrows, labels, shapes, `style`, `classDef`/`class`.
@@ -18,6 +20,8 @@ import { currentLines, readNaturalText } from '../model/nl';
 import { readTerms } from '../model/terms';
 import {
   ARROW_COLORS,
+  arrowColor,
+  cleanColor,
   cleanLine,
   DEFAULT_SETTINGS,
   LINE_WIDTH,
@@ -122,6 +126,12 @@ export function toMermaid(chart: Chart): string {
     // What terms stand for, and their other names.
     out.push(`%% cd:terms ${JSON.stringify(c.terms)}`);
   }
+  // By the arrow's place among the links: its own colour, and 1 when hidden.
+  const extra: Record<string, { color?: string; hidden?: 1 }> = {};
+  c.arrows.forEach((a, i) => {
+    if (a.color || a.hidden) extra[i] = { ...(a.color ? { color: a.color } : {}), ...(a.hidden ? { hidden: 1 as const } : {}) };
+  });
+  if (Object.keys(extra).length) out.push(`%% cd:arrow ${JSON.stringify(extra)}`);
 
   const shapeOf = (b: Box) => (b.style.shape ?? c.settings.boxStyle.shape) === 'rounded';
   for (const b of allBoxes) {
@@ -133,6 +143,10 @@ export function toMermaid(chart: Chart): string {
     // Written the way the arrow points: dashed and dotted lines as Mermaid's
     // dotted link, thick ones as its thick link.
     const [tail, tip] = a.up ? [a.to, a.from] : [a.from, a.to];
+    if (a.hidden) {
+      out.push(`    ${tail} ~~~ ${tip}`);
+      return;
+    }
     const link = a.line?.dash ? '-.->' : (a.line?.width ?? LINE_WIDTH) > 2 ? '==>' : '-->';
     out.push(label ? `    ${tail} ${link}|"${escapeMermaidText(label)}"| ${tip}` : `    ${tail} ${link} ${tip}`);
   });
@@ -150,7 +164,8 @@ export function toMermaid(chart: Chart): string {
     if (members(k.id).length) out.push(`    class ${members(k.id).join(',')} ${catClass(k.id)}`);
   }
   c.arrows.forEach((a, i) => {
-    const color = ARROW_COLORS[a.kind];
+    if (a.hidden) return;
+    const color = arrowColor(a);
     const dash = a.line?.dash === 'dashed' ? ',stroke-dasharray:6 4' : a.line?.dash === 'dotted' ? ',stroke-dasharray:1 4' : '';
     out.push(`    linkStyle ${i} stroke:${color},color:${color},stroke-width:${a.line?.width ?? LINE_WIDTH}px${dash}`);
   });
@@ -210,6 +225,8 @@ interface RawEdge {
   /** Written as a dotted (`-.->`) or thick (`==>`) link. */
   dotted?: boolean;
   thick?: boolean;
+  /** An invisible link that ChartDesign wrote for a hidden arrow. */
+  hidden?: boolean;
 }
 
 /** Splits on commas that are not inside parentheses (so rgb(1,2,3) survives). */
@@ -420,8 +437,9 @@ export function fromMermaid(src: string): ImportResult {
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
   let metaTerms: Record<string, TermInfo> | undefined;
+  let metaArrow: Record<string, { color?: unknown; hidden?: unknown }> = {};
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms|arrow)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
@@ -429,6 +447,7 @@ export function fromMermaid(src: string): ImportResult {
       else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
       else if (m[1] === 'nl') metaNL = readNaturalText(JSON.parse(m[2]));
       else if (m[1] === 'terms') metaTerms = readTerms(JSON.parse(m[2]));
+      else if (m[1] === 'arrow') metaArrow = (JSON.parse(m[2]) as typeof metaArrow) ?? {};
       else if (m[1] === 'cat') {
         const v: unknown = JSON.parse(m[2]);
         metaCat = (Array.isArray(v) ? v : []).filter(
@@ -554,7 +573,11 @@ export function fromMermaid(src: string): ImportResult {
         for (const f of left) {
           for (const t of right) {
             const index = linkCount++;
-            if (!link.invisible) edges.push({ from: f, to: t, label: link.label, index, dotted: link.dotted, thick: link.thick });
+            // An invisible link is only spacing, unless ChartDesign wrote it for a hidden arrow.
+            const hidden = !!link.invisible && !!metaArrow[index]?.hidden;
+            if (!link.invisible || hidden) {
+              edges.push({ from: f, to: t, label: link.label, index, dotted: link.dotted, thick: link.thick, ...(hidden ? { hidden } : {}) });
+            }
           }
         }
         left = right;
@@ -647,15 +670,33 @@ export function fromMermaid(src: string): ImportResult {
     } else if (label.startsWith('⊖')) {
       kind = 'negative';
       label = label.slice(1).trim();
-    } else {
-      kind = colourKind(linkColors.get(e.index) ?? linkColors.get('default')) ?? 'default';
     }
+    // Its colour: as ChartDesign saved it, else the link's stroke. Without a
+    // ⊕ or ⊖, a green or red stroke gives the type instead.
+    const stroke = linkColors.get(e.index) ?? linkColors.get('default');
+    let color = cleanColor(metaArrow[e.index]?.color);
+    if (!color && !metaArrow[e.index]) {
+      const byStroke = kind === 'default' ? colourKind(stroke) : undefined;
+      if (byStroke) kind = byStroke;
+      else color = cleanColor(stroke);
+    }
+    if (color === ARROW_COLORS[kind]) color = undefined;
     // The link's own look, then any linkStyle.
     const set = linkLines.get(e.index) ?? linkLines.get('default');
     const dash = set?.dash === undefined ? (e.dotted ? 'dashed' : undefined) : (set.dash ?? undefined);
     const width = set?.width ?? (e.thick ? 2.6 : undefined);
     const line = cleanLine({ dash, width });
-    arrows.push({ id: `e${arrows.length + 1}`, from, to, kind, label, ...(up ? { up: true } : {}), ...(line ? { line } : {}) });
+    arrows.push({
+      id: `e${arrows.length + 1}`,
+      from,
+      to,
+      kind,
+      label,
+      ...(up ? { up: true } : {}),
+      ...(line ? { line } : {}),
+      ...(color ? { color } : {}),
+      ...(e.hidden ? { hidden: true as const } : {}),
+    });
   });
   if (dropped) {
     warnings.push(

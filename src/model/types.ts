@@ -83,6 +83,10 @@ export interface Arrow {
   up?: boolean;
   /** Dashes and thickness; a plain solid line when absent. */
   line?: LineStyle;
+  /** Colour of the line, its end and its label; the type's own colour when absent. */
+  color?: string;
+  /** Keeps the lower box in place under the higher one, but nothing is drawn. */
+  hidden?: true;
 }
 
 export type LineDash = 'dashed' | 'dotted';
@@ -215,6 +219,29 @@ export const ARROW_COLORS: Record<ArrowKind, string> = {
   positive: '#1a7f37',
   negative: '#d1242f',
 };
+
+/** Colours an arrow can be given, whatever its type. */
+export const ARROW_PALETTE: { name: string; color: string }[] = [
+  { name: 'Black', color: '#111111' },
+  { name: 'Green', color: '#1a7f37' },
+  { name: 'Red', color: '#d1242f' },
+  { name: 'Blue', color: '#1f6feb' },
+  { name: 'Orange', color: '#bc4c00' },
+  { name: 'Purple', color: '#8250df' },
+  { name: 'Grey', color: '#6e7781' },
+];
+
+/** The colour an arrow is drawn in: its own, or its type's. */
+export const arrowColor = (a: Pick<Arrow, 'kind' | 'color'>): string => a.color ?? ARROW_COLORS[a.kind];
+
+/** A colour as `#rrggbb` in lower case, or undefined when it is not one. */
+export function cleanColor(c: unknown): string | undefined {
+  if (typeof c !== 'string') return undefined;
+  const v = c.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+  return undefined;
+}
 
 export const ARROW_KIND_LABELS: Record<ArrowKind, string> = {
   default: 'Black',

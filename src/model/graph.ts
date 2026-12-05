@@ -69,12 +69,13 @@ export interface Join {
  * box, the last stretch of line is shared: they are joined. Arrows coming
  * down into the top count first; otherwise upward arrows from the row below,
  * which join under the box. Arrows around the outside never join: they come
- * into a box on a line of their own.
+ * into a box on a line of their own. Hidden arrows are not drawn, so they
+ * join nothing.
  */
 export function joinOf(idx: ChartIndex, boxId: string): Join | null {
-  const top = (idx.incoming.get(boxId) ?? []).filter((a) => !a.up);
+  const top = (idx.incoming.get(boxId) ?? []).filter((a) => !a.up && !a.hidden);
   if (top.length >= 2) return { edge: 'top', arrows: top };
-  const bottom = (idx.outgoing.get(boxId) ?? []).filter((a) => a.up);
+  const bottom = (idx.outgoing.get(boxId) ?? []).filter((a) => a.up && !a.hidden);
   if (bottom.length >= 2) return { edge: 'bottom', arrows: bottom };
   return null;
 }

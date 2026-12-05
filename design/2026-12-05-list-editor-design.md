@@ -1,0 +1,86 @@
+# One list instead of three tabs
+
+## Why
+
+The user, 5 Dec 2026: "The app is extremely difficult to use with a very
+sophisticated user interface; do a complete overhaul". They asked for one big
+multi-level list where a child item gets an arrow from its parent, a label
+option next to each item, arrow colours beyond green and red, a **Prepare**
+button that has the AI turn the text into the list and replace the terms,
+terms checked for formatting by an API call (H1 → H₁), level up/down, a box
+added to the left or right of a box, icons and borders that show each item's
+setting, and fewer buttons. No change to exports: saving the chart is enough.
+
+## Approaches
+
+1. **A list that is a view of the chart (chosen).** The chart model (rows,
+   boxes, arrows) stays; the list is derived from it and every list action is
+   a chart operation. Layout, exports, Mermaid, terms and the AI keep working.
+2. A new outline model compiled into a chart. Cleaner list code, but every
+   existing feature (label boxes, joins, feedback lines, files) would need a
+   second mapping. Rejected.
+3. A plain text box with codes for arrows and labels. That is today's Lines
+   tab, which is what the user finds hard. Rejected.
+
+## The list
+
+- Items in forest order (a box, then everything under it). An item is a box.
+  Depth = its parent's depth + 1; a box with no parent sits at its row.
+- An item's **own arrow** is the one from its parent (the box in the row
+  above it hangs under). The round button left of the text shows it: ↓ down,
+  ↑ up, ∅ none, with ⊕ / ⊖ for the type, in the arrow's colour. The text
+  field's border takes that colour. A pill on the right holds the label.
+- Tapping the button opens one popover: direction (down, up, no arrow), type
+  (plain, stimulates, inhibits), line (solid, dashed, dotted, thick), colour
+  (black, green, red, blue, orange, purple, grey), label.
+- **Other arrows** out of a box (a second parent's child, feedback) are link
+  rows under the box the arrow starts at: "↩ Hypothalamus", same popover.
+- "No arrow" keeps the box where it is: the arrow is kept but hidden
+  (`Arrow.hidden`), written to Mermaid as `~~~`.
+- One bar for the selected item: level up, level down, move up, move down,
+  add left, add right, link, more (box look, category, joined-line label,
+  label boxes), delete. Enter adds an item below; Backspace on an empty item
+  removes it; Tab / Shift+Tab change level on a keyboard.
+- Level down: the item hangs under the item above it at its level, one row
+  lower, with everything under it. Level up: it becomes the next item after
+  its parent, one row higher. Delete: the items under it move up to its parent.
+- Add left / add right: a box in the same row beside the selected one, joined
+  to it by a sideways arrow (`Arrow.side`), or by none. Shown under its host
+  with ← / →.
+- Selecting an item selects its box on the chart, and the other way round.
+
+## Prepare
+
+- A notes box at the top of the List tab: big when the chart is empty, folded
+  once there is a list. **Prepare** (top bar) sends the notes, or the list as
+  text when there are none, through the existing draft + check requests, then
+  replaces the list, the chart name and the terms. Undo brings everything back.
+- The prompts gain a formatting rule (subscripts, superscripts, Greek
+  letters: H₁, CO₂, Ca²⁺, β). Text typed by hand is checked by a small
+  request a moment after typing stops, only texts not checked before, and
+  fixed in place with an undoable notice. It can be switched off.
+- New chart: empty notes, no terms.
+
+## Shell
+
+Top bar: name, undo, redo, Prepare, Save (the download menu), ⋯ (New, Open,
+Writing check, Type as lines, Mermaid code, AI key). Left tabs: List, Terms,
+Style (chart look and categories). The AI, Build and Lines tabs and the start
+screen go; their engines stay.
+
+## Model changes
+
+- `Arrow.color?: string` — line, head and label colour; overrides the type's.
+- `Arrow.hidden?: true` — counts for placement, draws nothing.
+- `Arrow.side?: 'left' | 'right'` — both boxes in one row; `to` sits on that
+  side of `from`; `up` points it back at `from`. One per side per box.
+- `Chart.notes?: string` — the text Prepare reads.
+
+## Stages
+
+- [ ] A: colour and hidden arrows (model, layout, scene, Mermaid, tests)
+- [ ] B: outline model and operations (`src/model/outline.ts`, tests)
+- [ ] C: List tab and new shell
+- [ ] D: Prepare, terms replaced, formatting check
+- [ ] E: boxes beside a box
+- [ ] F: e2e, README, Pages build, live check, review

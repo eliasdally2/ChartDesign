@@ -1,6 +1,8 @@
 import { arrowKey, indexChart, joinOf, normalize, orderedParents, sideLevels } from './graph';
 import {
+  ARROW_COLORS,
   CATEGORY_COLORS,
+  cleanColor,
   cleanLine,
   DEFAULT_SETTINGS,
   type Arrow,
@@ -384,12 +386,13 @@ export function addUpArrow(chart: Chart, lowerId: string, upperId: string, kind:
 
 /**
  * Changes an arrow. `from` picks another higher box; `up` turns it around.
- * A second arrow the same way between the same two boxes is refused.
+ * A second arrow the same way between the same two boxes is refused. A colour
+ * that is the type's own is not kept; `hidden` keeps the arrow but draws nothing.
  */
 export function updateArrow(
   chart: Chart,
   arrowId: string,
-  patch: Partial<Pick<Arrow, 'kind' | 'label' | 'from' | 'up' | 'line'>>,
+  patch: Partial<Pick<Arrow, 'kind' | 'label' | 'from' | 'up' | 'line' | 'color'>> & { hidden?: boolean },
 ): Chart {
   const arrow = chart.arrows.find((a) => a.id === arrowId);
   if (!arrow) return chart;
@@ -399,6 +402,7 @@ export function updateArrow(
     const base = { ...chart, arrows: chart.arrows.map((a) => (a.id === arrowId ? withLine(a, line) : a)) };
     return Object.keys(rest).length ? updateArrow(base, arrowId, rest) : base;
   }
+  if ('color' in patch && patch.color !== undefined && !cleanColor(patch.color)) return chart;
   const structural = patch.from !== undefined || patch.up !== undefined;
   if (structural) {
     const from = patch.from ?? arrow.from;
@@ -413,11 +417,20 @@ export function updateArrow(
     ...chart,
     arrows: chart.arrows.map((a) => {
       if (a.id !== arrowId) return a;
-      const { up: _old, ...rest } = { ...a, ...patch };
-      return (patch.up ?? a.up) ? { ...rest, up: true } : rest;
+      const { up: _up, color: _color, hidden: _hidden, ...rest } = { ...a, ...patch };
+      const kind = rest.kind;
+      const color = cleanColor('color' in patch ? patch.color : a.color);
+      const hidden = 'hidden' in patch ? patch.hidden : a.hidden;
+      return {
+        ...rest,
+        ...((patch.up ?? a.up) ? { up: true as const } : {}),
+        ...(color && color !== ARROW_COLORS[kind] ? { color } : {}),
+        ...(hidden ? { hidden: true as const } : {}),
+      };
     }),
   };
-  return structural ? normalize(next) : next;
+  // Hiding or showing an arrow changes which arrows join.
+  return structural || 'hidden' in patch ? normalize(next) : next;
 }
 
 function withLine(a: Arrow, line: LineStyle | undefined): Arrow {

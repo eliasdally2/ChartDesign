@@ -34,7 +34,7 @@ function chartTexts(chart: Chart): string[] {
   const out: string[] = [];
   for (const r of chart.rows) for (const b of r.boxes) out.push(b.text);
   for (const r of chart.rows) for (const b of r.boxes) if (b.join) out.push(b.join.label);
-  for (const a of chart.arrows) out.push(a.label);
+  for (const a of chart.arrows) if (!a.hidden) out.push(a.label);
   for (const s of chart.sideBoxes ?? []) out.push(s.text);
   return out.map(sameText).filter(Boolean);
 }

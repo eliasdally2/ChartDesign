@@ -275,3 +275,28 @@ describe('categories', () => {
     expect(c.sideBoxes![0].arrowId).toBe(c.arrows[0].id);
   });
 });
+
+describe('arrow colour and hidden arrows', () => {
+  const colourOf = (c: Chart, id: string) => c.arrows.find((a) => a.id === id)!.color;
+
+  it('sets a colour, and drops one that is not a colour or is the type’s own', () => {
+    let c = updateArrow(chain(), 'A>B', { color: '#1F6FEB' });
+    expect(colourOf(c, 'A>B')).toBe('#1f6feb');
+    expect(updateArrow(c, 'A>B', { color: 'blue-ish' })).toBe(c);
+    c = updateArrow(c, 'A>B', { color: undefined });
+    expect('color' in c.arrows.find((a) => a.id === 'A>B')!).toBe(false);
+    // Black on a black arrow, green on a green one: nothing to keep.
+    expect(colourOf(updateArrow(chain(), 'A>B', { color: '#111111' }), 'A>B')).toBeUndefined();
+    c = updateArrow(chain(), 'A>B', { kind: 'positive', color: '#1a7f37' });
+    expect(colourOf(c, 'A>B')).toBeUndefined();
+    expect(colourOf(updateArrow(c, 'A>B', { color: '#111111' }), 'A>B')).toBe('#111111');
+  });
+
+  it('hides and shows an arrow without moving anything', () => {
+    const c = updateArrow(chain(), 'B>C', { hidden: true });
+    expect(c.arrows.find((a) => a.id === 'B>C')!.hidden).toBe(true);
+    expect(c.rows.map((r) => r.boxes.map((b) => b.id))).toEqual([['A'], ['B'], ['C'], ['D']]);
+    const back = updateArrow(c, 'B>C', { hidden: false });
+    expect('hidden' in back.arrows.find((a) => a.id === 'B>C')!).toBe(false);
+  });
+});

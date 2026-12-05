@@ -297,3 +297,12 @@ describe('termsBesides', () => {
     expect(termsBesides(listed, 'Cortisol').map((t) => t.text)).toContain('Cortisol');
   });
 });
+
+describe('hidden arrows', () => {
+  it('leaves the label of a hidden arrow out of the terms', () => {
+    const c = sampleChart();
+    expect(texts(c)).toContain('GLUT4 translocation');
+    const h = { ...c, arrows: c.arrows.map((a) => (a.id === 'e2' ? { ...a, hidden: true as const } : a)) };
+    expect(texts(h)).not.toContain('GLUT4 translocation');
+  });
+});

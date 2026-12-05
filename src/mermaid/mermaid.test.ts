@@ -26,7 +26,7 @@ const strip = (c: Chart) => ({
   name: c.name,
   rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category }))),
   categories: c.categories,
-  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line })),
+  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line, color: a.color, hidden: a.hidden })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
     return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}${a.up ? ' up' : ''}`, category: s.category, target: s.target, level: s.level };
@@ -322,5 +322,44 @@ describe('markdown', () => {
     // The hidden comment must not close early.
     const comment = md.split('\n')[1];
     expect(comment.indexOf('-->')).toBe(comment.length - 3);
+  });
+});
+
+describe('arrow colours and hidden arrows in the file', () => {
+  const base = () => {
+    let c = sampleChart();
+    c = updateArrow(c, 'e1', { color: '#1f6feb', label: 'in blue' });
+    c = updateArrow(c, 'e2', { color: '#111111' });
+    c = updateArrow(c, 'e3', { color: '#1a7f37' });
+    return updateArrow(c, 'e4', { hidden: true });
+  };
+
+  it('round-trips colours exactly, whatever the type', () => {
+    const c = base();
+    const text = toMermaid(c);
+    const back = fromMermaid(text);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+    // A black ⊕ arrow and a green ⊖ one keep both type and colour.
+    expect(back.chart.arrows[1]).toMatchObject({ kind: 'positive', color: '#111111' });
+    expect(back.chart.arrows[2]).toMatchObject({ kind: 'negative', color: '#1a7f37' });
+    expect(text).toContain('linkStyle 0 stroke:#1f6feb,color:#1f6feb');
+  });
+
+  it('writes a hidden arrow as an invisible link and reads it back hidden', () => {
+    const c = base();
+    const text = toMermaid(c);
+    expect(text).toMatch(/n3 ~~~ n5/);
+    const back = fromMermaid(text).chart;
+    const h = back.arrows.find((a) => a.from === 'n3' && a.to === 'n5')!;
+    expect(h.hidden).toBe(true);
+    expect(back.rows.map((r) => r.boxes.map((b) => b.id))).toEqual(c.rows.map((r) => r.boxes.map((b) => b.id)));
+  });
+
+  it('reads a colour set by linkStyle in a hand-written chart', () => {
+    const { chart } = fromMermaid('flowchart TD\n  A --> B\n  A --> C\n  linkStyle 0 stroke:#8250df\n  linkStyle 1 stroke:red');
+    expect(chart.arrows[0]).toMatchObject({ kind: 'default', color: '#8250df' });
+    expect(chart.arrows[1].kind).toBe('negative');
+    expect(chart.arrows[1].color).toBeUndefined();
   });
 });

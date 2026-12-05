@@ -245,6 +245,16 @@ describe('building over an existing chart', () => {
     expect(arrows(next)).toContain('insulin ↓ Liver ⊖');
   });
 
+  it('keeps an arrow’s own colour, and that it is hidden, when the lines are built again', () => {
+    let base = build('A → B\nA → C').chart!;
+    const [ab, ac] = base.arrows;
+    base = updateArrow(base, ab.id, { color: '#1f6feb' });
+    base = updateArrow(base, ac.id, { hidden: true });
+    const next = build('A → (inhibit) B\nA → C\nC → D', {}, base).chart!;
+    expect(next.arrows.find((a) => a.id === ab.id)).toMatchObject({ kind: 'negative', color: '#1f6feb' });
+    expect(next.arrows.find((a) => a.id === ac.id)!.hidden).toBe(true);
+  });
+
   it('keeps the boxes of a line still being typed', () => {
     let base = build('Insulin → Glucose uptake').chart!;
     base = updateBoxStyle(base, base.rows[0].boxes[0].id, { bold: true });

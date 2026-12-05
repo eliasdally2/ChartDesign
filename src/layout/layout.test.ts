@@ -1055,3 +1055,53 @@ describe('label box chains', () => {
     }
   });
 });
+
+describe('arrow colours and hidden arrows', () => {
+  it('draws an arrow, its head and its label in the colour set on it', () => {
+    let c = mk([['A'], ['B', 'C']], [['A', 'B', 'acts on'], ['A', 'C']]);
+    c = updateArrow(c, 'A>B', { color: '#1f6feb' });
+    c = updateArrow(c, 'A>C', { kind: 'negative', color: '#8250df' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const ab = L.arrows.find((a) => a.id === 'A>B')!;
+    expect(ab.color).toBe('#1f6feb');
+    expect(ab.label!.color).toBe('#1f6feb');
+    const tip = (id: string) => L.arrows.find((a) => a.id === id)!.points.at(-1)!;
+    const head = (id: string) => L.heads.find((h) => Math.abs(h.x - tip(id).x) < 1e-6 && Math.abs(h.y - tip(id).y) < 1e-6)!;
+    expect(head('A>B')).toMatchObject({ shape: 'arrow', color: '#1f6feb' });
+    // A coloured inhibiting arrow keeps its flat end and its ⊖, in its own colour.
+    expect(head('A>C')).toMatchObject({ shape: 'bar', color: '#8250df' });
+    expect(L.arrows.find((a) => a.id === 'A>C')!.label!.symbol).toBeDefined();
+    expect(L.segments.some((s) => s.color === '#1f6feb')).toBe(true);
+    expect(L.segments.some((s) => s.color === '#8250df')).toBe(true);
+    expect(L.segments.some((s) => s.color === ARROW_COLORS.negative)).toBe(false);
+  });
+
+  it('keeps a box in place under a hidden arrow and draws nothing for it', () => {
+    const shown = mk([['A'], ['B', 'C', 'D']], [['A', 'B'], ['A', 'C', 'label'], ['A', 'D']]);
+    const hidden = updateArrow(shown, 'A>C', { hidden: true });
+    expect(hidden.arrows.find((a) => a.id === 'A>C')!.hidden).toBe(true);
+    const L0 = lay(shown);
+    const L = lay(hidden);
+    checkInvariants(L, hidden, { strictLabels: true });
+    expect(order(normalize(hidden))).toEqual([['A'], ['B', 'C', 'D']]);
+    const cx = (l: Layout, id: string) => l.boxes.find((b) => b.id === id)!.cx;
+    for (const id of ['A', 'B', 'C', 'D']) expect(cx(L, id) - cx(L, 'A')).toBeCloseTo(cx(L0, id) - cx(L0, 'A'), 6);
+    expect(L.arrows.map((a) => a.id).sort()).toEqual(['A>B', 'A>D']);
+    expect(L.heads).toHaveLength(2);
+    // Showing it again brings the line back.
+    const back = updateArrow(hidden, 'A>C', { hidden: false });
+    expect(back.arrows.find((a) => a.id === 'A>C')!.hidden).toBeUndefined();
+    expect(lay(back).arrows).toHaveLength(3);
+  });
+
+  it('does not count a hidden arrow as joining others', () => {
+    let c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    c = updateJoin(c, 'C', { label: 'both' });
+    expect(c.rows[1].boxes[0].join).toBeDefined();
+    const h = normalize(updateArrow(c, 'B>C', { hidden: true }));
+    expect(joinOf(indexChart(h), 'C')).toBeNull();
+    expect(h.rows[1].boxes[0].join).toBeUndefined();
+    expect(lay(h).joins).toHaveLength(0);
+  });
+});

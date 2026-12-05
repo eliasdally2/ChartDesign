@@ -14,7 +14,7 @@
  * Rows and directions can be set by hand for when the guess is wrong.
  */
 import { arrowKey, normalize } from './graph';
-import type { Arrow, ArrowKind, Box, Chart, NaturalText, SideBox } from './types';
+import { ARROW_COLORS, type Arrow, type ArrowKind, type Box, type Chart, type NaturalText, type SideBox } from './types';
 
 /* ---------- reading lines ---------- */
 
@@ -584,8 +584,10 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
       label: e.label ?? '',
     };
     if (e.dir === 'up') arrow.up = true;
-    // Dashes and thickness are set in the chart, not in the lines.
+    // Dashes, thickness, an own colour and being hidden are set in the chart, not in the lines.
     if (was?.line) arrow.line = was.line;
+    if (was?.color && was.color !== ARROW_COLORS[arrow.kind]) arrow.color = was.color;
+    if (was?.hidden) arrow.hidden = true;
     arrows.push(arrow);
   }
   const ids = new Set(arrows.map((a) => a.id));
