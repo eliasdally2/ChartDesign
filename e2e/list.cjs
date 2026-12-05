@@ -57,6 +57,11 @@ const menu = async (page, name) => {
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: new RegExp(name) }).click();
 };
+/** A new, empty chart: New chart offers the presets, with the blank one first. */
+const newChart = async (page) => {
+  await menu(page, 'New chart');
+  await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).click();
+};
 
 (async () => {
   const browser = await chromium.launch();
@@ -85,7 +90,7 @@ const menu = async (page, name) => {
   );
 
   /* ---- a new chart, typed ---- */
-  await menu(page, 'New chart');
+  await newChart(page);
   same(await list(page), [''], 'a new chart is one empty item');
   check(await page.locator('.li-text').first().evaluate((el) => el === document.activeElement), 'and the cursor is in it');
   check(await page.locator('.list-tips').isVisible(), 'with a few tips under it');
@@ -206,7 +211,7 @@ const menu = async (page, name) => {
   check((await list(page)).includes('Renin') && (await list(page)).includes('  Angiotensin'), 'Undo brings it back');
 
   /* ---- pasted lines ---- */
-  await menu(page, 'New chart');
+  await newChart(page);
   await page.locator('.li-text').first().evaluate((el) => {
     const data = new DataTransfer();
     data.setData('text/plain', 'Hypothalamus\n  - Pituitary\n    - Adrenal cortex\n  - Feedback');

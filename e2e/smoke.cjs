@@ -42,6 +42,11 @@ const menu = async (page, name) => {
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: new RegExp(name) }).click();
 };
+/** A new, empty chart: New chart offers the presets, with the blank one first. */
+const newChart = async (page) => {
+  await menu(page, 'New chart');
+  await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).click();
+};
 /** Back to the list, from one of the views under More or from another tab. */
 const toList = async (page) => {
   const back = page.locator('.view-head').getByRole('button', { name: 'List' });
@@ -222,7 +227,7 @@ const toList = async (page) => {
   same(await list(page), ['The hypothalamus', '  Pituitary', '    Adrenal cortex', '      CO2'], 'and the list follows');
 
   /* ---- a new chart ---- */
-  await menu(page, 'New chart');
+  await newChart(page);
   same(await list(page), [''], 'New chart starts with one empty item');
   check(await page.getByLabel('Notes for Prepare to read').isVisible(), 'and the notes open, for Prepare to read');
   check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true', 'on the List tab');

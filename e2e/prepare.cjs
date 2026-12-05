@@ -88,6 +88,11 @@ const menu = async (page, name) => {
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: new RegExp(name) }).click();
 };
+/** A new, empty chart: New chart offers the presets, with the blank one first. */
+const newChart = async (page) => {
+  await menu(page, 'New chart');
+  await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).click();
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** What the notation check is answered with. */
@@ -172,7 +177,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
   /* ---- the notes, and the key ---- */
   check((await page.evaluate(() => localStorage.getItem('chartdesign.ai.key'))) === null, 'an old Anthropic key is removed, not used');
   check(await page.locator('.notes-fold').isVisible(), 'a chart with a list shows its notes folded to one line');
-  await menu(page, 'New chart');
+  await newChart(page);
   check(await notes.isVisible(), 'a new chart opens with its notes open');
   check(await page.locator('.notes-box button.primary').isDisabled(), 'Prepare in the notes waits for something to read');
   await prepareTop.click();
@@ -262,7 +267,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
   check((await result.count()) === 0, 'the result can be put away');
 
   /* ---- with no notes, Prepare reads the list ---- */
-  await menu(page, 'New chart');
+  await newChart(page);
   await page.locator('.li-text').first().click();
   await page.keyboard.type('Stress');
   await page.keyboard.press('Enter');
@@ -278,7 +283,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
   await result.getByRole('button', { name: 'Close' }).click();
 
   /* ---- stopping, and a key that does not work ---- */
-  await menu(page, 'New chart');
+  await newChart(page);
   await notes.fill('Slow notes about something.');
   await page.locator('.notes-box button.primary').click();
   await page.getByRole('button', { name: 'Stop' }).click();
@@ -310,7 +315,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
 
   /* ---- notation typed by hand ---- */
   check(named('text_formatting').length === 0, 'the texts the AI wrote are not sent for a notation check');
-  await menu(page, 'New chart');
+  await newChart(page);
   await page.locator('.li-text').first().click();
   await page.keyboard.type('Histamine');
   await page.keyboard.press('Enter');

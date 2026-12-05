@@ -252,9 +252,26 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       check(!!box && box.x >= 0 && box.x + box.width <= 375, 'narrow: the Add menu is on screen');
       await page.locator('.add-list').getByRole('menuitem', { name: /^Under/ }).tap();
       check((await page.locator('.list .li').count()) === 6, 'narrow: a box is added by touch');
-      // A new chart by touch: the notes open, big enough to paste into.
+      // A new chart by touch: the presets are offered, each card big enough to tap.
+      const chooser = page.getByRole('dialog', { name: 'New chart' });
       await page.getByRole('button', { name: 'More' }).tap();
       await page.getByRole('menuitem', { name: /New chart/ }).tap();
+      const cards = await chooser.locator('.preset').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, right: r.right })));
+      check(cards.length === 9 && cards.every((c) => c.w >= 120 && c.h >= 44 && c.right <= 375), 'narrow: the presets are cards that fit across and can be tapped');
+      await chooser.getByRole('button', { name: /^Feedback loop/ }).tap();
+      check((await page.locator('.list .li').count()) === 4, 'narrow: a preset is chosen by touch');
+      await page.waitForTimeout(80);
+      check(
+        await page.evaluate(() => {
+          const t = document.activeElement;
+          return t.tagName === 'TEXTAREA' && t.value === 'Hypothalamus' && t.selectionStart === 0 && t.selectionEnd === t.value.length;
+        }),
+        'narrow: its first box has the cursor, the sample text selected',
+      );
+      // The blank chart: the notes open, big enough to paste into.
+      await page.getByRole('button', { name: 'More' }).tap();
+      await page.getByRole('menuitem', { name: /New chart/ }).tap();
+      await chooser.getByRole('button', { name: /^Blank/ }).tap();
       const notes = page.getByLabel('Notes for Prepare to read');
       check(await notes.isVisible(), 'narrow: a new chart opens its notes');
       check(await notes.evaluate((el) => el.getBoundingClientRect().right <= innerWidth && el.offsetWidth > 280), 'narrow: the notes fit across');

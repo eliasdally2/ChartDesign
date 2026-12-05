@@ -15,6 +15,7 @@
     "e2e:ipad": "node e2e/ipad.cjs",
     "e2e:list": "node e2e/list.cjs",
     "e2e:prepare": "node e2e/prepare.cjs",
+    "e2e:presets": "node e2e/presets.cjs",
     "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {

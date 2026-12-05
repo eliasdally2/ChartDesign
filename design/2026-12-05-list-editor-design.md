@@ -106,3 +106,29 @@ screen go; their engines stay.
 - [x] D: Prepare, terms replaced, formatting check
 - [x] E: boxes beside a box
 - [ ] F: e2e, README, Pages build, live check, review
+- [x] G: presets (asked for on 2026-12-05, after F shipped)
+
+## Presets (stage G)
+
+The user asked for diagrams to choose from: (1) a simple flow chart that
+branches or converges in one direction; (2) one that splits on the way
+down, away from the midline, then comes back to meet in the centre; (3)
+two diagrams, one top-down and one bottom-up, meeting halfway in common
+boxes; and more where good for medical students.
+
+- A preset is a starting chart with sample text, not a second layout mode:
+  the three shapes are topologies the layout already draws (a box with
+  several parents is centred between them; arrows can point up).
+- `New chart…` opens a chooser: Blank first (it has the focus, so Enter
+  gives an empty chart), then Flow chart, Split and rejoin, Two pathways
+  that meet, Causes and effects, Feedback loop, Decision path, Drug on a
+  pathway, Cycle. Each card is drawn by the layout from the preset itself,
+  without its words.
+- Sample text is typed over: a box whose id and text are still its
+  preset's is selected whole when its field takes the focus.
+- Ruling: lines stay right-angled. "With an angle of the arrows going away
+  from the midline" is read as the shape (branches spreading out, then
+  returning), since 90° lines were the user's own rule. If slanted lines
+  were meant, that is a change to the layout engine, not to the presets.
+- Ruling: Prepare does not take a preset as a wanted shape; it still
+  builds the list from the notes alone.

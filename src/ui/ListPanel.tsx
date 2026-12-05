@@ -23,6 +23,7 @@ import {
   type OutlineLink,
   type Side,
 } from '../model/outline';
+import { isSampleText } from '../model/presets';
 import { duplicateTexts, joinSameText } from '../model/terms';
 import { ARROW_COLORS, ARROW_PALETTE, arrowColor, LINE_WIDTH, type Arrow, type ArrowKind, type Box, type Chart, type LineDash } from '../model/types';
 import { ArrowMark, boxCaption, Icon, usePopup, type IconName, type Selection } from './controls';
@@ -492,7 +493,8 @@ function ItemRow(p: RowProps) {
     const t = ref.current;
     if (!p.focus || !t) return;
     t.focus();
-    t.setSelectionRange(t.value.length, t.value.length);
+    if (isSampleText(id, t.value)) t.select();
+    else t.setSelectionRange(t.value.length, t.value.length);
     t.scrollIntoView({ block: 'nearest' });
     p.onFocused();
   }, [p.focus]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -559,9 +561,12 @@ function ItemRow(p: RowProps) {
           aria-label={`Item ${boxCaption(it.box, 30)}, level ${it.depth + 1}`}
           enterKeyHint="next"
           readOnly={picking}
-          onFocus={() => {
+          onFocus={(e) => {
             typing.onFocus();
             selectMe();
+            // A preset's sample text is there to be typed over: select it, once the tap has put its cursor down.
+            const t = e.currentTarget;
+            if (isSampleText(id, t.value)) setTimeout(() => document.activeElement === t && isSampleText(id, t.value) && t.select());
           }}
           onBlur={() => {
             typing.onBlur();

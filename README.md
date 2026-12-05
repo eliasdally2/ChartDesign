@@ -113,6 +113,22 @@ While it works, the box shows what it is doing and **Stop** cancels. Then it sho
 
 **Check the AI's answers** (in AI settings) sends five test paragraphs (stress hormones, blood pressure, insulin, inflammation, and one that writes out a term the chart already has as *ACTH*) and scores each checked answer against what that chart must show. Each answer can be opened as a chart, and **Copy report** copies the results. It costs about as much as five charts (about 30 cents).
 
+### Presets: a shape to start from
+
+**⋯ → New chart…** shows the shapes a chart can start from, each with a small drawing: pick one and you get that chart with sample text in its boxes. Tap a box in the list and its sample text is selected, so typing replaces it. Everything else works as in any chart: add, delete and move boxes, change arrows.
+
+| Preset | Its shape | Good for |
+| --- | --- | --- |
+| **Blank** | One empty box. | Typing the list yourself, or pasting notes for Prepare. |
+| **Flow chart** | One step leads to the next, branching on the way down. | A mechanism, a classification. |
+| **Split and rejoin** | Branches spread out from one start, away from the midline, then come back to one end in the middle. | Several mechanisms with one outcome. |
+| **Two pathways that meet** | One chart runs down from the top, one runs up from the bottom, and they meet in shared boxes halfway. | Two systems acting on the same steps. |
+| **Causes and effects** | Several causes, one condition, several effects. | Risk factors, a disease, its complications. |
+| **Feedback loop** | A chain whose end product inhibits its start, around the outside. | Hormone axes, homeostasis. |
+| **Decision path** | Questions with a *Yes* and a *No* branch. | Diagnostic and treatment algorithms. |
+| **Drug on a pathway** | A pathway with a drug beside the step it inhibits. | Where a drug blocks or boosts a mechanism. |
+| **Cycle** | Steps that lead back to the first one. | The cardiac cycle, a vicious circle. |
+
 ### Terms
 
 The **Terms** tab lists every word the chart uses (box texts, arrow labels, joined-line labels and note boxes), ticked as used, plus terms you add before using them (**Add term**, or **Paste a list**, one per line).
@@ -131,7 +147,7 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 
 ### More (⋯)
 
-- **New chart** starts an empty chart, with the notes box open. Undo brings the old chart back.
+- **New chart…** offers an empty chart or a **preset** (see below). Undo brings the old chart back.
 - **Open a file…** opens a `.md` made here, a Mermaid `.mmd` file or a `.json` chart.
 - **Check the writing** goes through all the chart's text and finds:
   - a box that starts with a small letter, a lone `i`, capitals in the middle of a known word (`HEart`);
@@ -223,6 +239,7 @@ src/
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
 - **Arrows that skip rows** sit outside the chart in their own lanes: each gap between rows has room at the top for those leaving the row above and at the bottom for those entering the row below, so their lines never run through labels.
 - **The list** (`src/model/outline.ts`) is a view of the chart, not a second copy of it. An item is a box; it sits one level under the box in the row above whose arrow to it came first, and that arrow is the item's own arrow. Every other arrow is a link, listed under the box it starts at. A box with no arrow from the row above sits at the level of its row. Each list action (level up or down, move, add, delete, link) is a change to the rows and arrows, after which the list is read from the chart again, so the two cannot drift apart. What is typed into an item is read when it is left (`readTyped`): a sign or brackets at the start set its arrow, and `->` starts an item under it.
+- **Presets** (`src/model/presets.ts`) are ordinary charts, written as rows of box texts and arrows the way they point, and drawn by the same layout: the small drawings in the chooser are those charts laid out without their words. A box still holding its preset's sample text is recognised by its id and text, so nothing extra is saved with the chart.
 - **A box beside a box** is a same-row arrow that says which side its box is on (`side` on the arrow). Row ordering (`graph.ts`) puts that box right next to its host; the layout places the pair as one unit and draws the short arrow between them.
 - **Lines.** Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built. When the chart no longer matches that fingerprint (it was changed in the list or on the chart), the view writes the lines afresh from the chart, and typing starts from those lines. A sideways arrow is an ordinary line there, and stays sideways as long as its two boxes are still in one row. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
 - **Prepare.** `src/ai/prepare.ts` picks what is sent (the notes, or with none the list written as lines) and what the answer leaves: the list and the name are the answer's, the terms are the answer's alone, and the notes, settings and categories stay. The page calls OpenAI's Responses API with the OpenAI TypeScript SDK, straight from the browser with the user's key, twice. Each request streams, which keeps Safari from dropping a long wait, uses medium reasoning effort, and asks for **structured output** in strict mode, so the answer always parses. The **draft** (`flowchart_draft`) is JSON in the order summary, terms (term, stands for, other names), progression, title, boxes (id, text) and connections (cause, effect, type, label), so the model reads and plans before it draws. The **check** (`flowchart_check`) is sent the paragraph, the chart's terms and the draft, and answers with its fixes, the corrected title, terms, boxes and connections, and medical notes (text, kind, and connections to add and remove by box text). Both carry the formatting rule for notation (`src/ai/prompt.ts`). The checked chart is read like any answer; a box or label written as what one of its terms stands for, or as one of its other names, becomes that term (`mapToTerms`), and so do the names in the notes. A note is applied (`applyNote`) by taking its arrows out of the chart's lines and adding its new ones as lines. Every answer is checked and tidied (`checkExtraction`): boxes with the same text are merged, connections to unknown boxes or to themselves and repeats are dropped, labels that only repeat the type are cleared. Its connections are written as lines, causes before effects and feedback last (a depth-first pass marks the arrows that close a loop), and built like typed lines, so the chart has causes above effects. The test paragraphs (`src/ai/fixtures.ts`) list the boxes, cause → effect paths with their sign, names and left-out steps each answer must have; `src/ai/score.ts` checks an answer against them.
@@ -239,6 +256,7 @@ npm run build && npx vite preview --port 4173 &
 npm run e2e          # drives the real app in Chromium (needs Playwright installed)
 npm run e2e:list     # the list editor: levels, arrows, links, boxes beside a box
 npm run e2e:prepare  # Prepare and the notation check, with the API played by the test (saved answers; no key needed)
+npm run e2e:presets  # New chart: the presets
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 ```
 

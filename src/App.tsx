@@ -16,6 +16,7 @@ import { readNaturalText } from './model/nl';
 import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sampleChart, updateBoxText } from './model/ops';
 import { addLink, linkTargets, removeItem } from './model/outline';
+import { presetChart } from './model/presets';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { AISettings } from './ui/AISettings';
 import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
@@ -28,6 +29,7 @@ import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
 import { useWritingIgnore } from './ui/writingIgnore';
 import { checkChart } from './model/writing';
+import { NewChartDialog } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
@@ -151,6 +153,9 @@ export default function App() {
   const [apiKey] = useStored(API_KEY_STORE);
   const [formatPref] = useStored(FORMAT_CHECK_STORE);
   const [aiSettings, setAiSettings] = useState(false);
+  /** The start of a new chart is being chosen: empty, or a preset. */
+  const [choosing, setChoosing] = useState(false);
+  const closeChoosing = useCallback(() => setChoosing(false), []);
   // A key saved for the earlier AI provider is not sent anywhere else.
   useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
   /** The notes should open and take the cursor. */
@@ -255,7 +260,8 @@ export default function App() {
       }
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable]');
-      if (typing) return;
+      // In a dialog or a menu the keys belong to it, not to the chart's selection behind it.
+      if (typing || t.closest('[role="dialog"], [role="menu"]')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
         e.preventDefault();
         if (selection.type === 'box') apply((c) => (isSideBox(c, selection.id) ? removeBox(c, selection.id) : removeItem(c, selection.id)));
@@ -398,8 +404,10 @@ export default function App() {
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
 
-  const newChart = () => {
-    const blank = blankChart();
+  /** Starts a new chart: an empty one, or a preset with sample text to type over. */
+  const newChart = (presetId: string | null) => {
+    const blank = (presetId && presetChart(presetId)) || blankChart();
+    setChoosing(false);
     reset(blank);
     formatCheck.baseline(blank);
     prepare.dismiss();
@@ -464,7 +472,7 @@ export default function App() {
           <DownloadMenu items={downloads} busy={busy} run={run} />
           <MoreMenu
             writingCount={writingCount}
-            onNew={newChart}
+            onNew={() => setChoosing(true)}
             onOpen={() => fileInput.current?.click()}
             onAI={() => setAiSettings(true)}
             onView={(t) => {
@@ -611,6 +619,7 @@ export default function App() {
         </div>
       )}
       {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
+      {choosing && <NewChartDialog measure={measure} onPick={newChart} onClose={closeChoosing} />}
     </div>
   );
 }
@@ -681,7 +690,7 @@ function MoreMenu({
       </button>
       {open && (
         <div className="menu-list" role="menu">
-          {item('New chart', 'Start an empty chart. Undo brings this one back.', onNew)}
+          {item('New chart…', 'Start empty or from a preset. Undo brings this one back.', onNew)}
           {item('Open a file…', 'A .md made here, a Mermaid .mmd file, or a .json chart.', onOpen)}
           {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
           {item('AI settings…', 'Your OpenAI key for Prepare, and the notation check.', onAI, { divided: true })}
