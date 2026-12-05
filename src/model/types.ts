@@ -200,6 +200,14 @@ export interface Chart {
   nl?: NaturalText;
   /** Main parts of the chart; each box is in at most one. */
   categories?: Category[];
+  /** What terms stand for and their other names, by the term as written (matched ignoring capitals and spaces). */
+  terms?: Record<string, TermInfo>;
+}
+
+/** What a term stands for, and other names for the same thing. */
+export interface TermInfo {
+  meaning?: string;
+  other?: string[];
 }
 
 export const ARROW_COLORS: Record<ArrowKind, string> = {

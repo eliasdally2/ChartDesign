@@ -18,6 +18,7 @@ import {
   updateSideBoxKind,
 } from '../model/ops';
 import { buildFromNL, nlInSync, pairKey } from '../model/nl';
+import { setTermInfo } from '../model/terms';
 import type { Chart } from '../model/types';
 import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
 
@@ -181,6 +182,23 @@ describe('mermaid', () => {
     const back = fromMermaid(toMermaid(c));
     expect(back.warnings).toEqual([]);
     expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('round-trips term meanings and other names', () => {
+    const c = setTermInfo(setTermInfo(sampleChart(), 'gluconeogenesis', { meaning: 'making new glucose' }), 'Glucagon', { other: ['pancreatic glucagon'] });
+    const code = toMermaid(c);
+    expect(code).toContain('%% cd:terms ');
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(back.chart.terms).toEqual(c.terms);
+  });
+
+  it('opens a file whose term meanings cannot be read, with a warning', () => {
+    const code = toMermaid(sampleChart()).replace('flowchart TD', 'flowchart TD\n%% cd:terms {broken');
+    const back = fromMermaid(code);
+    expect(back.chart.terms).toBeUndefined();
+    expect(back.chart.rows.flatMap((r) => r.boxes)).toHaveLength(5);
+    expect(back.warnings).toHaveLength(1);
   });
 
   it('round-trips two boxes joined both ways, each arrow with its label box', () => {

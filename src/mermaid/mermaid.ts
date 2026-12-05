@@ -15,6 +15,7 @@
  */
 import { arrowKey, normalize } from '../model/graph';
 import { readNaturalText } from '../model/nl';
+import { readTerms } from '../model/terms';
 import {
   ARROW_COLORS,
   cleanLine,
@@ -29,6 +30,7 @@ import {
   type LineStyle,
   type NaturalText,
   type SideBox,
+  type TermInfo,
 } from '../model/types';
 
 export const SYMBOL: Record<Exclude<ArrowKind, 'default'>, string> = { positive: '⊕', negative: '⊖' };
@@ -115,6 +117,10 @@ export function toMermaid(chart: Chart): string {
   if (cats.length) {
     // Categories: id, name, colour and their boxes.
     out.push(`%% cd:cat ${JSON.stringify(cats.map((k) => [k.id, k.name, k.color, members(k.id)]))}`);
+  }
+  if (c.terms && Object.keys(c.terms).length) {
+    // What terms stand for, and their other names.
+    out.push(`%% cd:terms ${JSON.stringify(c.terms)}`);
   }
 
   const shapeOf = (b: Box) => (b.style.shape ?? c.settings.boxStyle.shape) === 'rounded';
@@ -413,14 +419,16 @@ export function fromMermaid(src: string): ImportResult {
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
+  let metaTerms: Record<string, TermInfo> | undefined;
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
       else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
       else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
       else if (m[1] === 'nl') metaNL = readNaturalText(JSON.parse(m[2]));
+      else if (m[1] === 'terms') metaTerms = readTerms(JSON.parse(m[2]));
       else if (m[1] === 'cat') {
         const v: unknown = JSON.parse(m[2]);
         metaCat = (Array.isArray(v) ? v : []).filter(
@@ -697,6 +705,7 @@ export function fromMermaid(src: string): ImportResult {
     ...(typeof meta.texts === 'string' && meta.texts.trim() ? { textList: meta.texts } : {}),
     ...(metaNL ? { nl: metaNL } : {}),
     ...(metaCat.length ? { categories: metaCat.map(([id, name, color]) => ({ id, name, color })) } : {}),
+    ...(metaTerms ? { terms: metaTerms } : {}),
   });
   return { chart, warnings };
 }

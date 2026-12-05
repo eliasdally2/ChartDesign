@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { sampleChart, updateBoxText, updateTextList } from './ops';
+import { deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, readTerms, renameTerm, setTermInfo, termList } from './terms';
+import type { Chart } from './types';
+
+const texts = (c: Chart) => termList(c).map((t) => t.text);
+const boxTexts = (c: Chart) => c.rows.flatMap((r) => r.boxes.map((b) => b.text));
+
+describe('termList', () => {
+  it('lists every box text and arrow label once, in reading order, as used', () => {
+    const list = termList(sampleChart());
+    expect(list.map((t) => t.text)).toEqual([
+      'High blood glucose',
+      'Pancreatic β-cells release insulin',
+      'Glucose uptake into muscle and fat',
+      'Hepatic glucose output',
+      'Blood glucose falls',
+      'GLUT4 translocation',
+      'gluconeogenesis',
+    ]);
+    expect(list.every((t) => t.used && t.source === 'chart')).toBe(true);
+    expect(list[0]).toMatchObject({ key: 'high blood glucose', meaning: '', other: [] });
+  });
+
+  it('adds text-list items and terms with a meaning that the chart does not use, without repeats', () => {
+    let c = updateTextList(sampleChart(), '- Glucagon\nhigh  blood glucose\n\n2. Insulin');
+    c = setTermInfo(c, 'GLUT4', { meaning: 'glucose transporter type 4' });
+    const list = termList(c);
+    expect(list.slice(7).map((t) => [t.text, t.used, t.source])).toEqual([
+      ['Glucagon', false, 'list'],
+      ['Insulin', false, 'list'],
+      ['GLUT4', false, 'info'],
+    ]);
+    expect(list.find((t) => t.text === 'GLUT4')!.meaning).toBe('glucose transporter type 4');
+  });
+
+  it('skips empty boxes', () => {
+    const c = updateBoxText(sampleChart(), 'n5', '  ');
+    expect(texts(c)).not.toContain('');
+  });
+});
+
+describe('meanings', () => {
+  it('sets, matches by key and clears a term’s meaning and other names', () => {
+    let c = setTermInfo(sampleChart(), 'high blood glucose', { meaning: 'hyperglycaemia', other: ['raised glucose', ' ', 'raised glucose'] });
+    const e = termList(c).find((t) => t.text === 'High blood glucose')!;
+    expect(e.meaning).toBe('hyperglycaemia');
+    expect(e.other).toEqual(['raised glucose']);
+    c = setTermInfo(c, 'High blood glucose', { meaning: '', other: [] });
+    expect(c.terms ?? {}).toEqual({});
+  });
+
+  it('fills meanings from an answer only where empty, and only for terms the chart uses', () => {
+    let c = setTermInfo(sampleChart(), 'gluconeogenesis', { meaning: 'my own words' });
+    c = mergeTermInfo(c, [
+      { term: 'gluconeogenesis', stands_for: 'making new glucose', other_names: [] },
+      { term: 'GLUT4 translocation', stands_for: 'glucose transporter 4 moving to the membrane', other_names: ['GLUT4 insertion'] },
+      { term: 'Glucagon', stands_for: 'a hormone', other_names: [] },
+      { term: 'Hepatic glucose output', stands_for: 'Hepatic glucose output', other_names: [] },
+    ]);
+    const byText = new Map(termList(c).map((t) => [t.text, t]));
+    expect(byText.get('gluconeogenesis')!.meaning).toBe('my own words');
+    expect(byText.get('GLUT4 translocation')).toMatchObject({ meaning: 'glucose transporter 4 moving to the membrane', other: ['GLUT4 insertion'] });
+    expect(byText.has('Glucagon')).toBe(false);
+    expect(byText.get('Hepatic glucose output')!.meaning).toBe('');
+  });
+
+  it('reads saved meanings, dropping what is not in the expected shape', () => {
+    expect(readTerms({ ACTH: { meaning: 'x', other: ['a', 3] }, bad: 5, empty: {} })).toEqual({ ACTH: { meaning: 'x', other: ['a'] } });
+    expect(readTerms('nope')).toBeUndefined();
+    expect(readTerms({})).toBeUndefined();
+  });
+});
+
+describe('renameTerm', () => {
+  it('renames a box, its text-list line and its meaning; the lines are left to follow', () => {
+    let c = updateTextList(sampleChart(), 'Hepatic glucose output\nGlucagon');
+    c = setTermInfo(c, 'Hepatic glucose output', { meaning: 'glucose the liver releases' });
+    const nlBefore = c.nl;
+    c = renameTerm(c, 'hepatic glucose output', 'Liver glucose output');
+    expect(boxTexts(c)).toContain('Liver glucose output');
+    expect(boxTexts(c)).not.toContain('Hepatic glucose output');
+    expect(c.textList).toBe('Liver glucose output\nGlucagon');
+    expect(termList(c).find((t) => t.text === 'Liver glucose output')!.meaning).toBe('glucose the liver releases');
+    expect(c.nl).toBe(nlBefore);
+  });
+
+  it('renames arrow labels with the same words', () => {
+    const c = renameTerm(sampleChart(), 'GLUT4 translocation', 'GLUT4');
+    expect(c.arrows.map((a) => a.label)).toContain('GLUT4');
+    expect(c.arrows.map((a) => a.label)).not.toContain('GLUT4 translocation');
+  });
+
+  it('joins boxes when renamed onto another term, keeping every arrow', () => {
+    const c = renameTerm(sampleChart(), 'Blood glucose falls', 'High blood glucose');
+    expect(boxTexts(c).filter((t) => t === 'High blood glucose')).toHaveLength(1);
+    expect(c.arrows).toHaveLength(5);
+    expect(c.arrows.filter((a) => a.up)).toHaveLength(2);
+  });
+
+  it('does nothing for an empty new name', () => {
+    const c = sampleChart();
+    expect(renameTerm(c, 'Blood glucose falls', '  ')).toBe(c);
+  });
+});
+
+describe('same text in two boxes', () => {
+  const twice = () => updateBoxText(sampleChart(), 'n4', 'glucose uptake into muscle and fat');
+
+  it('finds texts used by more than one box', () => {
+    expect(duplicateTexts(twice())).toEqual([{ key: 'glucose uptake into muscle and fat', text: 'Glucose uptake into muscle and fat', count: 2 }]);
+    expect(duplicateTexts(sampleChart())).toEqual([]);
+  });
+
+  it('joins them into one box, keeping the arrows in and out', () => {
+    const c = joinSameText(twice());
+    expect(boxTexts(c).filter((t) => t.toLowerCase() === 'glucose uptake into muscle and fat')).toHaveLength(1);
+    expect(duplicateTexts(c)).toEqual([]);
+    const text = new Map(c.rows.flatMap((r) => r.boxes).map((b) => [b.id, b.text]));
+    const pairs = c.arrows.map((a) => `${text.get(a.from)} → ${text.get(a.to)}`);
+    expect(pairs).toContain('Pancreatic β-cells release insulin → Glucose uptake into muscle and fat');
+    expect(pairs).toContain('Glucose uptake into muscle and fat → Blood glucose falls');
+  });
+});
+
+describe('deleteTerm', () => {
+  it('removes an unused term from the list and its meaning, and leaves used ones', () => {
+    let c = updateTextList(sampleChart(), 'Glucagon\nInsulin');
+    c = setTermInfo(c, 'Glucagon', { meaning: 'raises glucose' });
+    c = deleteTerm(c, 'glucagon');
+    expect(c.textList).toBe('Insulin');
+    expect(c.terms ?? {}).toEqual({});
+    expect(deleteTerm(c, 'High blood glucose')).toBe(c);
+  });
+});

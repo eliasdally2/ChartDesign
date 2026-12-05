@@ -30,6 +30,7 @@ import { checkChart } from './model/writing';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TextListPanel } from './ui/TextListPanel';
 import { parseTextList } from './model/textList';
+import { readTerms } from './model/terms';
 import { StartScreen, type StartWay } from './ui/StartScreen';
 import { TAB_STORE, writeStored } from './ui/stored';
 
@@ -58,6 +59,7 @@ function loadSaved(): Chart {
           ...c,
           settings: { ...DEFAULT_SETTINGS, ...c.settings, boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...c.settings?.boxStyle } },
           nl: readNaturalText(c.nl),
+          terms: readTerms(c.terms),
         });
       }
     }
@@ -236,7 +238,7 @@ export default function App() {
       } else if (/\.json$/i.test(file.name)) {
         const c = JSON.parse(text) as Chart;
         if (c?.version !== 1 || !Array.isArray(c.rows)) throw new Error('This JSON file is not a ChartDesign chart.');
-        importChart(normalize({ ...c, nl: readNaturalText(c.nl) }), [], `“${file.name}”`);
+        importChart(normalize({ ...c, nl: readNaturalText(c.nl), terms: readTerms(c.terms) }), [], `“${file.name}”`);
         return;
       }
       const res = fromMermaid(code);
