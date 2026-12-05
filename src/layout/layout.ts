@@ -6,9 +6,9 @@
  *  - an arrow between neighbouring rows joins the middle of the higher box's
  *    bottom edge and the middle of the lower box's top edge, pointing down
  *    or up, using only vertical and horizontal lines
- *  - a feedback loop (an upward arrow that skips rows) leaves the middle of
- *    the lower box's bottom edge, runs around the outside of the chart and
- *    enters the middle of the higher box's top edge
+ *  - an arrow that skips rows leaves the middle of its tail box's bottom
+ *    edge, runs around the outside of the chart and enters the middle of its
+ *    head box's top edge (pointing up, that is a feedback loop)
  *  - the children of a box are spaced evenly and centred under it, so arrows
  *    on either side mirror each other
  *  - a box fed by several boxes sits centred between them when there is room
@@ -124,7 +124,7 @@ export interface LaidArrow {
   points: Pt[];
   /** Points up, from the lower box to the higher one. */
   up?: boolean;
-  /** A feedback loop, drawn around the outside of the chart. */
+  /** Skips rows, so it is drawn around the outside of the chart. */
   loop?: boolean;
   label?: LaidLabel;
 }
@@ -443,24 +443,38 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     }
   }
 
-  /* ---------- 4. feedback loops: side, channel, lanes ---------- */
+  /* ---------- 4. arrows that skip rows: side, channel, lanes ---------- */
   interface Loop {
     arrow: Arrow;
+    /** The box it leaves (from its bottom) and the box it points at (into its top). */
+    tail: string;
+    head: string;
     side: Side;
     /** Position among the loops on its side, inner first. */
     order: number;
     /** x of the vertical channel outside the chart. */
     x: number;
-    /** Lane in the gap below the lower box (0 = nearest the box). */
+    /** Lane in the gap below the tail box (0 = nearest the box). */
     outLane: number;
-    /** Lane in the gap above the higher box (0 = nearest the box). */
+    /** Lane in the gap above the head box (0 = nearest the box). */
     inLane: number;
     label?: LabelInfo;
   }
   const centre = (minX + maxX) / 2;
   const loops: Loop[] = idx.loops.map((a) => {
     const mid = (x.get(a.from)! + x.get(a.to)!) / 2;
-    return { arrow: a, side: mid < centre - EPS ? 'left' : 'right', order: 0, x: 0, outLane: 0, inLane: 0, label: loopLabels.get(a.id) };
+    const [tail, head] = a.up ? [a.to, a.from] : [a.from, a.to];
+    return {
+      arrow: a,
+      tail,
+      head,
+      side: mid < centre - EPS ? 'left' : 'right',
+      order: 0,
+      x: 0,
+      outLane: 0,
+      inLane: 0,
+      label: loopLabels.get(a.id),
+    };
   });
   const span = (l: Loop) => rowOf(l.arrow.to) - rowOf(l.arrow.from);
   for (const side of ['left', 'right'] as const) {
@@ -486,10 +500,10 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const inCount = new Array<number>(nRows).fill(0);
   const laneOrder = (p: Loop, q: Loop) => p.order - q.order || (p.side === q.side ? 0 : p.side === 'left' ? -1 : 1);
   for (let r = 0; r < nRows; r++) {
-    const out = loops.filter((l) => rowOf(l.arrow.to) === r).sort(laneOrder);
+    const out = loops.filter((l) => rowOf(l.tail) === r).sort(laneOrder);
     out.forEach((l, i) => (l.outLane = i));
     outCount[r] = out.length;
-    const inn = loops.filter((l) => rowOf(l.arrow.from) === r).sort(laneOrder);
+    const inn = loops.filter((l) => rowOf(l.head) === r).sort(laneOrder);
     inn.forEach((l, j) => (l.inLane = j));
     inCount[r] = inn.length;
   }
@@ -651,12 +665,12 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     }
   });
 
-  /* ---------- 8. feedback loops ---------- */
+  /* ---------- 8. arrows around the outside ---------- */
   for (const l of loops) {
-    const upper = laidById.get(l.arrow.from)!;
-    const lower = laidById.get(l.arrow.to)!;
-    const outY = lower.y + lower.height + M.loopOutPad + l.outLane * M.trackSpacing;
-    const inY = upper.y - M.loopInPad - l.inLane * M.trackSpacing;
+    const tail = laidById.get(l.tail)!;
+    const head = laidById.get(l.head)!;
+    const outY = tail.y + tail.height + M.loopOutPad + l.outLane * M.trackSpacing;
+    const inY = head.y - M.loopInPad - l.inLane * M.trackSpacing;
     arrows.push({
       id: l.arrow.id,
       from: l.arrow.from,
@@ -664,14 +678,14 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       kind: l.arrow.kind,
       color: ARROW_COLORS[l.arrow.kind],
       points: [
-        { x: lower.cx, y: bottomOf(lower) },
-        { x: lower.cx, y: outY },
+        { x: tail.cx, y: bottomOf(tail) },
+        { x: tail.cx, y: outY },
         { x: l.x, y: outY },
         { x: l.x, y: inY },
-        { x: upper.cx, y: inY },
-        { x: upper.cx, y: topOf(upper) },
+        { x: head.cx, y: inY },
+        { x: head.cx, y: topOf(head) },
       ],
-      up: true,
+      ...(l.arrow.up ? { up: true } : {}),
       loop: true,
     });
   }

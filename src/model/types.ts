@@ -2,10 +2,10 @@
  * Chart data model.
  *
  * A chart is a stack of rows. Each row holds one or more boxes (left to right).
- * An arrow joins a box in row N to a box in row N + 1 and points down, or up
- * when marked so. Only an upward arrow may join boxes further apart: that is a
- * feedback loop, drawn around the outside of the chart. A "label box" points
- * at an arrow's label from the side. Placement is never stored: the layout
+ * An arrow joins a higher box to a lower one and points down, or up when
+ * marked so. Between neighbouring rows it runs straight between them; when it
+ * skips rows it is drawn around the outside of the chart (pointing up, that is
+ * a feedback loop). A "label box" points at an arrow's label from the side. Placement is never stored: the layout
  * engine derives every coordinate from this model.
  */
 
@@ -43,10 +43,7 @@ export interface Arrow {
   to: string;
   kind: ArrowKind;
   label: string;
-  /**
-   * The arrow points up, from `to` to `from`. Needed when the boxes are more
-   * than one row apart (a feedback loop).
-   */
+  /** The arrow points up, from `to` to `from`. */
   up?: boolean;
 }
 

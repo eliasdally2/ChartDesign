@@ -7,8 +7,7 @@ import {
   addRow,
   addSideBox,
   addUpArrow,
-  availableParents,
-  availableUpTargets,
+  availableHigherBoxes,
   canMoveBox,
   insertRowAbove,
   moveBox,
@@ -151,8 +150,8 @@ interface CardProps {
 function BoxCard(p: CardProps) {
   const { chart, box, rowIndex, apply } = p;
   const textRef = useAutoText(box.text, p.focusBox === box.id, p.onFocused);
-  const free = availableParents(chart, box.id);
-  const upTargets = availableUpTargets(chart, box.id);
+  // Boxes in any higher row that no arrow joins to this one yet.
+  const higher = availableHigherBoxes(chart, box.id);
   // The arrow editors select their own arrow or label box.
   const selectSelf = (target: EventTarget) => {
     if (!p.selfSelected && !(target as Element).closest?.('.arrow-in')) p.select({ type: 'box', id: box.id });
@@ -229,26 +228,21 @@ function BoxCard(p: CardProps) {
           {p.arrows.map((a) => (
             <ArrowEditor key={a.id} {...p} arrow={a} />
           ))}
-          <div className="add-arrows">
-            {free.length > 0 && (
+          {higher.length > 0 && (
+            <div className="add-arrows">
               <select
                 className="add-arrow"
                 value=""
-                aria-label="Add an arrow from a box in the row above"
+                aria-label="Add an arrow from a box in a higher row"
+                title="An arrow down from a higher box to this one; past the row above it runs around the chart"
                 onChange={(e) => {
                   const from = e.target.value;
                   if (from) apply((c) => addArrow(c, from, box.id));
                 }}
               >
                 <option value="">↓ Add arrow from…</option>
-                {free.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {boxCaption(b)}
-                  </option>
-                ))}
+                <UpOptions groups={higher} />
               </select>
-            )}
-            {upTargets.length > 0 && (
               <select
                 className="add-arrow"
                 value=""
@@ -260,10 +254,10 @@ function BoxCard(p: CardProps) {
                 }}
               >
                 <option value="">↑ Add arrow up to…</option>
-                <UpOptions groups={upTargets} />
+                <UpOptions groups={higher} />
               </select>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </article>
@@ -289,7 +283,7 @@ function useAutoText(text: string, focus: boolean, onFocused: () => void) {
   return ref;
 }
 
-/** Boxes of the rows above, grouped by row, for picking where an arrow points up to. */
+/** Boxes of the rows above, grouped by row, for picking the other end of an arrow. */
 function UpOptions({ groups }: { groups: { row: number; boxes: Box[] }[] }) {
   return (
     <>
@@ -309,11 +303,9 @@ function UpOptions({ groups }: { groups: { row: number; boxes: Box[] }[] }) {
 /** One arrow into (or up out of) a box: direction, other box, type, label, label box. */
 function ArrowEditor(p: CardProps & { arrow: Arrow }) {
   const { chart, box, rowIndex, apply, arrow: a } = p;
-  const loop = (p.rowOf.get(a.from) ?? 0) < rowIndex - 1;
   // Boxes this arrow could join instead: not already joined to this box by another arrow.
   const taken = new Set(chart.arrows.filter((x) => x.to === box.id && x.id !== a.id).map((x) => x.from));
-  const above = chart.rows[rowIndex - 1].boxes.filter((b) => !taken.has(b.id));
-  const upGroups = chart.rows
+  const groups = chart.rows
     .slice(0, rowIndex)
     .map((row, r) => ({ row: r, boxes: row.boxes.filter((b) => !taken.has(b.id)) }))
     .filter((g) => g.boxes.length > 0);
@@ -325,7 +317,6 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
       <div className="arrow-line">
         <DirectionPicker
           up={!!a.up}
-          canPointDown={!loop}
           words={['From', 'To']}
           onChange={(up) => {
             apply((c) => updateArrow(c, a.id, { up }));
@@ -338,15 +329,7 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
           onChange={(e) => apply((c) => updateArrow(c, a.id, { from: e.target.value }))}
           onFocus={selectArrow}
         >
-          {a.up ? (
-            <UpOptions groups={upGroups} />
-          ) : (
-            above.map((b) => (
-              <option key={b.id} value={b.id}>
-                {boxCaption(b)}
-              </option>
-            ))
-          )}
+          <UpOptions groups={groups} />
         </select>
         <button type="button" className="ghost icon danger" title="Remove this arrow" onClick={() => apply((c) => removeArrow(c, a.id))}>
           <Icon name="x" />

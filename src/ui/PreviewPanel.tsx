@@ -428,12 +428,12 @@ function Inspector({
 
   if (arrow) {
     const rowOf = (id: string) => chart.rows.findIndex((r) => r.boxes.some((b) => b.id === id));
-    const loop = rowOf(arrow.to) - rowOf(arrow.from) > 1;
+    const loop = !!arrow.up && rowOf(arrow.to) - rowOf(arrow.from) > 1;
     const side = chart.sideBoxes?.find((sb) => sb.arrowId === arrow.id);
     return (
       <div className="inspector" aria-label="Arrow">
         <span className="insp-title">{loop ? 'Loop' : 'Arrow'}</span>
-        <DirectionPicker up={!!arrow.up} canPointDown={!loop} onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))} />
+        <DirectionPicker up={!!arrow.up} onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))} />
         <KindPicker value={arrow.kind} onChange={(kind) => apply((c) => updateArrow(c, arrow.id, { kind }))} />
         <input
           className="label-input wide"

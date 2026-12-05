@@ -543,9 +543,9 @@ export function fromMermaid(src: string): ImportResult {
   edges.forEach((e) => {
     const rTail = rowOf.get(e.from)!;
     const rTip = rowOf.get(e.to)!;
-    // Down to the next row, or up to any higher row.
+    // Down or up across any number of rows; never within one row.
     const up = rTip < rTail;
-    if (!up && rTip !== rTail + 1) {
+    if (rTip === rTail) {
       dropped++;
       return;
     }
@@ -568,7 +568,7 @@ export function fromMermaid(src: string): ImportResult {
   });
   if (dropped) {
     warnings.push(
-      `${dropped} arrow${dropped > 1 ? 's' : ''} could not be kept: arrows here run down to the row directly below, or up to any higher row.`,
+      `${dropped} arrow${dropped > 1 ? 's' : ''} could not be kept: an arrow must join boxes in different rows.`,
     );
   }
 

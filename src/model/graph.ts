@@ -13,7 +13,10 @@ export interface ChartIndex {
   incoming: Map<string, Arrow[]>;
   /** Arrows to the row below, per box, in chart order. */
   outgoing: Map<string, Arrow[]>;
-  /** Upward arrows that skip rows (feedback loops); drawn around the chart. */
+  /**
+   * Arrows that skip rows, either way (an upward one is a feedback loop).
+   * They are drawn around the outside of the chart.
+   */
   loops: Arrow[];
 }
 
@@ -35,8 +38,10 @@ export function indexChart(chart: Chart): ChartIndex {
   const loops: Arrow[] = [];
   for (const a of chart.arrows) {
     if (!boxById.has(a.from) || !boxById.has(a.to)) continue;
-    if (rowOf.get(a.to) !== rowOf.get(a.from)! + 1) {
-      if (a.up) loops.push(a);
+    const span = rowOf.get(a.to)! - rowOf.get(a.from)!;
+    if (span < 1) continue;
+    if (span > 1) {
+      loops.push(a);
       continue;
     }
     outgoing.get(a.from)!.push(a);
@@ -133,8 +138,8 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
 }
 
 /**
- * Removes arrows that point at missing boxes, run backwards, repeat a pair of
- * boxes, or skip rows going down (only an upward arrow may skip rows). Label
+ * Removes arrows that point at missing boxes, join two boxes of one row, run
+ * backwards (`from` must be the higher box) or repeat a pair of boxes. Label
  * boxes whose arrow is gone go too, and an arrow keeps at most one.
  */
 export function cleanArrows(chart: Chart): Chart {
@@ -144,7 +149,6 @@ export function cleanArrows(chart: Chart): Chart {
     const rf = idx.rowOf.get(a.from);
     const rt = idx.rowOf.get(a.to);
     if (rf === undefined || rt === undefined || rt <= rf) return false;
-    if (rt !== rf + 1 && !a.up) return false;
     const key = `${a.from}->${a.to}`;
     if (seen.has(key)) return false;
     seen.add(key);

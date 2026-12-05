@@ -87,12 +87,13 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
     const first = a.points[0];
     const last = a.points[a.points.length - 1];
     // Down: bottom-middle of the higher box to top-middle of the lower one.
-    // Up between neighbouring rows: the reverse. A loop: bottom of the lower
-    // box, around the outside, into the top of the higher box.
-    const [tail, tip, dir] = !a.up
-      ? [bottomMid(upper), topMid(lower), 'down']
-      : a.loop
-        ? [bottomMid(lower), topMid(upper), 'down']
+    // Up between neighbouring rows: the reverse. Across rows: bottom of the
+    // tail box, around the outside, into the top of the head box.
+    const [tailBox, headBox] = a.up ? [lower, upper] : [upper, lower];
+    const [tail, tip, dir] = a.loop
+      ? [bottomMid(tailBox), topMid(headBox), 'down']
+      : !a.up
+        ? [bottomMid(upper), topMid(lower), 'down']
         : [topMid(lower), bottomMid(upper), 'up'];
     expect(first.x).toBeCloseTo(tail.x, 6);
     expect(first.y).toBeCloseTo(tail.y, 6);
@@ -229,7 +230,7 @@ function randomDag(seed: number): Chart {
   return c;
 }
 
-/** Random chart with merges, upward arrows, feedback loops and label boxes. */
+/** Random chart with merges, upward arrows, arrows across rows and label boxes. */
 function randomFull(seed: number): Chart {
   const rand = rng(seed * 7919 + 13);
   let c = randomDag(seed);
@@ -244,6 +245,17 @@ function randomFull(seed: number): Chart {
     const ur = Math.floor(rand() * r);
     const upper = c.rows[ur].boxes[Math.floor(rand() * c.rows[ur].boxes.length)];
     c = addUpArrow(c, lower.id, upper.id, kinds[Math.floor(rand() * 3)], rand() < 0.5 ? randomText(rand, 3) : '');
+  }
+  // And downward arrows that skip rows.
+  for (let k = 0; k < 2; k++) {
+    if (rand() < 0.5 || c.rows.length < 3) continue;
+    const r = 2 + Math.floor(rand() * (c.rows.length - 2));
+    const lower = c.rows[r].boxes[Math.floor(rand() * c.rows[r].boxes.length)];
+    const ur = Math.floor(rand() * (r - 1));
+    const upper = c.rows[ur].boxes[Math.floor(rand() * c.rows[ur].boxes.length)];
+    c = addArrow(c, upper.id, lower.id);
+    const a = c.arrows.find((x) => x.from === upper.id && x.to === lower.id);
+    if (a && rand() < 0.5) c = updateArrow(c, a.id, { kind: kinds[Math.floor(rand() * 3)], label: randomText(rand, 3) });
   }
   // Label boxes.
   for (const a of c.arrows) if (rand() < 0.3) c = addSideBox(c, a.id, randomText(rand, 4)).chart;
@@ -453,18 +465,44 @@ describe('upward arrows, loops and label boxes', () => {
     expect(Math.abs(ptr.points[1].x - L.boxes[0].cx)).toBeLessThanOrEqual(METRICS.lineTip + 1e-6);
   });
 
+  it('runs a downward arrow that skips rows around the outside, pointing down into its box', () => {
+    let c = mk([['A'], ['B'], ['C'], ['D']], [['A', 'B'], ['B', 'C'], ['C', 'D']]);
+    c = addArrow(c, 'A', 'D');
+    const long = c.arrows.find((a) => a.from === 'A' && a.to === 'D')!;
+    c = updateArrow(c, long.id, { kind: 'positive', label: 'direct' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const a = L.arrows.find((x) => x.id === long.id)!;
+    expect(a.loop).toBe(true);
+    expect(a.up).toBeUndefined();
+    const box = (id: string) => L.boxes.find((b) => b.id === id)!;
+    // Leaves A's bottom, enters D's top.
+    expect(a.points[0].y).toBeCloseTo(box('A').y + box('A').height + box('A').style.strokeWidth / 2, 6);
+    expect(a.points[5].y).toBeCloseTo(box('D').y - box('D').style.strokeWidth / 2, 6);
+    // Turned round, the same two boxes make a feedback loop from D up to A.
+    const back = lay(updateArrow(c, long.id, { up: true }));
+    checkInvariants(back, updateArrow(c, long.id, { up: true }), { strictLabels: true });
+    const b = back.arrows.find((x) => x.id === long.id)!;
+    expect([b.loop, b.up]).toEqual([true, true]);
+    const D = back.boxes.find((x) => x.id === 'D')!;
+    expect(b.points[0].y).toBeCloseTo(D.y + D.height + D.style.strokeWidth / 2, 6);
+  });
+
   it('holds the rules on random charts with upward arrows, loops and label boxes', () => {
     let loops = 0;
+    let downLoops = 0;
     let sides = 0;
     for (let seed = 1; seed <= 300; seed++) {
       const c = randomFull(seed);
       const L = lay(c);
       loops += L.arrows.filter((a) => a.loop).length;
+      downLoops += L.arrows.filter((a) => a.loop && !a.up).length;
       sides += L.pointers.length;
       checkInvariants(L, c, { strictLabels: true });
     }
     // The generator really exercises the new parts.
     expect(loops).toBeGreaterThan(50);
+    expect(downLoops).toBeGreaterThan(30);
     expect(sides).toBeGreaterThan(100);
   });
 });
@@ -503,11 +541,14 @@ describe('normalize', () => {
     expect(order(removeArrow(c, 'B>W'))).toEqual([['A'], ['B', 'X'], ['C', 'W', 'Y']]);
   });
 
-  it('drops arrows that skip a row', () => {
+  it('keeps arrows that skip rows, and drops ones within a row or from a lower box', () => {
     let c = emptyChart();
     c = addChildBox(c, 'n1', 'A').chart;
     c = addChildBox(c, 'n2', 'B').chart;
-    const bad = { ...c, arrows: [...c.arrows, { id: 'x', from: 'n1', to: 'n3', kind: 'default', label: '' } as Arrow] };
+    const extra = (from: string, to: string) => ({ id: `${from}${to}`, from, to, kind: 'default', label: '' }) as Arrow;
+    const skip = { ...c, arrows: [...c.arrows, extra('n1', 'n3')] };
+    expect(normalize(skip).arrows.length).toBe(3);
+    const bad = { ...c, arrows: [...c.arrows, extra('n3', 'n1'), extra('n2', 'n2')] };
     expect(normalize(bad).arrows.length).toBe(2);
   });
 

@@ -317,12 +317,15 @@ function addArrowRaw(chart: Chart, from: string, to: string, kind: ArrowKind = '
   return { ...chart, arrows: [...chart.arrows, arrow] };
 }
 
-/** Adds an arrow from a box in the row above to `to`. Rejects anything else. */
+/**
+ * Adds an arrow down from `from` to `to`, which must be in a lower row. Past
+ * the next row it is drawn around the outside of the chart.
+ */
 export function addArrow(chart: Chart, from: string, to: string, kind: ArrowKind = 'default', label = ''): Chart {
   const idx = indexChart(chart);
   const rf = idx.rowOf.get(from);
   const rt = idx.rowOf.get(to);
-  if (rf === undefined || rt === undefined || rt !== rf + 1) return chart;
+  if (rf === undefined || rt === undefined || rt <= rf) return chart;
   return normalize(addArrowRaw(chart, from, to, kind, label));
 }
 
@@ -339,8 +342,7 @@ export function addUpArrow(chart: Chart, lowerId: string, upperId: string, kind:
 
 /**
  * Changes an arrow. `from` picks another higher box; `up` turns it around.
- * A downward arrow must come from the row directly above; anything else is
- * refused, as is a second arrow between the same two boxes.
+ * A second arrow between the same two boxes is refused.
  */
 export function updateArrow(
   chart: Chart,
@@ -352,12 +354,10 @@ export function updateArrow(
   const structural = patch.from !== undefined || patch.up !== undefined;
   if (structural) {
     const from = patch.from ?? arrow.from;
-    const up = patch.up ?? !!arrow.up;
     const idx = indexChart(chart);
     const rf = idx.rowOf.get(from);
     const rt = idx.rowOf.get(arrow.to);
     if (rf === undefined || rt === undefined || rf >= rt) return chart;
-    if (rf !== rt - 1 && !up) return chart;
     if (chart.arrows.some((a) => a.id !== arrowId && a.from === from && a.to === arrow.to)) return chart;
   }
   const next = {
@@ -375,17 +375,8 @@ export function removeArrow(chart: Chart, arrowId: string): Chart {
   return normalize({ ...chart, arrows: chart.arrows.filter((a) => a.id !== arrowId) });
 }
 
-/** Boxes in the row above `boxId` that are not yet joined to it by an arrow. */
-export function availableParents(chart: Chart, boxId: string): Box[] {
-  const idx = indexChart(chart);
-  const r = idx.rowOf.get(boxId);
-  if (!r) return [];
-  const taken = new Set(chart.arrows.filter((a) => a.to === boxId).map((a) => a.from));
-  return chart.rows[r - 1].boxes.filter((b) => !taken.has(b.id));
-}
-
-/** Boxes in every row above `boxId` that it could point up to, row by row. */
-export function availableUpTargets(chart: Chart, boxId: string): { row: number; boxes: Box[] }[] {
+/** Boxes in every row above `boxId` not yet joined to it by an arrow, row by row. */
+export function availableHigherBoxes(chart: Chart, boxId: string): { row: number; boxes: Box[] }[] {
   const idx = indexChart(chart);
   const r = idx.rowOf.get(boxId);
   if (!r) return [];

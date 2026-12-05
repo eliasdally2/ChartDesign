@@ -72,6 +72,17 @@ describe('mermaid', () => {
     expect(strip(back.chart)).toEqual(strip(c));
   });
 
+  it('keeps a downward arrow that skips rows, through a round trip', () => {
+    const { chart, warnings } = fromMermaid(`flowchart TD
+  A --> B --> C
+  A -->|direct| C`);
+    expect(warnings).toEqual([]);
+    expect(chart.rows.map((r) => r.boxes.map((b) => b.id))).toEqual([['A'], ['B'], ['C']]);
+    expect(chart.arrows.find((a) => a.from === 'A' && a.to === 'C')).toMatchObject({ label: 'direct' });
+    expect(chart.arrows.find((a) => a.from === 'A' && a.to === 'C')).not.toHaveProperty('up');
+    expect(strip(fromMermaid(toMermaid(chart)).chart)).toEqual(strip(chart));
+  });
+
   it('keeps linkStyle colours when invisible links come first', () => {
     const { chart } = fromMermaid(`flowchart TD
   a ~~~ z

@@ -39,17 +39,14 @@ export function KindPicker({
 }
 
 /**
- * Down or up. An arrow that skips rows (a feedback loop) can only point up.
- * `words` name the two ways as seen from where the switch sits.
+ * Down or up. `words` name the two ways as seen from where the switch sits.
  */
 export function DirectionPicker({
   up,
-  canPointDown,
   onChange,
   words = ['Down', 'Up'],
 }: {
   up: boolean;
-  canPointDown: boolean;
   onChange: (up: boolean) => void;
   words?: [string, string];
 }) {
@@ -60,8 +57,7 @@ export function DirectionPicker({
         role="radio"
         aria-checked={!up}
         className={up ? '' : 'on'}
-        disabled={!canPointDown}
-        title={canPointDown ? 'Points down, from the higher box to the lower one' : 'An arrow that skips rows can only point up'}
+        title="Points down, from the higher box to the lower one"
         onClick={() => onChange(false)}
       >
         ↓ {words[0]}

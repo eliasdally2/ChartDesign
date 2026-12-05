@@ -119,7 +119,7 @@ const check = (ok, msg) => {
   await page.getByRole('button', { name: 'Add row' }).click();
   await page.keyboard.type('Response');
   const card3 = page.locator('.card').nth(3);
-  await card3.getByLabel('Add an arrow from a box in the row above').selectOption({ label: 'Membrane receptor binding' });
+  await card3.getByLabel('Add an arrow from a box in a higher row').selectOption({ label: 'Membrane receptor binding' });
   await card3.getByLabel('Add an arrow pointing up to a box in a higher row').selectOption({ label: 'Ligand binding' });
   check((await page.locator('.chart-svg polyline.hit').count()) === 4, 'loop added from the left panel');
   const loopOutside = await page.evaluate(() => {
@@ -131,7 +131,15 @@ const check = (ok, msg) => {
   });
   check(loopOutside, 'the loop runs around the outside of the chart');
   const loopEditor = card3.locator('.arrow-in').nth(1);
-  check((await loopEditor.getByRole('radio', { name: '↓ From' }).isDisabled()), 'a loop can only point up');
+  await loopEditor.getByRole('radio', { name: '↓ From' }).click();
+  const downLoop = await page.evaluate(() =>
+    [...document.querySelectorAll('.chart-svg polyline.hit')].some((p) => p.points.numberOfItems === 6),
+  );
+  check(
+    downLoop && (await loopEditor.getByRole('radio', { name: '↓ From' }).getAttribute('aria-checked')) === 'true',
+    'an arrow across rows can point down too, still around the outside',
+  );
+  await loopEditor.getByRole('radio', { name: '↑ To' }).click();
   await loopEditor.getByLabel('Arrow label').fill('negative feedback');
   await loopEditor.getByRole('radio', { name: /Red/ }).click();
   await loopEditor.getByRole('button', { name: /Box pointing to the label/ }).click();

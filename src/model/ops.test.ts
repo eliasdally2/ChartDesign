@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { indexChart } from './graph';
 import {
+  addArrow,
   addSideBox,
   addUpArrow,
-  availableUpTargets,
+  availableHigherBoxes,
   emptyChart,
   insertRowAbove,
   removeArrow,
@@ -48,24 +49,34 @@ describe('upward arrows', () => {
     expect(c.arrows.find((a) => a.id === 'B>C')).not.toHaveProperty('up');
   });
 
-  it('keeps a loop pointing up, and only an upward arrow may skip rows', () => {
+  it('lets an arrow skip rows either way, and turns it round', () => {
     const c = addUpArrow(chain(), 'D', 'A');
     const loop = c.arrows.find((a) => a.up)!;
-    expect(updateArrow(c, loop.id, { up: false })).toBe(c);
-    // An upward arrow may move to another higher box, however far up.
-    const moved = updateArrow(c, loop.id, { from: 'B' });
-    expect(pairs(moved)).toContain('B<D');
-    // A downward arrow may not.
+    expect(pairs(updateArrow(c, loop.id, { up: false }))).toContain('A>D');
+    // It may move to another higher box, however far up, pointing either way.
+    expect(pairs(updateArrow(c, loop.id, { from: 'B' }))).toContain('B<D');
+    expect(pairs(updateArrow(chain(), 'C>D', { from: 'A' }))).toContain('A>D');
+    // Not to a box the lower one is already joined to.
     expect(updateArrow(c, 'C>D', { from: 'A' })).toBe(c);
+    // Not to its own row or below.
+    expect(updateArrow(c, 'C>D', { from: 'D' })).toBe(c);
+  });
+
+  it('adds a downward arrow across rows', () => {
+    const c = addArrow(chain(), 'A', 'C');
+    expect(pairs(c)).toContain('A>C');
+    expect(indexChart(c).loops.map((a) => `${a.from}>${a.to}`)).toEqual(['A>C']);
+    expect(addArrow(c, 'C', 'A')).toBe(c);
+    expect(addArrow(c, 'A', 'C')).toBe(c);
   });
 
   it('offers every row above as a target, minus boxes already joined', () => {
     const c = mk([['A', 'A2'], ['B'], ['C']], [['A', 'B'], ['B', 'C']]);
-    expect(availableUpTargets(c, 'C')).toEqual([
+    expect(availableHigherBoxes(c, 'C')).toEqual([
       { row: 0, boxes: c.rows[0].boxes },
     ]);
-    expect(availableUpTargets(c, 'B').map((g) => g.boxes.map((b) => b.id))).toEqual([['A2']]);
-    expect(availableUpTargets(c, 'A')).toEqual([]);
+    expect(availableHigherBoxes(c, 'B').map((g) => g.boxes.map((b) => b.id))).toEqual([['A2']]);
+    expect(availableHigherBoxes(c, 'A')).toEqual([]);
   });
 
   it('turns a loop into a neighbouring arrow when the rows between go', () => {
