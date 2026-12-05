@@ -279,7 +279,7 @@ export function boxCaption(box: Box | undefined, max = 32): string {
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
-export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'child' | 'undo' | 'redo' | 'download' | 'open' | 'new' | 'x' | 'zoom-in' | 'zoom-out' | 'fit' | 'insert-above' | 'list' }) {
+export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'child' | 'undo' | 'redo' | 'download' | 'open' | 'new' | 'x' | 'zoom-in' | 'zoom-out' | 'fit' | 'insert-above' | 'list' | 'check' }) {
   const p = {
     width: 16,
     height: 16,
@@ -292,6 +292,8 @@ export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'ch
     'aria-hidden': true,
   };
   switch (name) {
+    case 'check':
+      return <svg {...p}><path d="M3 8.5l3.2 3L13 4.5" /></svg>;
     case 'left':
       return <svg {...p}><path d="M10 3 L5 8 L10 13" /></svg>;
     case 'right':

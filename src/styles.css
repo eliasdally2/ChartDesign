@@ -1185,3 +1185,81 @@ code {
   font-size: 12px;
   font-style: italic;
 }
+
+/* ---------- writing check ---------- */
+.writing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.writing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.writing-ok {
+  margin: 4px 2px;
+  color: #1a7f37;
+  font-weight: 600;
+}
+.writing-place {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.writing-issues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.writing-issue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.writing-issue:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+.writing-context {
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.writing-context mark {
+  background: #ffe8a3;
+  border-radius: 3px;
+  padding: 0 1px;
+  text-decoration: underline wavy #cf222e;
+  text-underline-offset: 3px;
+}
+.writing-context mark.gap {
+  background: #ffd0d0;
+  text-decoration: none;
+}
+.writing-msg {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.writing-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

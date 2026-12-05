@@ -430,6 +430,33 @@ const check = (ok, msg) => {
   check((await page.getByLabel('Generated Mermaid code').inputValue()).includes('%% cd:cat'), 'categories: kept in the Mermaid code');
   await page.screenshot({ path: path.join(OUT, 'categories.png') });
 
+  // Writing check: slips found in the chart's text, fixed by a tap, or ignored.
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('tab', { name: 'Natural language' }).click();
+  await nlInput.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
+  await page.waitForTimeout(100);
+  const writingTab = page.getByRole('tab', { name: /Writing/ });
+  check(/\d/.test(await writingTab.innerText()), 'writing: the tab counts the slips');
+  await writingTab.click();
+  await page.getByRole('button', { name: 'Fix: “hypothalamus”' }).click();
+  check((await page.locator('.chart-svg text', { hasText: 'teh hypothalamus' }).count()) === 1, 'writing: one tap fixes that word only');
+  await page.locator('.writing-issue', { hasText: 'Chemical formula' }).getByRole('button', { name: 'Ignore' }).click();
+  check((await page.locator('.writing-issue', { hasText: 'Chemical formula' }).count()) === 0, 'writing: ignored, it is not shown');
+  await page.getByRole('button', { name: /Fix all/ }).click();
+  const texts = await page.$$eval('.chart-svg [data-box] text', (ts) => ts.map((t) => t.textContent));
+  check(
+    texts.includes('The hypothalamus') && texts.includes('Pituitary') && texts.includes('Adrenal cortex') && texts.includes('CO2'),
+    'writing: Fix all corrects capitals and spelling',
+  );
+  check((await page.locator('.writing-ok').count()) === 1, 'writing: nothing left to fix');
+  await page.getByRole('tab', { name: 'Natural language' }).click();
+  check(
+    (await nlInput.inputValue()).startsWith('The hypothalamus → (stimulate) Pituitary') && (await page.locator('.nl-banner').count()) === 0,
+    'writing: the natural language lines follow the fixes',
+  );
+  await page.getByRole('tab', { name: /Writing/ }).click();
+  await page.screenshot({ path: path.join(OUT, 'writing.png') });
+
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

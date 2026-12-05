@@ -22,6 +22,9 @@ import { useChartHistory } from './ui/history';
 import { MermaidPanel } from './ui/MermaidPanel';
 import { NaturalLanguagePanel } from './ui/NaturalLanguagePanel';
 import { CategoriesPanel } from './ui/CategoriesPanel';
+import { WritingPanel } from './ui/WritingPanel';
+import { useWritingIgnore } from './ui/writingIgnore';
+import { checkChart } from './model/writing';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TextListPanel } from './ui/TextListPanel';
 import { parseTextList } from './model/textList';
@@ -93,7 +96,8 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusBox, setFocusBox] = useState<string | null>(null);
-  const [tab, setTab] = useState<'rows' | 'nl' | 'cats' | 'texts' | 'mermaid'>('rows');
+  const [tab, setTab] = useState<'rows' | 'nl' | 'cats' | 'texts' | 'writing' | 'mermaid'>('rows');
+  const { ignored: writingIgnored } = useWritingIgnore();
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
   const [busy, setBusy] = useState<string | null>(null);
@@ -264,6 +268,7 @@ export default function App() {
   ];
 
   const textCount = useMemo(() => parseTextList(chart.textList).length, [chart.textList]);
+  const writingCount = useMemo(() => checkChart(chart, writingIgnored).length, [chart, writingIgnored]);
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
 
@@ -365,6 +370,10 @@ export default function App() {
               Text list
               {textCount > 0 && <span className="tab-count">{textCount}</span>}
             </button>
+            <button type="button" role="tab" aria-selected={tab === 'writing'} className={tab === 'writing' ? 'on' : ''} onClick={() => setTab('writing')}>
+              Writing
+              {writingCount > 0 && <span className="tab-count">{writingCount}</span>}
+            </button>
             <button type="button" role="tab" aria-selected={tab === 'mermaid'} className={tab === 'mermaid' ? 'on' : ''} onClick={() => setTab('mermaid')}>
               Mermaid code
             </button>
@@ -385,6 +394,8 @@ export default function App() {
               <CategoriesPanel chart={chart} apply={apply} />
             ) : tab === 'texts' ? (
               <TextListPanel chart={chart} apply={apply} />
+            ) : tab === 'writing' ? (
+              <WritingPanel chart={chart} apply={apply} select={select} />
             ) : (
               <MermaidPanel chart={chart} onImport={(c, w) => importChart(c, w, 'Mermaid code')} />
             )}

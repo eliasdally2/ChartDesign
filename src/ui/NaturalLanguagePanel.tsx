@@ -171,7 +171,9 @@ export function NaturalLanguagePanel({ chart, apply }: { chart: Chart; apply: Ap
           ref={area}
           className="nl-input"
           value={nl.text}
-          spellCheck={false}
+          // Misspelt words are underlined; nothing is changed without a tap
+          // (the Writing tab checks the same text with medical words).
+          spellCheck
           autoCorrect="off"
           autoComplete="off"
           aria-label="Connections, one per line"
