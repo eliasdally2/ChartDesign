@@ -20,7 +20,7 @@ import {
 
 /* ---------- ids ---------- */
 
-function nextId(chart: Chart, prefix: string): string {
+export function nextId(chart: Chart, prefix: string): string {
   let max = 0;
   const scan = (id: string) => {
     if (id.startsWith(prefix)) {

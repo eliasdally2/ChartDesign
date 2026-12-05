@@ -78,8 +78,8 @@ screen go; their engines stay.
 
 ## Stages
 
-- [ ] A: colour and hidden arrows (model, layout, scene, Mermaid, tests)
-- [ ] B: outline model and operations (`src/model/outline.ts`, tests)
+- [x] A: colour and hidden arrows (model, layout, scene, Mermaid, tests)
+- [x] B: outline model and operations (`src/model/outline.ts`, tests)
 - [ ] C: List tab and new shell
 - [ ] D: Prepare, terms replaced, formatting check
 - [ ] E: boxes beside a box

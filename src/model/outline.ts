@@ -1,0 +1,392 @@
+/**
+ * The chart as a multi-level list, and the list's actions as chart changes.
+ *
+ * An item is a box. It sits one level under the box it hangs from: the box in
+ * the row above whose arrow to it came first. That arrow is the item's own
+ * arrow. Every other arrow is a link, listed under the box it starts at. A box
+ * with no arrow from the row above sits at the level of its row, after the
+ * boxes before it, so the list always reads like the chart: one level, one row.
+ */
+import { buildForest, indexChart, normalize, type ChartIndex } from './graph';
+import { addArrow, addChildBox, addUpArrow, moveBox, nextId, removeBox, updateArrow, updateBoxText } from './ops';
+import type { Arrow, ArrowKind, Box, Chart, LineStyle, Row } from './types';
+
+export interface OutlineLink {
+  arrow: Arrow;
+  /** The box the arrow points at. */
+  other: Box;
+  /** Whether that box is in a higher or a lower row. */
+  dir: 'up' | 'down';
+}
+
+export interface OutlineItem {
+  box: Box;
+  /** Level in the list, 0 at the top. */
+  depth: number;
+  /** Row in the chart. */
+  row: number;
+  /** The item it sits under: the box it hangs from, or with no arrow the nearest item one level up. */
+  parent?: string;
+  /** Its own arrow, between it and the box it hangs from; may be hidden. */
+  arrow?: Arrow;
+  /** The other arrows that start at this box. */
+  links: OutlineLink[];
+}
+
+interface Ctx {
+  chart: Chart;
+  idx: ChartIndex;
+  items: OutlineItem[];
+  at: Map<string, number>;
+  /** The items under each item, by the box they hang from. */
+  kids: Map<string, string[]>;
+}
+
+function context(input: Chart): Ctx {
+  const chart = normalize(input);
+  const idx = indexChart(chart);
+  const boxes = chart.rows.flatMap((r) => r.boxes);
+  // A box hangs from the box whose arrow to it came first.
+  const own = new Map<string, Arrow>();
+  for (const a of chart.arrows) {
+    if (!own.has(a.to) && idx.incoming.get(a.to)?.includes(a)) own.set(a.to, a);
+  }
+  const kids = new Map<string, string[]>(boxes.map((b) => [b.id, []]));
+  for (const b of boxes) {
+    const a = own.get(b.id);
+    if (a) kids.get(a.from)!.push(b.id);
+  }
+  const ownIds = new Set([...own.values()].map((a) => a.id));
+  const linksOf = new Map<string, OutlineLink[]>();
+  for (const a of chart.arrows) {
+    if (ownIds.has(a.id) || !idx.boxById.has(a.from) || !idx.boxById.has(a.to)) continue;
+    const [tail, head] = a.up ? [a.to, a.from] : [a.from, a.to];
+    linksOf.set(tail, [...(linksOf.get(tail) ?? []), { arrow: a, other: idx.boxById.get(head)!, dir: a.up ? 'up' : 'down' }]);
+  }
+  const items: OutlineItem[] = [];
+  const visit = (id: string, depth: number, parent: string | undefined) => {
+    items.push({ box: idx.boxById.get(id)!, depth, row: idx.rowOf.get(id)!, parent, arrow: own.get(id), links: linksOf.get(id) ?? [] });
+    for (const k of kids.get(id)!) visit(k, depth + 1, id);
+  };
+  // Boxes with no box to hang from, in the order the chart draws them; one
+  // below the top row waits until a box of the row above it is listed, so it
+  // has an item to sit under.
+  const root = (r: string) => {
+    const row = idx.rowOf.get(r)!;
+    let parent: string | undefined;
+    for (let i = items.length - 1; i >= 0 && row > 0; i--) {
+      if (items[i].depth < row - 1) break;
+      if (items[i].depth === row - 1) {
+        if (items[i].row === row - 1) parent = items[i].box.id;
+        break;
+      }
+    }
+    visit(r, row, parent);
+  };
+  const ready = (r: string) => idx.rowOf.get(r) === 0 || items.some((it) => it.row === idx.rowOf.get(r)! - 1);
+  let waiting: string[] = [];
+  for (const r of buildForest(chart, idx).roots) {
+    if (!ready(r)) {
+      waiting.push(r);
+      continue;
+    }
+    root(r);
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const w of waiting) {
+        if (!ready(w)) continue;
+        root(w);
+        waiting = waiting.filter((x) => x !== w);
+        moved = true;
+        break;
+      }
+    }
+  }
+  waiting.forEach(root);
+  return { chart, idx, items, at: new Map(items.map((it, i) => [it.box.id, i])), kids };
+}
+
+/** The chart as a list, top to bottom. */
+export function outline(chart: Chart): OutlineItem[] {
+  return context(chart).items;
+}
+
+/** The item before `i` at the same level, with nothing of a higher level between. */
+function previousAtLevel(c: Ctx, i: number): OutlineItem | undefined {
+  const d = c.items[i].depth;
+  for (let j = i - 1; j >= 0; j--) {
+    if (c.items[j].depth < d) return undefined;
+    if (c.items[j].depth === d) return c.items[j];
+  }
+  return undefined;
+}
+
+/**
+ * Moves a box, with everything under it, to `row`: right after `after` there,
+ * or last. Its own arrow then comes from `parent`; with none it goes, and
+ * `link` gives a box that had no arrow a new one. Other arrows keep pointing
+ * at the same boxes the same way; one whose boxes end up in one row goes.
+ */
+function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number; after?: string; link?: boolean }): Chart {
+  const { chart, idx } = c;
+  const moved: string[] = [];
+  const collect = (b: string) => {
+    moved.push(b);
+    for (const k of c.kids.get(b)!) collect(k);
+  };
+  collect(id);
+  const set = new Set(moved);
+  if (target.parent && set.has(target.parent)) return chart;
+  const delta = target.row - idx.rowOf.get(id)!;
+  const newRow = (b: string) => idx.rowOf.get(b)! + (set.has(b) ? delta : 0);
+  if (moved.some((b) => newRow(b) < 0)) return chart;
+
+  const count = Math.max(chart.rows.length, ...moved.map((b) => newRow(b) + 1));
+  let scratch = chart;
+  const rows: Row[] = [];
+  for (let r = 0; r < count; r++) {
+    const old = chart.rows[r];
+    let rowId = old?.id;
+    if (!rowId) {
+      rowId = nextId(scratch, 'r');
+      scratch = { ...scratch, rows: [...scratch.rows, { id: rowId, boxes: [] }] };
+    }
+    rows.push({ id: rowId, boxes: old ? old.boxes.filter((b) => !set.has(b.id)) : [] });
+  }
+  for (const row of chart.rows) for (const b of row.boxes) if (set.has(b.id) && b.id !== id) rows[newRow(b.id)].boxes.push(b);
+  const list = rows[target.row].boxes;
+  const k = target.after ? list.findIndex((b) => b.id === target.after) : -1;
+  list.splice(k >= 0 ? k + 1 : list.length, 0, idx.boxById.get(id)!);
+
+  const own = c.items[c.at.get(id)!].arrow;
+  const joined = (from: string, to: string, up: boolean) => chart.arrows.some((a) => a.id !== own?.id && a.from === from && a.to === to && !!a.up === up);
+  const arrows: Arrow[] = [];
+  for (const a of chart.arrows) {
+    let next = a;
+    if (a.id === own?.id) {
+      if (!target.parent || joined(target.parent, id, !!a.up)) continue;
+      next = { ...a, from: target.parent };
+    }
+    const rf = newRow(next.from);
+    const rt = newRow(next.to);
+    if (rf === rt) continue;
+    if (rf > rt) {
+      const { up, ...rest } = next;
+      next = { ...rest, from: next.to, to: next.from, ...(up ? {} : { up: true as const }) };
+    }
+    arrows.push(next);
+  }
+  if (!own && target.link && target.parent && !joined(target.parent, id, false)) {
+    arrows.push({ id: nextId(chart, 'e'), from: target.parent, to: id, kind: 'default', label: '' });
+  }
+  return normalize({ ...chart, rows, arrows });
+}
+
+/* ---------- adding ---------- */
+
+/** Adds an item right after `id`, at its level: an arrow from the same box, or none at the top. */
+export function addItemAfter(input: Chart, id: string, text = ''): { chart: Chart; boxId: string } {
+  const c = context(input);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it) return { chart: input, boxId: '' };
+  const { chart } = c;
+  const box: Box = { id: nextId(chart, 'n'), text, style: {} };
+  const rows = chart.rows.map((row, r) => {
+    if (r !== it.row) return row;
+    const boxes = [...row.boxes];
+    boxes.splice(c.idx.posOf.get(id)! + 1, 0, box);
+    return { ...row, boxes };
+  });
+  const arrows = it.arrow ? [...chart.arrows, { id: nextId(chart, 'e'), from: it.arrow.from, to: box.id, kind: 'default' as const, label: '' }] : chart.arrows;
+  return { chart: normalize({ ...chart, rows, arrows }), boxId: box.id };
+}
+
+/** Adds an item under `parentId`, after the ones already there. */
+export function addChildItem(input: Chart, parentId: string, text = ''): { chart: Chart; boxId: string } {
+  return addChildBox(normalize(input), parentId, text);
+}
+
+/* ---------- levels ---------- */
+
+export function canIndent(chart: Chart, id: string): boolean {
+  const c = context(chart);
+  const i = c.at.get(id);
+  return i !== undefined && !!previousAtLevel(c, i);
+}
+
+/** One level down: the item hangs under the item before it at its level, one row lower, with everything under it. */
+export function indentItem(input: Chart, id: string): Chart {
+  const c = context(input);
+  const i = c.at.get(id);
+  const prev = i === undefined ? undefined : previousAtLevel(c, i);
+  if (!prev) return input;
+  return moveSubtree(c, id, { parent: prev.box.id, row: prev.row + 1, link: true });
+}
+
+export function canOutdent(chart: Chart, id: string): boolean {
+  const c = context(chart);
+  const it = c.items[c.at.get(id) ?? -1];
+  return !!it?.parent;
+}
+
+/** One level up: the item comes right after the item it sat under, one row higher, with everything under it. */
+export function outdentItem(input: Chart, id: string): Chart {
+  const c = context(input);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it?.parent) return input;
+  const p = c.items[c.at.get(it.parent)!];
+  return moveSubtree(c, id, { parent: p.parent, row: p.row, after: p.box.id });
+}
+
+/** Moves an item before the previous item of its level (-1) or after the next (+1). */
+export function moveItem(input: Chart, id: string, dir: -1 | 1): Chart {
+  return moveBox(input, id, dir);
+}
+
+/** Removes an item; the items under it move up to the box it hung from, in its place. */
+export function removeItem(input: Chart, id: string): Chart {
+  const c = context(input);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it) return input;
+  let chart = c.chart;
+  let after = id;
+  for (const k of c.kids.get(id)!) {
+    chart = moveSubtree(context(chart), k, { parent: it.arrow ? it.parent : undefined, row: it.row, after });
+    after = k;
+  }
+  return removeBox(chart, id);
+}
+
+/* ---------- arrows ---------- */
+
+export interface ArrowLook {
+  /** Down from the box above, up to it, or no line (the box stays where it is). */
+  dir?: 'down' | 'up' | 'none';
+  kind?: ArrowKind;
+  label?: string;
+  line?: LineStyle;
+  color?: string;
+}
+
+/**
+ * Changes an item's own arrow. A box that has none gets one from the item it
+ * sits under, unless the change is "no line".
+ */
+export function setOwnArrow(input: Chart, id: string, patch: ArrowLook): Chart {
+  const c = context(input);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it) return input;
+  const { dir, ...look } = patch;
+  let chart = c.chart;
+  let arrowId = it.arrow?.id;
+  if (!arrowId) {
+    if (dir === 'none' || !it.parent) return input;
+    const before = new Set(chart.arrows.map((a) => a.id));
+    chart = dir === 'up' ? addUpArrow(chart, id, it.parent) : addArrow(chart, it.parent, id);
+    arrowId = chart.arrows.find((a) => !before.has(a.id))?.id;
+    if (!arrowId) return input;
+  } else if (dir === 'none') {
+    chart = updateArrow(chart, arrowId, { hidden: true });
+  } else if (dir) {
+    chart = updateArrow(updateArrow(chart, arrowId, { hidden: false }), arrowId, { up: dir === 'up' });
+  }
+  return Object.keys(look).length ? updateArrow(chart, arrowId, look) : chart;
+}
+
+/** Adds an arrow from one box to a box in another row: pointing up to a higher row, down to a lower one. */
+export function addLink(input: Chart, fromId: string, toId: string): Chart {
+  const idx = indexChart(input);
+  const rf = idx.rowOf.get(fromId);
+  const rt = idx.rowOf.get(toId);
+  if (rf === undefined || rt === undefined || rf === rt) return input;
+  return rt < rf ? addUpArrow(input, fromId, toId) : addArrow(input, fromId, toId);
+}
+
+/** Every other box, in list order: `ok` where an arrow from `id` can go to it. */
+export function linkTargets(chart: Chart, id: string): { box: Box; depth: number; ok: boolean; why?: string }[] {
+  const c = context(chart);
+  const me = c.items[c.at.get(id) ?? -1];
+  if (!me) return [];
+  return c.items
+    .filter((it) => it.box.id !== id)
+    .map((it) => {
+      const sameRow = it.row === me.row;
+      const up = it.row < me.row;
+      const [from, to] = up ? [it.box.id, id] : [id, it.box.id];
+      const there = c.chart.arrows.some((a) => a.from === from && a.to === to && !!a.up === up);
+      return { box: it.box, depth: it.depth, ok: !sameRow && !there, ...(sameRow ? { why: 'same level' } : there ? { why: 'already joined' } : {}) };
+    });
+}
+
+/* ---------- text ---------- */
+
+export interface TextItem {
+  depth: number;
+  text: string;
+}
+
+const BULLET = /^([ \t]*)(?:(?:[-*+•▪◦‣·–—]|\d{1,3}[.)])\s+)?(.*)$/;
+
+/**
+ * Reads typed or pasted lines as a list: deeper indent is a level down;
+ * bullets and numbers are dropped. An item is never more than one level
+ * deeper than the item before it.
+ */
+export function parseOutlineText(text: string): TextItem[] {
+  const out: TextItem[] = [];
+  const open: number[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const m = BULLET.exec(raw)!;
+    const body = m[2].trim();
+    if (!body) continue;
+    const width = [...m[1]].reduce((w, ch) => w + (ch === '\t' ? 4 : 1), 0);
+    while (open.length && width < open[open.length - 1]) open.pop();
+    if (!open.length || width > open[open.length - 1]) open.push(width);
+    out.push({ depth: open.length - 1, text: body });
+  }
+  return out;
+}
+
+/** A new chart from a list, keeping the name, look, terms and categories of `base`. */
+export function chartFromOutline(items: TextItem[], base: Chart): Chart {
+  if (!items.length) return base;
+  const rows: Box[][] = [];
+  const arrows: Arrow[] = [];
+  const last: string[] = [];
+  items.forEach((it, i) => {
+    const d = Math.min(it.depth, last.length);
+    const id = `n${i + 1}`;
+    (rows[d] ??= []).push({ id, text: it.text, style: {} });
+    last.length = d;
+    if (d > 0) arrows.push({ id: `e${arrows.length + 1}`, from: last[d - 1], to: id, kind: 'default', label: '' });
+    last[d] = id;
+  });
+  const { sideBoxes: _s, nl: _n, ...rest } = base;
+  return normalize({ ...rest, rows: rows.map((boxes, r) => ({ id: `r${r + 1}`, boxes })), arrows });
+}
+
+/**
+ * Adds a list after an item: its top lines at the item's level, the rest
+ * under them. An empty item takes the first line itself.
+ */
+export function pasteItems(input: Chart, id: string, items: TextItem[]): { chart: Chart; boxId: string } {
+  let chart = normalize(input);
+  const start = indexChart(chart).boxById.get(id);
+  if (!start || !items.length) return { chart: input, boxId: id };
+  const last: string[] = [];
+  let boxId = id;
+  items.forEach((it, i) => {
+    const d = Math.min(it.depth, last.length);
+    if (i === 0 && !start.text.trim()) {
+      chart = updateBoxText(chart, id, it.text);
+      boxId = id;
+    } else {
+      const res = d === 0 ? addItemAfter(chart, last[0] ?? id, it.text) : addChildItem(chart, last[d - 1], it.text);
+      chart = res.chart;
+      boxId = res.boxId;
+    }
+    last.length = d;
+    last[d] = boxId;
+  });
+  return { chart, boxId };
+}
