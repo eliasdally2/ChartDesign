@@ -41,6 +41,14 @@ function loadSaved(): Chart {
   return sampleChart();
 }
 
+function saveChart(chart: Chart) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(chart));
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+
 function useFontsReady(): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -53,6 +61,22 @@ function useFontsReady(): boolean {
 }
 
 type Toast = { kind: 'info' | 'error'; text: string; detail?: string[] };
+
+function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener('change', on);
+    on();
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}
+
+/** iPhone or iPad (iPadOS Safari presents itself as a Mac with a touch screen). */
+const IS_IOS =
+  /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 export default function App() {
   const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(loadSaved);
@@ -67,6 +91,8 @@ export default function App() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
   const [busy, setBusy] = useState<string | null>(null);
+  /** Narrow windows (iPad Split View, phones) stack the halves top and bottom. */
+  const narrow = useMediaQuery('(max-width: 640px)');
 
   // Drop a selection that no longer exists (after undo, delete, …).
   useEffect(() => {
@@ -79,17 +105,24 @@ export default function App() {
     if (editing && !chart.rows.some((r) => r.boxes.some((b) => b.id === editing))) setEditing(null);
   }, [chart, selection, editing]);
 
-  // Autosave.
+  // Autosave, also right away when the page is hidden (tab switch, app switch on iPad).
+  const latest = useRef(chart);
+  latest.current = chart;
   useEffect(() => {
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(chart));
-      } catch {
-        /* storage full or unavailable */
-      }
-    }, 300);
+    const t = setTimeout(() => saveChart(chart), 300);
     return () => clearTimeout(t);
   }, [chart]);
+  useEffect(() => {
+    const flush = () => document.visibilityState === 'hidden' && saveChart(latest.current);
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    // Ask the browser not to clear the saved chart when space runs low.
+    navigator.storage?.persist?.().catch(() => {});
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -234,7 +267,7 @@ export default function App() {
             <rect x="12.5" y="15.5" width="8" height="5" rx="1.5" fill="none" stroke="#d1242f" strokeWidth="1.5" />
             <path d="M11 6.5v4M5.5 15.5v-5h11v5" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
-          ChartDesign
+          <span className="brand-text">ChartDesign</span>
         </div>
         <input
           className="chart-name"
@@ -244,10 +277,10 @@ export default function App() {
           onChange={(e) => apply((c) => ({ ...c, name: e.target.value }), 'name')}
         />
         <div className="toolbar">
-          <button type="button" className="ghost icon" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}>
+          <button type="button" className="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onClick={undo}>
             <Icon name="undo" />
           </button>
-          <button type="button" className="ghost icon" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}>
+          <button type="button" className="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canRedo} onClick={redo}>
             <Icon name="redo" />
           </button>
           <span className="divider" />
@@ -262,7 +295,7 @@ export default function App() {
               setFocusBox('n1');
             }}
           >
-            <Icon name="new" /> New
+            <Icon name="new" /> <span className="btn-text">New</span>
           </button>
           <button
             type="button"
@@ -270,12 +303,13 @@ export default function App() {
             title="Open a .md made here, a Mermaid .mmd file, or a .json chart"
             onClick={() => fileInput.current?.click()}
           >
-            <Icon name="open" /> Open
+            <Icon name="open" /> <span className="btn-text">Open</span>
           </button>
           <input
             ref={fileInput}
             type="file"
-            accept=".md,.markdown,.mmd,.mermaid,.txt,.json"
+            // iPad's file picker greys out files whose type it does not know (.mmd), so allow all there.
+            accept={IS_IOS ? undefined : '.md,.markdown,.mmd,.mermaid,.txt,.json'}
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -288,13 +322,18 @@ export default function App() {
       </header>
 
       <main
-        className="main"
+        className={`main${narrow ? ' stacked' : ''}`}
         ref={mainRef}
-        style={{ gridTemplateColumns: `${split}fr 6px ${1 - split}fr` }}
+        style={
+          narrow
+            ? { gridTemplateRows: `${split}fr 6px ${1 - split}fr`, gridTemplateColumns: '1fr' }
+            : { gridTemplateColumns: `${split}fr 6px ${1 - split}fr` }
+        }
         onPointerMove={(e) => {
           if (!dragging.current || !mainRef.current) return;
           const r = mainRef.current.getBoundingClientRect();
-          setSplit(Math.min(0.75, Math.max(0.25, (e.clientX - r.left) / r.width)));
+          const f = narrow ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+          setSplit(Math.min(0.75, Math.max(0.25, f)));
         }}
         onPointerUp={() => (dragging.current = false)}
         onPointerLeave={() => (dragging.current = false)}
@@ -326,9 +365,10 @@ export default function App() {
         <div
           className="splitter"
           role="separator"
-          aria-orientation="vertical"
+          aria-orientation={narrow ? 'horizontal' : 'vertical'}
           title="Drag to resize"
           onPointerDown={(e) => {
+            e.preventDefault();
             dragging.current = true;
             (e.target as HTMLElement).setPointerCapture(e.pointerId);
           }}
@@ -383,21 +423,29 @@ function DownloadMenu({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => {
+    const close = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', close);
+    document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', esc);
     return () => {
-      document.removeEventListener('mousedown', close);
+      document.removeEventListener('pointerdown', close);
       document.removeEventListener('keydown', esc);
     };
   }, [open]);
   return (
     <div className="menu" ref={ref}>
-      <button type="button" className="primary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} disabled={!!busy}>
-        <Icon name="download" /> {busy ? 'Preparing…' : 'Download'}
+      <button
+        type="button"
+        className="primary"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={busy ? 'Preparing…' : 'Download'}
+        onClick={() => setOpen(!open)}
+        disabled={!!busy}
+      >
+        <Icon name="download" /> <span className="btn-text">{busy ? 'Preparing…' : 'Download'}</span>
       </button>
       {open && (
         <div className="menu-list" role="menu">

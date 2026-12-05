@@ -1,0 +1,164 @@
+// Touch-screen pass at iPad sizes. Chromium stands in for Safari here, so this
+// checks layout and touch handling, not WebKit rendering.
+//   APP_URL=http://localhost:4173/ node e2e/ipad.cjs
+const { chromium } = require('playwright');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const APP_URL = process.env.APP_URL || 'http://localhost:4173/';
+const OUT_DIR = process.env.OUT_DIR || 'test-results';
+const SAFARI_IPAD_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+
+let failed = 0;
+const check = (ok, what) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failed++;
+};
+
+async function openAt(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    hasTouch: true,
+    isMobile: false,
+    userAgent: SAFARI_IPAD_UA,
+    deviceScaleFactor: 2,
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(APP_URL);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+  await page.waitForTimeout(300);
+  return { context, page, errors };
+}
+
+async function topbarFits(page) {
+  return page.evaluate(() => {
+    const bar = document.querySelector('.topbar');
+    const btns = [...bar.querySelectorAll('button')];
+    return bar.scrollWidth <= bar.clientWidth + 1 && btns.every((b) => b.getBoundingClientRect().right <= innerWidth + 1);
+  });
+}
+
+const inspectorTitle = (page) => page.locator('.insp-title').textContent();
+
+(async () => {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    // Portrait iPad (10th gen / Air).
+    {
+      const { context, page, errors } = await openAt(browser, 820, 1180);
+      check(await topbarFits(page), 'portrait: top bar fits');
+      const panes = await page.evaluate(() =>
+        [...document.querySelectorAll('.pane')].map((p) => Math.round(p.getBoundingClientRect().width)),
+      );
+      check(panes.length === 2 && panes.every((w) => w > 350), `portrait: two halves side by side (${panes})`);
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-portrait.png') });
+
+      const box = page.locator('.chart-svg [data-box]').nth(1);
+      await box.tap();
+      check((await inspectorTitle(page)) === 'Box', 'tap selects a box');
+
+      // Double tap edits in place.
+      await page.waitForTimeout(600);
+      await box.tap();
+      await box.tap();
+      const editor = page.locator('.inline-editor');
+      check(await editor.isVisible(), 'double tap opens the text editor');
+      check(await editor.evaluate((el) => el === document.activeElement), 'editor has focus');
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Tapped text');
+      await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 12 } });
+      check(!(await editor.isVisible()), 'tapping outside closes the editor');
+      check((await page.locator('.chart-svg text', { hasText: 'Tapped text' }).count()) === 1, 'typed text is drawn');
+      check((await inspectorTitle(page)) === 'Whole chart', 'tapping the background deselects');
+
+      // Arrows are easy to hit with a finger: tap a few px beside the line.
+      const pt = await page.evaluate(() => {
+        const hit = document.querySelector('.chart-svg polyline.hit');
+        const svg = hit.ownerSVGElement;
+        const pts = hit.points;
+        const a = pts.getItem(pts.numberOfItems - 2);
+        const b = pts.getItem(pts.numberOfItems - 1);
+        const m = svg.getScreenCTM();
+        const x = (a.x + b.x) / 2;
+        const y = (a.y + b.y) / 2;
+        return { x: m.a * x + m.e + 6, y: m.d * y + m.f };
+      });
+      await page.touchscreen.tap(pt.x, pt.y);
+      check((await inspectorTitle(page)) === 'Arrow', 'tap next to an arrow selects it');
+
+      // Pinch (Safari sends gesture events).
+      const before = await page.locator('.zoom-value').innerText();
+      await page.evaluate(() => {
+        const el = document.querySelector('.canvas-scroll');
+        el.dispatchEvent(new Event('gesturestart', { cancelable: true }));
+        const g = new Event('gesturechange', { cancelable: true });
+        g.scale = 1.5;
+        el.dispatchEvent(g);
+      });
+      await page.waitForTimeout(100);
+      const after = await page.locator('.zoom-value').innerText();
+      check(parseInt(after) > parseInt(before), `pinch zooms the chart (${before} → ${after})`);
+
+      // Download by touch.
+      await page.getByRole('button', { name: 'Download' }).tap();
+      const [dl] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('menuitem', { name: /^Markdown \(\.md\)\s*Exact/ }).tap(),
+      ]);
+      check(dl.suggestedFilename().endsWith('.md'), 'download works by touch');
+
+      // The menu closes when tapping elsewhere.
+      await page.getByRole('button', { name: 'Download' }).tap();
+      await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 12 } });
+      check((await page.locator('.menu-list').count()) === 0, 'menu closes on an outside tap');
+
+      check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
+      await context.close();
+    }
+
+    // Landscape iPad.
+    {
+      const { context, page, errors } = await openAt(browser, 1180, 820);
+      check(await topbarFits(page), 'landscape: top bar fits');
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-landscape.png') });
+      check(errors.length === 0, 'landscape: no page errors');
+      await context.close();
+    }
+
+    // iPad mini portrait.
+    {
+      const { context, page } = await openAt(browser, 744, 1133);
+      check(await topbarFits(page), 'iPad mini: top bar fits');
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-mini.png') });
+      await context.close();
+    }
+
+    // Split View: a narrow window stacks the halves.
+    {
+      const { context, page, errors } = await openAt(browser, 375, 820);
+      check(await topbarFits(page), 'narrow: top bar fits');
+      const stacked = await page.evaluate(() => {
+        const [a, b] = [...document.querySelectorAll('.pane')].map((p) => p.getBoundingClientRect());
+        return b.top >= a.bottom - 1 && a.width > 300 && b.width > 300;
+      });
+      check(stacked, 'narrow: editor above, chart below');
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-narrow.png') });
+      check(errors.length === 0, 'narrow: no page errors');
+      await context.close();
+    }
+  } catch (e) {
+    failed++;
+    console.error(e);
+  } finally {
+    await browser.close();
+  }
+  console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
+  process.exit(failed ? 1 : 0);
+})();

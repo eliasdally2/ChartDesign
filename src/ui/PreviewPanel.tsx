@@ -34,11 +34,15 @@ function renderPrim(p: Prim, key: number): ReactNode {
   return createElement(p.tag, props, p.text);
 }
 
+/** Two taps (or clicks) on the same thing within this many ms count as a double tap. */
+const DOUBLE_TAP_MS = 450;
+
 export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<'fit' | number>('fit');
   const [avail, setAvail] = useState({ w: 800, h: 600 });
+  const lastTap = useRef<{ id: string; t: number } | null>(null);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -51,6 +55,52 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   const fitScale = Math.max(0.25, Math.min(1.5, (avail.w - 48) / layout.width));
   const scale = zoom === 'fit' ? fitScale : zoom;
   const setScale = (s: number) => setZoom(Math.round(Math.max(0.25, Math.min(3, s)) * 100) / 100);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+
+  // Pinch to zoom the chart (Safari gesture events on iPad and Mac trackpads;
+  // Ctrl+wheel, which other browsers send for a trackpad pinch).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const clamp = (s: number) => Math.round(Math.max(0.25, Math.min(3, s)) * 100) / 100;
+    let start = 1;
+    const gStart = (e: Event) => {
+      e.preventDefault();
+      start = scaleRef.current;
+    };
+    const gChange = (e: Event) => {
+      e.preventDefault();
+      setZoom(clamp(start * (e as Event & { scale: number }).scale));
+    };
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setZoom(clamp(scaleRef.current * Math.exp(-e.deltaY / 200)));
+    };
+    el.addEventListener('gesturestart', gStart);
+    el.addEventListener('gesturechange', gChange);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      el.removeEventListener('gesturestart', gStart);
+      el.removeEventListener('gesturechange', gChange);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
+
+  /** True when this tap on `id` follows a tap on the same thing just before. */
+  const isDoubleTap = (id: string) => {
+    const now = Date.now();
+    const prev = lastTap.current;
+    const dbl = !!prev && prev.id === id && now - prev.t < DOUBLE_TAP_MS;
+    lastTap.current = dbl ? null : { id, t: now };
+    return dbl;
+  };
+
+  const deselect = () => {
+    select(null);
+    setEditing(null);
+  };
 
   const lines = scene.groups.find((g) => g.key === 'lines');
   const labelGroups = scene.groups.filter((g) => g.ref?.type === 'arrow');
@@ -59,138 +109,133 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   const selArrow = selection?.type === 'arrow' ? layout.arrows.find((a) => a.id === selection.id) : undefined;
   const editBox = editing ? layout.boxes.find((b) => b.id === editing) : undefined;
 
+  // Selection happens on click (a tap on a touch screen), so starting a
+  // scroll with a finger on the chart does not change the selection.
   return (
     <div className="preview">
       <Inspector chart={chart} apply={apply} selection={selection} select={select} setEditing={setEditing} />
       <div
         className="canvas-scroll"
         ref={scrollRef}
-        onMouseDown={(e) => {
+        onClick={(e) => {
           const t = e.target as HTMLElement;
-          if (t === e.currentTarget || t.classList.contains('canvas-inner')) {
-            select(null);
-            setEditing(null);
-          }
+          if (t === e.currentTarget || t.classList.contains('canvas-inner')) deselect();
         }}
       >
         <div className="canvas-inner">
-          <svg
-            className="chart-svg"
-            width={layout.width * scale}
-            height={layout.height * scale}
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-            role="img"
-            aria-label={`Flowchart: ${chart.name}`}
-          >
-            <rect
-              x={0}
-              y={0}
-              width={layout.width}
-              height={layout.height}
-              fill="#ffffff"
-              onMouseDown={() => {
-                select(null);
-                setEditing(null);
-              }}
-            />
-            {lines && <g>{lines.prims.map(renderPrim)}</g>}
-            {selArrow && (
-              <polyline
-                className="sel-arrow"
-                points={selArrow.points.map((p) => `${p.x},${p.y}`).join(' ')}
-                fill="none"
-              />
-            )}
-            {layout.arrows.map((a) => (
-              <polyline
-                key={`hit-${a.id}`}
-                className="hit"
-                points={a.points.map((p) => `${p.x},${p.y}`).join(' ')}
-                fill="none"
-                stroke="transparent"
-                strokeWidth={12}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                  setEditing(null);
-                  select({ type: 'arrow', id: a.id });
-                }}
-              >
-                <title>Arrow — click to change its type or label</title>
-              </polyline>
-            ))}
-            {labelGroups.map((g) => {
-              const a = layout.arrows.find((x) => x.id === g.ref!.id)!;
-              const lb = a.label!;
-              return (
-                <g
-                  key={g.key}
-                  className="hit-group"
-                  onMouseDown={(e) => {
+          <div className="chart-holder" style={{ width: layout.width * scale, height: layout.height * scale }}>
+            <svg
+              className="chart-svg"
+              width={layout.width * scale}
+              height={layout.height * scale}
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
+              role="img"
+              aria-label={`Flowchart: ${chart.name}`}
+            >
+              <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" onClick={deselect} />
+              {lines && <g>{lines.prims.map(renderPrim)}</g>}
+              {selArrow && (
+                <polyline
+                  className="sel-arrow"
+                  points={selArrow.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                  fill="none"
+                />
+              )}
+              {layout.arrows.map((a) => (
+                <polyline
+                  key={`hit-${a.id}`}
+                  className="hit"
+                  points={a.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  onClick={(e) => {
                     e.stopPropagation();
                     setEditing(null);
                     select({ type: 'arrow', id: a.id });
                   }}
-                  onDoubleClick={() => focusLabelInput()}
                 >
-                  <rect x={lb.x - 3} y={lb.y - 3} width={lb.width + 6} height={lb.height + 6} fill="transparent" />
-                  {g.prims.map(renderPrim)}
-                </g>
-              );
-            })}
-            {boxGroups.map((g) => (
-              <g
-                key={g.key}
-                className="hit-group"
-                data-box={g.ref!.id}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                  if (editing !== g.ref!.id) setEditing(null);
-                  select({ type: 'box', id: g.ref!.id });
-                }}
-                onDoubleClick={() => setEditing(g.ref!.id)}
-              >
-                {g.prims.map(renderPrim)}
-              </g>
-            ))}
-            {selBox && !editBox && (
-              <rect
-                className="sel-box"
-                x={selBox.x - 4}
-                y={selBox.y - 4}
-                width={selBox.width + 8}
-                height={selBox.height + 8}
-                rx={10}
-                fill="none"
-                pointerEvents="none"
+                  <title>Arrow: tap to change its type or label</title>
+                </polyline>
+              ))}
+              {labelGroups.map((g) => {
+                const a = layout.arrows.find((x) => x.id === g.ref!.id)!;
+                const lb = a.label!;
+                return (
+                  <g
+                    key={g.key}
+                    className="hit-group"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditing(null);
+                      select({ type: 'arrow', id: a.id });
+                      if (isDoubleTap(`label:${a.id}`)) focusLabelInput();
+                    }}
+                  >
+                    <rect x={lb.x - 3} y={lb.y - 3} width={lb.width + 6} height={lb.height + 6} fill="transparent" />
+                    {g.prims.map(renderPrim)}
+                  </g>
+                );
+              })}
+              {boxGroups.map((g) => {
+                const id = g.ref!.id;
+                return (
+                  <g
+                    key={g.key}
+                    className="hit-group"
+                    data-box={id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      select({ type: 'box', id });
+                      if (isDoubleTap(`box:${id}`)) setEditing(id);
+                      else if (editing !== id) setEditing(null);
+                    }}
+                  >
+                    {g.prims.map(renderPrim)}
+                  </g>
+                );
+              })}
+              {selBox && !editBox && (
+                <rect
+                  className="sel-box"
+                  x={selBox.x - 4}
+                  y={selBox.y - 4}
+                  width={selBox.width + 8}
+                  height={selBox.height + 8}
+                  rx={10}
+                  fill="none"
+                  pointerEvents="none"
+                />
+              )}
+            </svg>
+            {editBox && (
+              <InlineEditor
+                key={editBox.id}
+                text={chart.rows.flatMap((r) => r.boxes).find((b) => b.id === editBox.id)?.text ?? ''}
+                style={editBox.style}
+                scale={scale}
+                rect={editBox}
+                padTop={Math.max(0, editBox.textTop - editBox.y)}
+                onChange={(t) => apply((c) => updateBoxText(c, editBox.id, t), `text:${editBox.id}`)}
+                onDone={() => setEditing(null)}
               />
             )}
-            {editBox && (
-              <foreignObject x={editBox.x} y={editBox.y} width={editBox.width} height={editBox.height}>
-                <InlineEditor
-                  key={editBox.id}
-                  text={chart.rows.flatMap((r) => r.boxes).find((b) => b.id === editBox.id)?.text ?? ''}
-                  style={editBox.style}
-                  padTop={Math.max(0, editBox.textTop - editBox.y)}
-                  onChange={(t) => apply((c) => updateBoxText(c, editBox.id, t), `text:${editBox.id}`)}
-                  onDone={() => setEditing(null)}
-                />
-              </foreignObject>
-            )}
-          </svg>
+          </div>
         </div>
       </div>
       <div className="zoom" role="group" aria-label="Zoom">
-        <button type="button" className="ghost icon" title="Zoom out" onClick={() => setScale(scale / 1.2)}>
+        <button type="button" className="ghost icon" title="Zoom out" aria-label="Zoom out" onClick={() => setScale(scale / 1.2)}>
           <Icon name="zoom-out" />
         </button>
         <span className="zoom-value">{Math.round(scale * 100)}%</span>
-        <button type="button" className="ghost icon" title="Zoom in" onClick={() => setScale(scale * 1.2)}>
+        <button type="button" className="ghost icon" title="Zoom in" aria-label="Zoom in" onClick={() => setScale(scale * 1.2)}>
           <Icon name="zoom-in" />
         </button>
         <button
           type="button"
           className={`ghost icon${zoom === 'fit' ? ' on' : ''}`}
           title="Fit to width"
+          aria-label="Fit to width"
           onClick={() => setZoom('fit')}
         >
           <Icon name="fit" />
@@ -206,19 +251,28 @@ function focusLabelInput() {
   el?.select();
 }
 
+/**
+ * Text editor laid over a box on the chart. It is plain HTML on top of the
+ * SVG (not inside it), which keeps the on-screen keyboard and caret
+ * behaving on iPad Safari.
+ */
 function InlineEditor(props: {
   text: string;
   style: BoxStyle;
+  scale: number;
+  rect: { x: number; y: number; width: number; height: number };
   padTop: number;
   onChange: (t: string) => void;
   onDone: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
+  // Focus in a layout effect, still inside the tap that opened the editor:
+  // iPad Safari only shows the keyboard for focus given during a user action.
+  useLayoutEffect(() => {
     ref.current?.focus();
     ref.current?.select();
   }, []);
-  const s = props.style;
+  const { style: s, scale: k, rect } = props;
   return (
     <textarea
       ref={ref}
@@ -227,15 +281,21 @@ function InlineEditor(props: {
       aria-label="Box text"
       spellCheck
       style={{
+        left: rect.x * k,
+        top: rect.y * k,
+        width: rect.width * k,
+        height: Math.max(rect.height * k, s.fontSize * LINE_HEIGHT * k + 8),
         fontFamily: FONT_STACK,
-        fontSize: s.fontSize,
+        fontSize: s.fontSize * k,
         lineHeight: LINE_HEIGHT,
         fontWeight: s.bold ? 'bold' : 'normal',
         fontStyle: s.italic ? 'italic' : 'normal',
         color: s.textColor,
         background: s.fill,
-        paddingTop: props.padTop,
-        borderRadius: s.shape === 'rounded' ? 8 : 0,
+        paddingTop: props.padTop * k,
+        paddingLeft: 10 * k,
+        paddingRight: 10 * k,
+        borderRadius: s.shape === 'rounded' ? 8 * k : 0,
       }}
       onChange={(e) => props.onChange(e.target.value)}
       onBlur={props.onDone}
@@ -325,7 +385,7 @@ function Inspector({
           </button>
         </div>
         <span className="spacer" />
-        <button type="button" className="ghost small" onClick={() => setEditing(box.id)} title="Edit the text here (or double-click the box)">
+        <button type="button" className="ghost small" onClick={() => setEditing(box.id)} title="Edit the text here (or double-tap the box)">
           Edit text
         </button>
         <button type="button" className="ghost small" disabled={!custom} onClick={() => apply((c) => resetBoxStyle(c, box.id))} title="Back to the chart's default look">
@@ -392,7 +452,10 @@ function Inspector({
         <span className="stepper-value">{st.maxTextWidth}px</span>
       </label>
       <span className="spacer" />
-      <span className="hint">Click a box or arrow to style it · double-click a box to edit its text</span>
+      <span className="hint">
+        <span className="for-mouse">Click a box or arrow to style it · double-click a box to edit its text</span>
+        <span className="for-touch">Tap a box or arrow to style it · double-tap a box to edit its text · pinch to zoom</span>
+      </span>
     </div>
   );
 }

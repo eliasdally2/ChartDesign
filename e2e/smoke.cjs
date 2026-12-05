@@ -90,12 +90,12 @@ const check = (ok, msg) => {
 
   // Select an arrow in the preview and switch it to red.
   const hit = page.locator('.chart-svg polyline.hit').first();
-  await hit.dispatchEvent('mousedown');
+  await hit.dispatchEvent('click');
   await page.locator('.inspector').getByRole('radio', { name: /Red/ }).click();
   check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) > 0, 'arrow switched to red from the preview');
 
   // Undo / redo.
-  await page.locator('.canvas-scroll').click({ position: { x: 5, y: 5 } });
+  await page.locator('.canvas-scroll').click({ position: { x: 16, y: 12 } });
   await page.keyboard.press('Control+z');
   check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) === 0, 'undo reverts the red arrow');
   await page.keyboard.press('Control+Shift+z');

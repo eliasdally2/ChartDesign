@@ -102,8 +102,16 @@ export async function exportSvg(layout: Layout, chart: Chart, opts: ExportOption
   return new Blob([svg], { type: 'image/svg+xml' });
 }
 
+/** Safari (iPad included) refuses canvases larger than this many pixels. */
+const MAX_CANVAS_AREA = 16_000_000;
+const MAX_CANVAS_SIDE = 16_000;
+
 export async function exportPng(layout: Layout, chart: Chart, opts: ExportOptions & { scale?: number } = {}): Promise<Blob> {
-  const scale = opts.scale ?? 3;
+  const scale = Math.min(
+    opts.scale ?? 3,
+    Math.sqrt(MAX_CANVAS_AREA / (layout.width * layout.height)),
+    MAX_CANVAS_SIDE / Math.max(layout.width, layout.height),
+  );
   const svg = await svgWithFonts(layout, chart, opts);
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
@@ -119,6 +127,12 @@ export async function exportPng(layout: Layout, chart: Chart, opts: ExportOption
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    // Safari can draw an SVG image before its embedded fonts are ready; a
+    // second draw a moment later uses them.
+    await new Promise((r) => setTimeout(r, 120));
+    if (!opts.transparent) ctx.fillRect(0, 0, canvas.width, canvas.height);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'),
@@ -182,5 +196,7 @@ export function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  // Safari on iPad asks before downloading and reads the file only after the
+  // answer, so the link has to stay valid for a while.
+  setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
 }
