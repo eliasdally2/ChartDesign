@@ -6,6 +6,7 @@ import {
   addChildBox,
   emptyChart,
   insertRowAbove,
+  removeArrow,
   removeBox,
   removeRow,
   sampleChart,
@@ -17,6 +18,17 @@ import { computeLayout, METRICS, type Layout } from './layout';
 import { approxMeasure } from './text';
 
 const lay = (c: Chart) => computeLayout(c, approxMeasure);
+
+/** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`. */
+function mk(rows: string[][], arrows: [string, string, string?][]): Chart {
+  const c = emptyChart();
+  return {
+    ...c,
+    rows: rows.map((r, i) => ({ id: `r${i}`, boxes: r.map((id) => ({ id, text: id, style: {} })) })),
+    arrows: arrows.map(([from, to, label]) => ({ id: `${from}>${to}`, from, to, kind: 'default', label: label ?? '' })),
+  };
+}
+const order = (c: Chart) => c.rows.map((r) => r.boxes.map((b) => b.id));
 
 interface Rect {
   x: number;
@@ -236,11 +248,29 @@ describe('layout', () => {
     }
   });
 
-  it('holds the core rules on random charts with merges', () => {
-    for (let seed = 1; seed <= 150; seed++) {
+  it('holds the rules on random charts with merges', () => {
+    for (let seed = 1; seed <= 300; seed++) {
       const c = randomDag(seed);
-      checkInvariants(lay(c), c, { strictLabels: false });
+      checkInvariants(lay(c), c, { strictLabels: true });
     }
+  });
+
+  it('moves a merged box towards the middle of its parents, never away', () => {
+    const c = mk(
+      [['P1', 'P', 'P3'], ['d1', 'd2', 'd3', 'b']],
+      [['P1', 'd1'], ['P1', 'd2'], ['P1', 'd3'], ['P1', 'b'], ['P', 'b'], ['P3', 'b']],
+    );
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const x = new Map(L.boxes.map((b) => [b.id, b.cx]));
+    const want = (x.get('P1')! + x.get('P3')!) / 2;
+    expect(x.get('b')!).toBeLessThanOrEqual(x.get('P')! + 0.01);
+    expect(x.get('b')!).toBeGreaterThanOrEqual(want - 0.01);
+  });
+
+  it('keeps the label of a straight arrow off lines that cross its gap', () => {
+    const c = mk([['b0', 'b1', 'b2'], ['b3', 'b4']], [['b0', 'b3'], ['b2', 'b3'], ['b1', 'b4', 'label here']]);
+    checkInvariants(lay(c), c, { strictLabels: true });
   });
 
   it('keeps mirrored forks exact in random trees', () => {
@@ -270,6 +300,28 @@ describe('normalize', () => {
     c = addChildBox(c, 'n2', 'A2').chart; // n6
     expect(c.rows[2].boxes.map((b) => b.text)).toEqual(['A1', 'A2', 'B1']);
     expect(normalize(c)).toBe(c);
+  });
+
+  it('settles in one call, however deep the reordering goes', () => {
+    const c = mk(
+      [['P', 'Q'], ['a', 'b'], ['Y', 'X', 'Z'], ['V', 'W', 'U'], ['K', 'L', 'M2']],
+      [
+        ['Q', 'a'], ['P', 'b'], ['a', 'Y'], ['a', 'X'], ['b', 'X'], ['b', 'Z'],
+        ['Y', 'V'], ['Y', 'W'], ['X', 'W'], ['X', 'U'], ['V', 'K'], ['V', 'L'], ['W', 'L'], ['W', 'M2'],
+      ],
+    );
+    const n = normalize(c);
+    expect(normalize(n)).toBe(n);
+    for (let seed = 1; seed <= 200; seed++) {
+      const once = normalize(randomDag(seed));
+      expect(normalize(once)).toBe(once);
+    }
+  });
+
+  it('keeps a box that loses its parent where it was', () => {
+    const c = mk([['A'], ['B', 'X'], ['C', 'W', 'Y']], [['A', 'B'], ['B', 'C'], ['B', 'W'], ['X', 'Y']]);
+    expect(order(normalize(c))).toEqual([['A'], ['B', 'X'], ['C', 'W', 'Y']]);
+    expect(order(removeArrow(c, 'B>W'))).toEqual([['A'], ['B', 'X'], ['C', 'W', 'Y']]);
   });
 
   it('drops arrows that skip a row', () => {

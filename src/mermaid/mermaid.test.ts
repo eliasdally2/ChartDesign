@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildMarkdown, mermaidFromMarkdown } from '../export/markdown';
-import { addChildBox, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText } from '../model/ops';
+import {
+  addChildBox,
+  emptyChart,
+  sampleChart,
+  updateArrow,
+  updateBoxStyle,
+  updateBoxText,
+  updateDefaultBoxStyle,
+} from '../model/ops';
 import type { Chart } from '../model/types';
 import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
 
@@ -64,8 +72,10 @@ graph TD
     const text = (id: string) => chart.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!;
     expect(chart.rows.map((r) => r.boxes.map((b) => b.id))).toEqual([['A'], ['B'], ['C'], ['D', 'F', 'G'], ['E']]);
     expect(text('B').text).toBe('Hypothalamus');
-    expect(text('B').style.shape).toBeUndefined(); // rounded is the default
-    expect(text('C').style.shape).toBe('rect');
+    // Most boxes are written [square], so square is the chart's default.
+    expect(chart.settings.boxStyle.shape).toBe('rect');
+    expect(text('B').style.shape).toBe('rounded');
+    expect(text('C').style.shape).toBeUndefined();
     expect(text('A').style).toMatchObject({ fill: '#f9f', stroke: '#333', strokeWidth: 4 });
     expect(text('E').style.fill).toBe('#f96');
     expect(chart.arrows.find((a) => a.from === 'B')!.label).toBe('CRH');
@@ -84,6 +94,28 @@ graph TD
       ['positive', 'more'],
       ['negative', ''],
     ]);
+  });
+
+  it('keeps square corners as the default through a save and reopen', () => {
+    const c = updateDefaultBoxStyle(sampleChart(), { shape: 'rect' });
+    const back = fromMermaid(toMermaid(c)).chart;
+    expect(back.settings.boxStyle.shape).toBe('rect');
+    expect(back.rows.flatMap((r) => r.boxes).every((b) => b.style.shape === undefined)).toBe(true);
+  });
+
+  it('keeps %% inside quoted text', () => {
+    const c = updateBoxText(sampleChart(), 'n1', 'dose 100%% (max)');
+    expect(fromMermaid(toMermaid(c)).chart.rows[0].boxes[0].text).toBe('dose 100%% (max)');
+    const hand = fromMermaid('flowchart TD\n  A["50%% up"] --> B %% a real comment\n');
+    expect(hand.chart.rows[0].boxes[0].text).toBe('50%% up');
+    expect(hand.chart.rows[1].boxes[0].text).toBe('B');
+  });
+
+  it('decodes text codes once, and ignores impossible ones', () => {
+    expect(unescapeMermaidText(escapeMermaidText('#quot; and &amp;'))).toBe('#quot; and &amp;');
+    expect(unescapeMermaidText('&amp;amp;')).toBe('&amp;');
+    expect(unescapeMermaidText('a&#99999999;b')).toBe('a&#99999999;b');
+    expect(unescapeMermaidText('&#x3b1; #945; &#946;')).toBe('α α β');
   });
 
   it('rejects other diagram types', () => {

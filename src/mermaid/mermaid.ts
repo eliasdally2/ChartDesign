@@ -27,6 +27,8 @@ export const SYMBOL: Record<Exclude<ArrowKind, 'default'>, string> = { positive:
 export function escapeMermaidText(s: string): string {
   return s
     .replace(/#/g, '#35;')
+    // Only an & that would read as an entity (&amp;, &#946;); a plain "A & B" stays readable.
+    .replace(/&(?=#?\w+;)/g, '#38;')
     .replace(/"/g, '#quot;')
     .replace(/</g, '#60;')
     .replace(/>/g, '#62;')
@@ -58,7 +60,7 @@ export function toMermaid(chart: Chart): string {
   out.push('%%{init: {"flowchart": {"curve": "step"}}}%%');
   out.push('flowchart TD');
   out.push('%% Made with ChartDesign. The "%% cd:" lines keep the exact rows and settings; Mermaid ignores them.');
-  const meta = { name: c.name, settings: { ...c.settings, boxStyle: undefined } };
+  const meta = { name: c.name, shape: c.settings.boxStyle.shape, settings: { ...c.settings, boxStyle: undefined } };
   out.push(`%% cd:chart ${JSON.stringify(meta)}`);
   out.push(`%% cd:rows ${JSON.stringify(c.rows.map((r) => r.boxes.map((b) => b.id)))}`);
 
@@ -98,13 +100,30 @@ export interface ImportResult {
 
 const NAMED_ENTITIES: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', nbsp: ' ', apos: "'" };
 
+/**
+ * Decodes Mermaid's `#35;`/`#quot;` codes, HTML entities and `<br>`, all in a
+ * single pass so decoded text is never decoded again.
+ */
 export function unescapeMermaidText(s: string): string {
-  return s
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/#([a-z]+);/gi, (m, n) => NAMED_ENTITIES[n.toLowerCase()] ?? m)
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&([a-z]+);/gi, (m, n) => NAMED_ENTITIES[n.toLowerCase()] ?? m);
+  return s.replace(/<br\s*\/?>|&?#(\d+);|&#x([0-9a-f]+);|[#&]([a-z]+);/gi, (m, dec, hex, name) => {
+    if (dec !== undefined || hex !== undefined) {
+      const cp = dec !== undefined ? Number(dec) : parseInt(hex, 16);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    }
+    if (name !== undefined) return NAMED_ENTITIES[name.toLowerCase()] ?? m;
+    return '\n';
+  });
+}
+
+/** Cuts a `%%` comment off a line, but not `%%` inside "quoted text". */
+function stripComment(line: string): string {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === '%' && line[i + 1] === '%') return line.slice(0, i);
+  }
+  return line;
 }
 
 interface RawNode {
@@ -316,7 +335,7 @@ export function fromMermaid(src: string): ImportResult {
   // YAML front matter.
   text = text.replace(/^\s*---\n[\s\S]*?\n---\n/, '');
 
-  let meta: { name?: string; settings?: Partial<ChartSettings> } = {};
+  let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings> } = {};
   let metaRows: string[][] | undefined;
   for (const line of text.split('\n')) {
     const m = /^\s*%%\s*cd:(chart|rows)\s+(.*)$/.exec(line);
@@ -346,7 +365,7 @@ export function fromMermaid(src: string): ImportResult {
   };
 
   for (const rawLine of text.split('\n')) {
-    const line = rawLine.replace(/%%.*$/, '').trim();
+    const line = stripComment(rawLine).trim();
     if (!line) continue;
     for (const stmt of splitStatements(line)) {
       if (!sawHeader) {
@@ -449,10 +468,21 @@ export function fromMermaid(src: string): ImportResult {
     .forEach((n) => rowsIds[rowOf.get(n.id)!].push(n.id));
 
   /* styles */
+  // Default corners: saved by ChartDesign, else whatever most boxes use.
+  let shape = meta.shape;
+  if (shape !== 'rect' && shape !== 'rounded') {
+    let rect = 0;
+    let rounded = 0;
+    for (const n of nodes.values()) {
+      if (n.shape === 'rect') rect++;
+      else if (n.shape === 'rounded') rounded++;
+    }
+    shape = rect > rounded ? 'rect' : 'rounded';
+  }
   const settings: ChartSettings = {
     ...structuredClone(DEFAULT_SETTINGS),
     ...(meta.settings ?? {}),
-    boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...(classDefs.get('default') ?? {}) },
+    boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...(classDefs.get('default') ?? {}), shape },
   };
   const boxes = new Map<string, Box>();
   for (const n of nodes.values()) {

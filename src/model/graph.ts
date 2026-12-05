@@ -98,6 +98,7 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
   };
 
   const roots: string[] = [];
+  /** Anchor of each parentless box below row 0, keyed with its row. */
   const anchorOf = new Map<string, string>();
   const START = '\u0000start';
   chart.rows.forEach((row, r) => {
@@ -108,10 +109,14 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
         return;
       }
       const anchor = i > 0 ? rootOf(row.boxes[i - 1].id) : START;
+      // Right after the anchor's tree, and after any box of this same row that
+      // was already put there (so they keep their order). Parentless boxes of
+      // earlier rows with the same anchor sit further right in this row.
+      const key = `${r}|${anchor}`;
       let pos = anchor === START ? 0 : roots.indexOf(anchor) + 1;
-      while (pos < roots.length && anchorOf.get(roots[pos]) === anchor) pos++;
+      while (pos < roots.length && anchorOf.get(roots[pos]) === key) pos++;
       roots.splice(pos, 0, b.id);
-      anchorOf.set(b.id, anchor);
+      anchorOf.set(b.id, key);
     });
   });
   return { primary, children, roots };
@@ -144,8 +149,9 @@ export function normalize(input: Chart): Chart {
     chart = { ...chart, rows: chart.rows.filter((r) => r.boxes.length > 0) };
   }
   chart = cleanArrows(chart);
-  // Primary parents depend on the order of the row above, so settle twice.
-  for (let pass = 0; pass < 3; pass++) {
+  // Primary parents depend on the order of the row above, so each pass can
+  // settle one more row; repeat until nothing moves.
+  for (let pass = 0; pass < chart.rows.length + 2; pass++) {
     const idx = indexChart(chart);
     const forest = buildForest(chart, idx);
     const order: string[][] = chart.rows.map(() => []);

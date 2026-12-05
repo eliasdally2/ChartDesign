@@ -135,6 +135,8 @@ interface Item {
   key: number;
   lo: number;
   hi: number;
+  /** A box, the vertical line into or out of a box, or a label. */
+  what: 'box' | 'line' | 'label';
 }
 
 type Contour = Map<number, [number, number]>;
@@ -231,16 +233,16 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
     for (const b of row.boxes) {
       const r = rowOf(b.id);
       const w = widthOf(b.id);
-      const list: Item[] = [{ key: boxKey(r), lo: -w / 2, hi: w / 2 }];
-      if (idx.incoming.get(b.id)!.length) list.push({ key: gapKey(r - 1), lo: -M.lineClear, hi: M.lineClear });
-      if (idx.outgoing.get(b.id)!.length) list.push({ key: gapKey(r), lo: -M.lineClear, hi: M.lineClear });
+      const list: Item[] = [{ key: boxKey(r), lo: -w / 2, hi: w / 2, what: 'box' }];
+      if (idx.incoming.get(b.id)!.length) list.push({ key: gapKey(r - 1), lo: -M.lineClear, hi: M.lineClear, what: 'line' });
+      if (idx.outgoing.get(b.id)!.length) list.push({ key: gapKey(r), lo: -M.lineClear, hi: M.lineClear, what: 'line' });
       items.set(b.id, list);
     }
   }
   for (const info of labels.values()) {
     const r = rowOf(info.arrow.from);
     const [lo, hi] = labelExtent(info);
-    items.get(info.owner)!.push({ key: gapKey(r), lo, hi });
+    items.get(info.owner)!.push({ key: gapKey(r), lo, hi, what: 'label' });
   }
 
   const offset = new Map<string, number>();
@@ -300,6 +302,8 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
     tracks: number;
     trackOf: Map<string, number>; // source box -> track
     lone: Set<string>; // arrow ids drawn as one straight line
+    /** Straight arrows crossed by another arrow's horizontal run: label goes below the runs. */
+    crossed: Set<string>;
     s1Need: number;
     s2Need: number;
     wholeNeed: number;
@@ -336,17 +340,23 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
         trackOf.set(src, t);
       });
 
+    const crossed = new Set<string>();
+    for (const id of lone) {
+      const lx = x.get(chart.arrows.find((a) => a.id === id)!.from)!;
+      if ([...groups.values()].some((g) => g.lo + EPS < lx && lx < g.hi - EPS)) crossed.add(id);
+    }
+
     let s1Need = 0;
     let s2Need = 0;
     let wholeNeed = 0;
     for (const list of stacks.values()) {
       if (rowOf(list[0].arrow.from) !== r) continue;
       const need = stackHeight(list) + 2 * M.labelPadY;
-      if (list.some((l) => lone.has(l.arrow.id))) wholeNeed = Math.max(wholeNeed, need);
+      if (list.some((l) => lone.has(l.arrow.id) && !crossed.has(l.arrow.id))) wholeNeed = Math.max(wholeNeed, need);
       else if (list[0].mode === 'S1') s1Need = Math.max(s1Need, need);
       else s2Need = Math.max(s2Need, need);
     }
-    gaps.push({ tracks: trackSpans.length, trackOf, lone, s1Need, s2Need, wholeNeed });
+    gaps.push({ tracks: trackSpans.length, trackOf, lone, crossed, s1Need, s2Need, wholeNeed });
   }
 
   let gapHeight = M.minRowGap;
@@ -433,8 +443,8 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
     const r = rowOf(first.arrow.from);
     const reg = regions.get(r)!;
     const gap = gaps[r];
-    const isLone = list.some((l) => gap.lone.has(l.arrow.id));
-    const span = isLone ? reg.whole : first.mode === 'S1' ? reg.s1 : reg.s2;
+    const isWhole = list.some((l) => gap.lone.has(l.arrow.id) && !gap.crossed.has(l.arrow.id));
+    const span = isWhole ? reg.whole : first.mode === 'S1' ? reg.s1 : reg.s2;
     const lineX = x.get(first.owner)!;
     let top = (span[0] + span[1]) / 2 - stackHeight(list) / 2;
     for (const info of list) {
@@ -532,8 +542,8 @@ function centreMergeChildren(
       const primary = forest.primary.get(b.id)!;
       if (forest.children.get(primary)!.length !== 1) continue;
       const want = (x.get(parents[0])! + x.get(parents[parents.length - 1])!) / 2;
-      let delta = want - x.get(b.id)!;
-      if (Math.abs(delta) < EPS) continue;
+      const raw = want - x.get(b.id)!;
+      if (Math.abs(raw) < EPS) continue;
 
       const subtree = new Set<string>();
       const collect = (id: string) => {
@@ -544,12 +554,16 @@ function centreMergeChildren(
 
       const ext = new Map<number, [number, number]>();
       for (const id of subtree) for (const it of items.get(id)!) addExtent(ext, it.key, x.get(id)! + it.lo, x.get(id)! + it.hi);
+      const parentGap = gapKey(idx.rowOf.get(b.id)! - 1);
       let lowest = -Infinity;
       let highest = Infinity;
       for (const [id, list] of items) {
         if (subtree.has(id)) continue;
         const ux = x.get(id)!;
+        const isParent = parents.includes(id);
         for (const it of list) {
+          // The parents' lines down to this box join it; they are not in the way.
+          if (isParent && it.key === parentGap && it.what === 'line') continue;
           const e = ext.get(it.key);
           if (!e) continue;
           const g = gapFor(it.key);
@@ -557,8 +571,10 @@ function centreMergeChildren(
           else highest = Math.min(highest, ux + it.lo - g - e[1]);
         }
       }
-      delta = Math.min(Math.max(delta, lowest), highest);
-      if (lowest > highest || Math.abs(delta) < EPS) continue;
+      if (lowest > highest) continue;
+      const delta = Math.min(Math.max(raw, lowest), highest);
+      // Move towards the middle as far as there is room; never away from it or past it.
+      if (raw > 0 ? delta < EPS || delta > raw + EPS : delta > -EPS || delta < raw - EPS) continue;
       for (const id of subtree) x.set(id, x.get(id)! + delta);
     }
   }
