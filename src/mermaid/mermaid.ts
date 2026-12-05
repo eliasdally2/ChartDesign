@@ -23,6 +23,7 @@ import {
   type BoxStyle,
   type Chart,
   type ChartSettings,
+  type NaturalText,
   type SideBox,
 } from '../model/types';
 
@@ -85,6 +86,10 @@ export function toMermaid(chart: Chart): string {
   if (joined.length) {
     // Box id -> label and type of the line where arrows join into it.
     out.push(`%% cd:join ${JSON.stringify(Object.fromEntries(joined.map((b) => [b.id, [b.join!.label, b.join!.kind]])))}`);
+  }
+  if (c.nl?.text.trim()) {
+    // The Natural language tab's lines, rows and directions set by hand.
+    out.push(`%% cd:nl ${JSON.stringify(c.nl)}`);
   }
 
   const allBoxes: Box[] = [...c.rows.flatMap((r) => r.boxes), ...sides];
@@ -362,13 +367,15 @@ export function fromMermaid(src: string): ImportResult {
   let metaRows: string[][] | undefined;
   let metaSide: Record<string, [string, string, ArrowKind?]> = {};
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
+  let metaNL: NaturalText | undefined;
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
       else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
       else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
+      else if (m[1] === 'nl') metaNL = readNL(JSON.parse(m[2]));
       else metaSide = JSON.parse(m[2]) ?? {};
     } catch {
       warnings.push('Some ChartDesign settings in the file could not be read and were skipped.');
@@ -611,8 +618,30 @@ export function fromMermaid(src: string): ImportResult {
     settings,
     ...(sideBoxes.length ? { sideBoxes } : {}),
     ...(typeof meta.texts === 'string' && meta.texts.trim() ? { textList: meta.texts } : {}),
+    ...(metaNL ? { nl: metaNL } : {}),
   });
   return { chart, warnings };
+}
+
+/** The saved Natural language lines, or nothing if they are not in the expected shape. */
+function readNL(v: unknown): NaturalText | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.text !== 'string' || typeof o.sig !== 'string') return undefined;
+  const rows: Record<string, number> = {};
+  if (o.rows && typeof o.rows === 'object') {
+    for (const [k, r] of Object.entries(o.rows)) if (typeof r === 'number' && Number.isFinite(r) && r >= 0) rows[k] = Math.floor(r);
+  }
+  const dirs: Record<string, 'up' | 'down'> = {};
+  if (o.dirs && typeof o.dirs === 'object') {
+    for (const [k, d] of Object.entries(o.dirs)) if (d === 'up' || d === 'down') dirs[k] = d;
+  }
+  return {
+    text: o.text,
+    ...(Object.keys(rows).length ? { rows } : {}),
+    ...(Object.keys(dirs).length ? { dirs } : {}),
+    sig: o.sig,
+  };
 }
 
 /**

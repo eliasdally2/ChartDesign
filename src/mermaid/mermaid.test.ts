@@ -13,6 +13,7 @@ import {
   updateJoin,
   updateSideBoxKind,
 } from '../model/ops';
+import { buildFromNL, nlInSync, pairKey } from '../model/nl';
 import type { Chart } from '../model/types';
 import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
 
@@ -96,6 +97,23 @@ describe('mermaid', () => {
     // A label for arrows that no longer join is dropped.
     const lone = fromMermaid(code.replace(/\n.*n4 --> n5.*\n/, '\n'));
     expect(lone.chart.rows.flatMap((r) => r.boxes).some((b) => b.join)).toBe(false);
+  });
+
+  it('keeps the Natural language lines, and still notices code edited by hand', () => {
+    const text = 'a → (stimulate: "quoted" | piped) b\n// note %% with marks\nc → b\nx → c';
+    const c = buildFromNL(text, { rows: { x: 3 }, dirs: { [pairKey('c', 'b')]: 'down' } }, emptyChart()).chart!;
+    const code = toMermaid(c);
+    expect(code.split('\n').filter((l) => l.startsWith('%% cd:nl'))).toHaveLength(1);
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(back.chart.nl).toEqual(c.nl);
+    expect(nlInSync(back.chart)).toBe(true);
+    // An arrow label changed in the code: the lines no longer match the chart.
+    const edited = fromMermaid(code.replace('#124; piped"|', '#124; blocked"|'));
+    expect(edited.chart.arrows.find((a) => a.kind === 'positive')!.label).toBe('"quoted" | blocked');
+    expect(nlInSync(edited.chart)).toBe(false);
+    // Not in the expected shape: left out.
+    expect(fromMermaid(`${code}\n%% cd:nl {"text": 3}`).chart.nl).toBeUndefined();
   });
 
   it('keeps linkStyle colours when invisible links come first', () => {

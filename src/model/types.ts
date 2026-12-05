@@ -79,6 +79,17 @@ export interface ChartSettings {
   maxLabelWidth: number;
 }
 
+/** The chart as plain lines (the Natural language tab), with what was set by hand. */
+export interface NaturalText {
+  text: string;
+  /** Rows set by hand, by box (lower-case text), counted from 0. */
+  rows?: Record<string, number>;
+  /** Directions set by hand, by connection ("tail → head", lower-case). */
+  dirs?: Record<string, 'down' | 'up'>;
+  /** What the lines described when the chart was last built from them. */
+  sig: string;
+}
+
 export interface Chart {
   version: 1;
   name: string;
@@ -89,6 +100,8 @@ export interface Chart {
   textList?: string;
   /** Boxes pointing at arrow labels (at most one per arrow). */
   sideBoxes?: SideBox[];
+  /** The lines of the Natural language tab, once used. */
+  nl?: NaturalText;
 }
 
 export const ARROW_COLORS: Record<ArrowKind, string> = {
