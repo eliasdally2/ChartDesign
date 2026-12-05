@@ -1,4 +1,4 @@
-import { indexChart, joinOf, normalize, orderedParents } from './graph';
+import { indexChart, joinOf, normalize, orderedParents, sideLevels } from './graph';
 import {
   CATEGORY_COLORS,
   cleanLine,
@@ -194,7 +194,16 @@ function bridgeOver(chart: Chart, gone: Set<string>): Pick<Chart, 'arrows' | 'si
  * the boxes above and below are joined up.
  */
 export function removeBox(chart: Chart, boxId: string): Chart {
-  if (isSideBox(chart, boxId)) return { ...chart, sideBoxes: chart.sideBoxes!.filter((s) => s.id !== boxId) };
+  if (isSideBox(chart, boxId)) {
+    // Boxes pointing at it now point at what it pointed at.
+    const gone = chart.sideBoxes!.find((s) => s.id === boxId)!;
+    const sideBoxes = chart.sideBoxes!.filter((s) => s.id !== boxId).map((s) => {
+      if (s.target !== boxId) return s;
+      const { target: _t, ...rest } = s;
+      return gone.target ? { ...rest, target: gone.target } : rest;
+    });
+    return { ...chart, sideBoxes };
+  }
   const row = chart.rows.find((r) => r.boxes.some((b) => b.id === boxId));
   if (row && row.boxes.length === 1 && chart.rows.length > 1) return removeRow(chart, chart.rows.indexOf(row));
   let rows = chart.rows.map((r) => ({ ...r, boxes: r.boxes.filter((b) => b.id !== boxId) }));
@@ -456,13 +465,70 @@ export function removeJoin(chart: Chart, boxId: string): Chart {
 
 /* ---------- label boxes ---------- */
 
-/** Adds a box beside an arrow's label, pointing at it. One per arrow. */
-export function addSideBox(chart: Chart, arrowId: string, text = ''): { chart: Chart; boxId: string } {
-  const existing = chart.sideBoxes?.find((s) => s.arrowId === arrowId);
-  if (existing) return { chart, boxId: existing.id };
+/**
+ * Adds a box beside an arrow's label, pointing at the label, or (with
+ * `target`) at another label box of that arrow, one column further out.
+ */
+export function addSideBox(chart: Chart, arrowId: string, text = '', target?: string): { chart: Chart; boxId: string } {
   if (!chart.arrows.some((a) => a.id === arrowId)) return { chart, boxId: '' };
-  const box: SideBox = { ...newBox(chart, text), arrowId, kind: 'default' };
-  return { chart: { ...chart, sideBoxes: [...(chart.sideBoxes ?? []), box] }, boxId: box.id };
+  if (target && !chart.sideBoxes?.some((s) => s.id === target && s.arrowId === arrowId)) return { chart, boxId: '' };
+  const box: SideBox = { ...newBox(chart, text), arrowId, kind: 'default', ...(target ? { target } : {}) };
+  const list = chart.sideBoxes ?? [];
+  // Right after what it points at and the boxes already pointing there, so it is drawn below them.
+  let at = list.length;
+  if (target) {
+    const inTree = new Set([target]);
+    for (const s of list) if (s.target && inTree.has(s.target)) inTree.add(s.id);
+    at = Math.max(...list.map((s, i) => (inTree.has(s.id) ? i + 1 : 0)));
+  }
+  return { chart: { ...chart, sideBoxes: [...list.slice(0, at), box, ...list.slice(at)] }, boxId: box.id };
+}
+
+/** The label boxes of an arrow as a tree from the label: each with its depth, column and the nearest column it may take. */
+export function sideTree(chart: Chart, arrowId: string): { box: SideBox; depth: number; level: number; min: number }[] {
+  const list = (chart.sideBoxes ?? []).filter((s) => s.arrowId === arrowId);
+  const levels = sideLevels(list);
+  const out: { box: SideBox; depth: number; level: number; min: number }[] = [];
+  const walk = (target: string | undefined, depth: number) => {
+    for (const s of list) {
+      if ((s.target ?? undefined) !== target) continue;
+      out.push({ box: s, depth, level: levels.get(s.id)!, min: target ? levels.get(target)! + 1 : 1 });
+      walk(s.id, depth + 1);
+    }
+  };
+  walk(undefined, 0);
+  return out;
+}
+
+/**
+ * Moves a label box `delta` columns further out (or nearer), with every box
+ * pointing at it, directly or through others, so the chain keeps its shape.
+ * Never nearer than one column beyond what it points at.
+ */
+export function shiftSideBoxLevel(chart: Chart, boxId: string, delta: number): Chart {
+  const box = chart.sideBoxes?.find((s) => s.id === boxId);
+  if (!box) return chart;
+  const tree = sideTree(chart, box.arrowId);
+  const me = tree.find((n) => n.box.id === boxId)!;
+  const to = Math.max(me.min, me.level + delta);
+  const d = to - me.level;
+  if (!d) return chart;
+  const moved = new Set([boxId]);
+  for (const n of tree) if (n.box.target && moved.has(n.box.target)) moved.add(n.box.id);
+  const levelOf = new Map(tree.map((n) => [n.box.id, n.level]));
+  const next = chart.sideBoxes!.map((s) => (moved.has(s.id) ? { ...s, level: levelOf.get(s.id)! + d } : s));
+  // Keep a level only where it is not simply one beyond what the box points at.
+  const levels = sideLevels(next.filter((s) => s.arrowId === box.arrowId));
+  return {
+    ...chart,
+    sideBoxes: next.map((s) => {
+      if (s.arrowId !== box.arrowId || s.level === undefined) return s;
+      const base = s.target ? levels.get(s.target)! + 1 : 1;
+      if (s.level !== base) return s;
+      const { level: _l, ...rest } = s;
+      return rest;
+    }),
+  };
 }
 
 /** Changes the type (colour) of a label box's short arrow. */

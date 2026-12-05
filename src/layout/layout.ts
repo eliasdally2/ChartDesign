@@ -20,7 +20,7 @@
  *  - where arrows into one box run together, the joined stretch can carry a
  *    label of its own, beside that stretch; a green or red one colours it
  */
-import { buildForest, indexChart, joinOf, normalize, orderedParents, type ChartIndex, type Forest } from '../model/graph';
+import { buildForest, indexChart, joinOf, normalize, orderedParents, sideLevels, type ChartIndex, type Forest } from '../model/graph';
 import {
   ARROW_COLORS,
   resolveBoxStyle,
@@ -66,6 +66,8 @@ export const METRICS = {
   /** Space between its tip and the line, when the arrow has no label. */
   lineTip: 3,
   sideMinBoxWidth: 60,
+  /** Space between label boxes stacked one above the other in a chain. */
+  sideStackGap: 8,
   /** Space between the chart and the nearest feedback loop. */
   loopGap: 22,
   /** Depth of a loop's first lane below the box it leaves. */
@@ -103,6 +105,10 @@ export interface LaidBox {
   textTop: number;
   /** Set on a label box: the arrow whose label it points at. */
   labelFor?: string;
+  /** Set on a label box in a chain: the label box it points at. */
+  pointsAt?: string;
+  /** Set on a label box: its column out from the label (1 = next to it). */
+  level?: number;
 }
 
 export type Side = 'left' | 'right';
@@ -146,13 +152,15 @@ export interface LaidArrow {
   line?: LineStyle;
 }
 
-/** The short arrow from a label box to its label. */
+/** The short arrow from a label box to its label, or to the label box it points at. */
 export interface LaidPointer {
   boxId: string;
   arrowId: string;
+  /** The label box it points at; absent when it points at the label. */
+  target?: string;
   kind: ArrowKind;
   color: string;
-  /** Tail at the label box, tip at the label. */
+  /** Tail at the label box, tip at the label (or at the box it points at). */
   points: Pt[];
 }
 
@@ -249,12 +257,25 @@ export interface Layout {
 
 type LabelMode = 'S1' | 'S2' | 'whole';
 
-interface SideInfo {
+/** A label box, with the label boxes pointing at it. */
+interface SideNode {
   box: SideBox;
   style: BoxStyle;
   lines: string[];
   width: number;
   height: number;
+  /** Column out from the label, 1 = next to it. */
+  level: number;
+  kids: SideNode[];
+  /** Height of the box or of everything pointing at it, stacked, whichever is taller. */
+  band: number;
+}
+
+/** An arrow's label boxes: a tree growing outward from the label, one column per level. */
+interface SideInfo {
+  roots: SideNode[];
+  /** Width of each column (index 0 = level 1), border included. */
+  colWidth: number[];
 }
 
 /** An arrow's label and its label box, which are always placed together. */
@@ -269,7 +290,7 @@ interface LabelInfo {
   width: number;
   height: number;
   fontSize: number;
-  sideBox?: SideInfo;
+  chain?: SideInfo;
   /** How far the label and its box reach out from the line. */
   reach: number;
   /** Height of the label or its box, whichever is taller. */
@@ -381,8 +402,10 @@ function wantedSides({ layout, units }: Pass): Map<string, Side> | null {
 /** Distance from the line to the tip of a label box's arrow. */
 const tipOffset = (labelWidth: number) => (labelWidth > 0 ? M.labelOffset + labelWidth + M.sideTipGap : M.lineTip);
 
-/** Sizes an arrow's label and label box. */
-function measureUnit(a: Arrow, sb: SideBox | undefined, chart: Chart, measure: Measure) {
+const stackOf = (nodes: SideNode[]) => nodes.reduce((h, n) => h + n.band, 0) + Math.max(0, nodes.length - 1) * M.sideStackGap;
+
+/** Sizes an arrow's label and its label boxes. */
+function measureUnit(a: Arrow, sbs: SideBox[], chart: Chart, measure: Measure) {
   const { settings } = chart;
   const labelFont: FontSpec = { size: settings.labelFontSize, bold: false, italic: false };
   const text = a.label.trim();
@@ -392,18 +415,40 @@ function measureUnit(a: Arrow, sb: SideBox | undefined, chart: Chart, measure: M
   const width = symW + (symW && lines.length ? M.symbolGap : 0) + textWidth;
   const height = Math.max(symW, lines.length * labelFont.size * LINE_HEIGHT);
   let reach = width > 0 ? M.labelOffset + width : 0;
-  let sideBox: SideInfo | undefined;
-  if (sb) {
-    const style = resolveBoxStyle(sb, settings, chart.categories);
-    const font: FontSpec = { size: style.fontSize, bold: style.bold, italic: style.italic };
-    const textW = Math.max(M.sideMinBoxWidth - 2 * M.padX, balancedWidth(sb.text, settings.maxLabelWidth, font, measure));
-    const blines = wrapText(sb.text, textW + 0.01, font, measure);
-    const bw = Math.ceil(textW + 2 * M.padX);
-    const bh = Math.ceil(blines.length * font.size * LINE_HEIGHT + 2 * M.padY);
-    sideBox = { box: sb, style, lines: blines, width: bw, height: bh };
-    reach = tipOffset(width) + M.sideArrowLen + bw + style.strokeWidth;
+  let unitHeight = height;
+  let chain: SideInfo | undefined;
+  if (sbs.length) {
+    const levels = sideLevels(sbs);
+    const nodes = new Map<string, SideNode>();
+    for (const sb of sbs) {
+      const style = resolveBoxStyle(sb, settings, chart.categories);
+      const font: FontSpec = { size: style.fontSize, bold: style.bold, italic: style.italic };
+      const textW = Math.max(M.sideMinBoxWidth - 2 * M.padX, balancedWidth(sb.text, settings.maxLabelWidth, font, measure));
+      const blines = wrapText(sb.text, textW + 0.01, font, measure);
+      const bw = Math.ceil(textW + 2 * M.padX);
+      const bh = Math.ceil(blines.length * font.size * LINE_HEIGHT + 2 * M.padY);
+      nodes.set(sb.id, { box: sb, style, lines: blines, width: bw, height: bh, level: levels.get(sb.id)!, kids: [], band: bh });
+    }
+    const roots: SideNode[] = [];
+    for (const sb of sbs) {
+      const n = nodes.get(sb.id)!;
+      const t = sb.target ? nodes.get(sb.target) : undefined;
+      (t ? t.kids : roots).push(n);
+    }
+    const band = (n: SideNode): number => {
+      n.kids.forEach(band);
+      n.band = Math.max(n.height, stackOf(n.kids));
+      return n.band;
+    };
+    roots.forEach(band);
+    const colWidth: number[] = [];
+    for (const n of nodes.values()) colWidth[n.level - 1] = Math.max(colWidth[n.level - 1] ?? 0, n.width + n.style.strokeWidth);
+    for (let i = 0; i < colWidth.length; i++) colWidth[i] ??= 0;
+    chain = { roots, colWidth };
+    reach = tipOffset(width) + colWidth.reduce((w, c) => w + M.sideArrowLen + c, 0);
+    unitHeight = Math.max(height, stackOf(roots));
   }
-  return { lines, width, height, fontSize: labelFont.size, sideBox, reach, unitHeight: Math.max(height, sideBox?.height ?? 0) };
+  return { lines, width, height, fontSize: labelFont.size, chain, reach, unitHeight };
 }
 
 function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): Pass {
@@ -441,12 +486,13 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   /* ---------- 2. labels: size, which stretch of line, which side ---------- */
   const loopIds = new Set(idx.loops.map((a) => a.id));
   const structural = chart.arrows.filter((a) => !loopIds.has(a.id));
-  const sideByArrow = new Map((chart.sideBoxes ?? []).map((s) => [s.arrowId, s]));
+  const sideByArrow = new Map<string, SideBox[]>();
+  for (const sb of chart.sideBoxes ?? []) sideByArrow.set(sb.arrowId, [...(sideByArrow.get(sb.arrowId) ?? []), sb]);
   const labels = new Map<string, LabelInfo>();
   const loopLabels = new Map<string, LabelInfo>();
   for (const a of chart.arrows) {
-    const sb = sideByArrow.get(a.id);
-    if (a.kind === 'default' && !a.label.trim() && !sb) continue;
+    const sb = sideByArrow.get(a.id) ?? [];
+    if (a.kind === 'default' && !a.label.trim() && !sb.length) continue;
     const m = measureUnit(a, sb, chart, measure);
     if (loopIds.has(a.id)) {
       loopLabels.set(a.id, { arrow: a, mode: 'whole', side: 'right', owner: '', ...m });
@@ -490,7 +536,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       // `from` sets the gap the label sits in (the gap above `to`).
       const [from, to] = j.edge === 'bottom' ? [b.id, j.arrows[0].to] : [neighbour?.from ?? b.id, b.id];
       const pseudo: Arrow = { id, from, to, kind, label: b.join.label };
-      const m = measureUnit(pseudo, undefined, chart, measure);
+      const m = measureUnit(pseudo, [], chart, measure);
       if (m.width === 0) continue;
       const mode: LabelMode = plan.stub ? 'whole' : j.edge === 'bottom' ? 'S1' : 'S2';
       plan.info = { arrow: pseudo, mode, side: sides.get(id) ?? 'right', owner: b.id, ...m };
@@ -902,8 +948,8 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const putUnit = (info: LabelInfo, lineX: number, cy: number, loop: boolean) => {
     const placed = placeUnit(info, lineX, cy);
     if (placed.label) labelled.get(info.arrow.id)!.label = placed.label;
-    if (placed.box) sideBoxes.push(placed.box);
-    if (placed.pointer) pointers.push(placed.pointer);
+    sideBoxes.push(...placed.boxes);
+    pointers.push(...placed.pointers);
     units.push({ arrowId: info.arrow.id, side: info.side, lineX, fixed: loop || !!info.fixed });
   };
   for (const list of stacks.values()) {
@@ -1083,45 +1129,89 @@ function placeLabel(info: LabelInfo, lineX: number, cy: number): LaidLabel {
 }
 
 /**
- * Places a label beside its line and its label box beyond it, further out,
- * with a short horizontal arrow from the box to the label (or to the line,
- * when the arrow has no label).
+ * Places a label beside its line and its label boxes beyond it, further out:
+ * boxes pointing at the label in the first column, boxes pointing at those in
+ * the next, and so on. Each box sits level with the middle of the boxes
+ * pointing at it, and their short arrows run inward along horizontal and
+ * vertical lines into the side of the box (or the label) they point at.
  */
-function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLabel; box?: LaidBox; pointer?: LaidPointer } {
+function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLabel; boxes: LaidBox[]; pointers: LaidPointer[] } {
   const label = info.width > 0 ? placeLabel(info, lineX, cy) : undefined;
-  const sb = info.sideBox;
-  if (!sb) return { label };
+  const side = info.chain;
+  if (!side) return { label, boxes: [], pointers: [] };
   const dir = info.side === 'right' ? 1 : -1;
   const tipX = lineX + dir * tipOffset(info.width);
-  const tailX = tipX + dir * M.sideArrowLen;
-  const near = tailX + (dir * sb.style.strokeWidth) / 2;
-  const bx = dir > 0 ? near : near - sb.width;
-  const lh = sb.style.fontSize * LINE_HEIGHT;
-  const box: LaidBox = {
-    id: sb.box.id,
-    row: -1,
-    x: bx,
-    y: cy - sb.height / 2,
-    width: sb.width,
-    height: sb.height,
-    cx: bx + sb.width / 2,
-    style: sb.style,
-    lines: sb.lines,
-    lineHeight: lh,
-    textTop: cy - (sb.lines.length * lh) / 2,
-    labelFor: info.arrow.id,
+  // Inner edge of each column (the side facing the label).
+  const inner: number[] = [];
+  let at = tipX + dir * M.sideArrowLen;
+  side.colWidth.forEach((w, i) => {
+    inner[i] = at;
+    at += dir * (w + M.sideArrowLen);
+  });
+  const boxes: LaidBox[] = [];
+  const pointers: LaidPointer[] = [];
+  /** Where an arrow into it ends, and the x of the channel its feeders come down. */
+  const point = (n: SideNode, ncy: number, tip: { x: number; chan: number; target?: string }) => {
+    const sb = n.style.strokeWidth;
+    const near = inner[n.level - 1] + (dir * sb) / 2;
+    const bx = dir > 0 ? near : near - n.width;
+    const lh = n.style.fontSize * LINE_HEIGHT;
+    const box: LaidBox = {
+      id: n.box.id,
+      row: -1,
+      x: bx,
+      y: ncy - n.height / 2,
+      width: n.width,
+      height: n.height,
+      cx: bx + n.width / 2,
+      style: n.style,
+      lines: n.lines,
+      lineHeight: lh,
+      textTop: ncy - (n.lines.length * lh) / 2,
+      labelFor: info.arrow.id,
+      level: n.level,
+      ...(tip.target ? { pointsAt: tip.target } : {}),
+    };
+    boxes.push(box);
+    const tail = inner[n.level - 1];
+    const straight = Math.abs(ncy - cyOf.get(tip.target ?? '')!) < 0.01;
+    const tcy = cyOf.get(tip.target ?? '')!;
+    pointers.push({
+      boxId: n.box.id,
+      arrowId: info.arrow.id,
+      ...(tip.target ? { target: tip.target } : {}),
+      kind: n.box.kind,
+      color: ARROW_COLORS[n.box.kind],
+      points: straight
+        ? [
+            { x: tail, y: ncy },
+            { x: tip.x, y: tcy },
+          ]
+        : [
+            { x: tail, y: ncy },
+            { x: tip.chan, y: ncy },
+            { x: tip.chan, y: tcy },
+            { x: tip.x, y: tcy },
+          ],
+    });
+    // Its own feeders, stacked level with it.
+    const col = n.level - 1;
+    const outer = dir > 0 ? bx + n.width + sb / 2 : bx - sb / 2;
+    const chan = inner[col] + dir * (side.colWidth[col] + M.sideArrowLen / 2);
+    stack(n.kids, ncy, { x: outer, chan, target: n.box.id });
+    cyOf.set(n.box.id, ncy);
   };
-  const pointer: LaidPointer = {
-    boxId: sb.box.id,
-    arrowId: info.arrow.id,
-    kind: sb.box.kind,
-    color: ARROW_COLORS[sb.box.kind],
-    points: [
-      { x: tailX, y: cy },
-      { x: tipX, y: cy },
-    ],
+  const cyOf = new Map<string, number>([['', cy]]);
+  const stack = (kids: SideNode[], mid: number, tip: { x: number; chan: number; target?: string }) => {
+    if (tip.target) cyOf.set(tip.target, mid);
+    let top = mid - stackOf(kids) / 2;
+    for (const k of kids) {
+      point(k, top + k.band / 2, tip);
+      top += k.band + M.sideStackGap;
+    }
   };
-  return { label, box, pointer };
+  stack(side.roots, cy, { x: tipX, chan: tipX + (dir * M.sideArrowLen) / 2 });
+  return { label, boxes, pointers };
 }
 
 /**

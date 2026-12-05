@@ -15,6 +15,8 @@ import {
   removeRow,
   sampleChart,
   setBoxCategory,
+  shiftSideBoxLevel,
+  sideTree,
   updateArrow,
   updateBoxText,
   updateJoin,
@@ -138,10 +140,13 @@ describe('joined lines', () => {
 });
 
 describe('label boxes', () => {
-  it('adds one box per arrow and edits it like a box', () => {
+  it('adds boxes pointing at a label and edits them like a box', () => {
     const res = addSideBox(chain(), 'B>C', 'note');
     expect(res.chart.sideBoxes).toEqual([{ id: res.boxId, text: 'note', style: {}, arrowId: 'B>C', kind: 'default' }]);
-    expect(addSideBox(res.chart, 'B>C').boxId).toBe(res.boxId);
+    // A second box pointing at the same label.
+    const two = addSideBox(res.chart, 'B>C', 'second');
+    expect(two.boxId).not.toBe(res.boxId);
+    expect(normalize(two.chart).sideBoxes).toHaveLength(2);
     let c = updateBoxText(res.chart, res.boxId, 'changed');
     c = updateSideBoxKind(c, res.boxId, 'negative');
     expect(c.sideBoxes![0]).toMatchObject({ text: 'changed', kind: 'negative' });
@@ -154,6 +159,44 @@ describe('label boxes', () => {
     const c = addSideBox(chain(), 'B>C', 'note').chart;
     expect(removeArrow(c, 'B>C').sideBoxes).toEqual([]);
     expect(removeBox(c, 'C').sideBoxes ?? []).toEqual([]);
+  });
+
+  it('builds chains of boxes pointing at boxes, with columns out from the label', () => {
+    let c = addSideBox(chain(), 'B>C', 'A').chart;
+    const a = c.sideBoxes![0].id;
+    const b = addSideBox(c, 'B>C', 'B', a);
+    const d = addSideBox(b.chart, 'B>C', 'D', b.boxId);
+    const e = addSideBox(d.chart, 'B>C', 'E', a);
+    c = e.chart;
+    const tree = () => sideTree(c, 'B>C').map((n) => `${n.box.text}:${n.depth}:${n.level}`);
+    // Drawn in order down the chain; E (pointing at A) after B's branch.
+    expect(tree()).toEqual(['A:0:1', 'B:1:2', 'D:2:3', 'E:1:2']);
+    // A box only points at a box of the same arrow.
+    expect(addSideBox(c, 'A>B', 'x', a).boxId).toBe('');
+    // Further out takes the boxes pointing at it along; never nearer than its target allows.
+    c = shiftSideBoxLevel(c, b.boxId, 1);
+    expect(tree()).toEqual(['A:0:1', 'B:1:3', 'D:2:4', 'E:1:2']);
+    c = shiftSideBoxLevel(c, b.boxId, -5);
+    expect(tree()).toEqual(['A:0:1', 'B:1:2', 'D:2:3', 'E:1:2']);
+    expect(c.sideBoxes!.every((s) => s.level === undefined)).toBe(true);
+    c = shiftSideBoxLevel(c, a, 2);
+    expect(tree()).toEqual(['A:0:3', 'B:1:4', 'D:2:5', 'E:1:4']);
+    // Removing a box in the middle joins the chain up.
+    c = removeBox(c, b.boxId);
+    expect(sideTree(c, 'B>C').map((n) => [n.box.text, n.box.target ?? null])).toEqual([['A', null], ['D', a], ['E', a]]);
+  });
+
+  it('points a box at the label when what it pointed at is gone or makes a circle', () => {
+    let c = addSideBox(chain(), 'B>C', 'A').chart;
+    const a = c.sideBoxes![0].id;
+    c = addSideBox(c, 'B>C', 'B', a).chart;
+    const b = c.sideBoxes![1].id;
+    c = { ...c, sideBoxes: c.sideBoxes!.map((s) => (s.id === a ? { ...s, target: b } : s)) };
+    const n = normalize(c);
+    expect(n.sideBoxes!.filter((s) => s.target)).toHaveLength(1);
+    const lost = normalize({ ...c, sideBoxes: [{ ...c.sideBoxes![1], target: 'nope', level: 0 }] });
+    expect(lost.sideBoxes![0].target).toBeUndefined();
+    expect(lost.sideBoxes![0].level).toBeUndefined();
   });
 
   it('follows its arrow through an inserted row, onto the lower half', () => {

@@ -186,6 +186,38 @@ const check = (ok, msg) => {
   await page.locator('.chart-svg [data-box]', { hasText: 'Feedback note' }).click();
   check((await page.locator('.insp-title').textContent()) === 'Label box', 'label box selected on the chart');
 
+  // A chain: a box pointing at the label box, and its level out from the label.
+  const insp2 = page.locator('.inspector');
+  check((await insp2.getByLabel('Level').textContent()) === '1', 'chain: the label box is at level 1');
+  check(await insp2.getByRole('button', { name: 'Move nearer the label' }).isDisabled(), 'chain: level 1 cannot move nearer');
+  await insp2.getByRole('button', { name: /Box pointing here/ }).click();
+  await page.keyboard.type('Chain note');
+  await page.keyboard.press('Escape');
+  check((await page.locator('.chart-svg [data-box]', { hasText: 'Chain note' }).count()) === 1, 'chain: a box pointing at the label box');
+  const gapOut = () =>
+    page.evaluate(() => {
+      const rectOf = (t) =>
+        [...document.querySelectorAll('.chart-svg [data-box]')].find((g) => g.textContent.includes(t)).querySelector('rect').getBBox();
+      const label = [...document.querySelectorAll('.chart-svg text')].find((t) => t.textContent === 'negative feedback').getBBox();
+      const lx = label.x + label.width / 2;
+      const d = (r) => Math.abs(r.x + r.width / 2 - lx);
+      return d(rectOf('Chain note')) - d(rectOf('Feedback note'));
+    });
+  const gap1 = await gapOut();
+  check(gap1 > 0, 'chain: the new box sits further out than the box it points at');
+  check((await insp2.getByLabel('Level').textContent()) === '2', 'chain: the new box is at level 2');
+  check(
+    (await page.locator('.card').nth(3).locator('.label-box').count()) === 2,
+    'chain: both label boxes listed in the Build tab',
+  );
+  await insp2.getByRole('button', { name: 'Move further out from the label' }).click();
+  check((await insp2.getByLabel('Level').textContent()) === '3', 'chain: level raised to 3');
+  check((await gapOut()) > gap1 + 20, 'chain: a higher level moves the box further out');
+  await insp2.getByRole('button', { name: 'Move nearer the label' }).click();
+  check(await insp2.getByRole('button', { name: 'Move nearer the label' }).isDisabled(), 'chain: cannot move nearer than the box it points at');
+  await insp2.getByRole('button', { name: /Delete/ }).click();
+  check((await page.locator('.chart-svg [data-box]', { hasText: 'Chain note' }).count()) === 0, 'chain: box deleted');
+
   // Two arrows into one box: a label for the joined line, apart from each arrow's own.
   await card3.getByLabel('Add an arrow from a box in a higher row').selectOption({ label: 'Second receptor' });
   check(

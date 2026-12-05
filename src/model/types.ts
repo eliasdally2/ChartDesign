@@ -144,12 +144,22 @@ export function presetOf(kind: ArrowKind, line: LineStyle | undefined): ArrowPre
   return ARROW_PRESETS.find((p) => p.kind === kind && sameLine(p.line, line));
 }
 
-/** A box beside an arrow's label, with a short arrow pointing at the label. */
+/**
+ * A box beside an arrow's label, with a short arrow pointing at the label, or
+ * at another such box of the same arrow (a chain growing outward from the label).
+ */
 export interface SideBox extends Box {
   /** The arrow whose label it points at. */
   arrowId: string;
   /** Type (colour) of its short arrow. */
   kind: ArrowKind;
+  /** The label box (of the same arrow) it points at; absent: it points at the label. */
+  target?: string;
+  /**
+   * Its column counted outward from the label, 1 being next to it. Absent: one
+   * beyond what it points at. Never nearer than that.
+   */
+  level?: number;
 }
 
 export interface ChartSettings {
@@ -184,7 +194,7 @@ export interface Chart {
   settings: ChartSettings;
   /** Texts the user keeps ready to pick for boxes and labels, one per line. */
   textList?: string;
-  /** Boxes pointing at arrow labels (at most one per arrow). */
+  /** Boxes pointing at arrow labels, or at each other in chains from a label. */
   sideBoxes?: SideBox[];
   /** The lines of the Natural language tab, once used. */
   nl?: NaturalText;

@@ -13,6 +13,7 @@ import {
   updateDefaultBoxStyle,
   updateJoin,
   setBoxCategory,
+  shiftSideBoxLevel,
   updateCategory,
   updateSideBoxKind,
 } from '../model/ops';
@@ -27,7 +28,7 @@ const strip = (c: Chart) => ({
   arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
-    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}`, category: s.category };
+    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}`, category: s.category, target: s.target, level: s.level };
   }),
   settings: c.settings,
 });
@@ -166,6 +167,18 @@ describe('mermaid', () => {
     expect(code).toContain('classDef cat_c1 fill:#dbeafe');
     expect(code).toMatch(/class [\w,]+ cat_c2/);
     const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('round-trips chains of label boxes, with their columns', () => {
+    let c = sampleChart();
+    const arrow = c.arrows[1].id;
+    const a = addSideBox(c, arrow, 'First');
+    const b = addSideBox(a.chart, arrow, 'Second', a.boxId);
+    const d = addSideBox(b.chart, arrow, 'Third', b.boxId);
+    c = shiftSideBoxLevel(addSideBox(d.chart, arrow, 'Another').chart, b.boxId, 1);
+    const back = fromMermaid(toMermaid(c));
     expect(back.warnings).toEqual([]);
     expect(strip(back.chart)).toEqual(strip(c));
   });

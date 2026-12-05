@@ -15,6 +15,8 @@ import {
   removeBox,
   removeJoin,
   removeRow,
+  shiftSideBoxLevel,
+  sideTree,
   updateArrow,
   updateBoxText,
   updateJoin,
@@ -22,7 +24,7 @@ import {
 } from '../model/ops';
 import { parseTextList, usedTexts } from '../model/textList';
 import type { Arrow, Box, Chart, SideBox } from '../model/types';
-import { boxCaption, DirectionPicker, Icon, KindPicker, LineStylePicker, TextPicker, type Selection } from './controls';
+import { boxCaption, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -381,7 +383,7 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
     .slice(0, rowIndex)
     .map((row, r) => ({ row: r, boxes: row.boxes.filter((b) => !taken.has(b.id)) }))
     .filter((g) => g.boxes.length > 0);
-  const side = chart.sideBoxes?.find((s) => s.arrowId === a.id);
+  const tree = sideTree(chart, a.id);
   const selectArrow = () => p.select({ type: 'arrow', id: a.id });
 
   return (
@@ -457,30 +459,30 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
           Joined line into “{boxCaption(chart.rows.flatMap((r) => r.boxes).find((b) => b.id === (a.up ? a.from : a.to)), 20)}”…
         </button>
       )}
-      {side ? (
-        <LabelBoxEditor {...p} side={side} />
-      ) : (
-        <button
-          type="button"
-          className="ghost small add-label-box"
-          title="A box beside this arrow's label, with a short arrow pointing at it"
-          onClick={() => p.onCreated(addSideBox(chart, a.id))}
-        >
-          <Icon name="plus" /> Box pointing to the label
-        </button>
-      )}
+      {tree.map((n) => (
+        <LabelBoxEditor key={n.box.id} {...p} side={n.box} depth={n.depth} level={n.level} min={n.min} />
+      ))}
+      <button
+        type="button"
+        className="ghost small add-label-box"
+        title="A box beside this arrow's label, with a short arrow pointing at it"
+        onClick={() => p.onCreated(addSideBox(chart, a.id))}
+      >
+        <Icon name="plus" /> Box pointing to the label
+      </button>
     </div>
   );
 }
 
-function LabelBoxEditor(p: CardProps & { arrow: Arrow; side: SideBox }) {
-  const { apply, side } = p;
+function LabelBoxEditor(p: CardProps & { arrow: Arrow; side: SideBox; depth: number; level: number; min: number }) {
+  const { apply, side, chart } = p;
   const ref = useAutoText(side.text, p.focusBox === side.id, p.onFocused);
   const selectBox = () => p.select({ type: 'box', id: side.id });
+  const target = side.target ? chart.sideBoxes?.find((s) => s.id === side.target) : undefined;
   return (
-    <div className="label-box" onFocusCapture={selectBox}>
-      <div className="arrow-line">
-        <span className="from-label">Label box</span>
+    <div className="label-box" style={{ marginLeft: p.depth * 16 }} onFocusCapture={selectBox}>
+      <div className="arrow-line wrap">
+        <span className="from-label">{target ? `→ “${boxCaption(target, 18)}”` : '→ the label'}</span>
         <KindPicker
           value={side.kind}
           label="Type of the label box's arrow"
@@ -489,6 +491,7 @@ function LabelBoxEditor(p: CardProps & { arrow: Arrow; side: SideBox }) {
             selectBox();
           }}
         />
+        <LevelStepper level={p.level} min={p.min} onShift={(d) => apply((c) => shiftSideBoxLevel(c, side.id, d))} />
         <span className="spacer" />
         <button type="button" className="ghost icon danger" title="Remove the label box" onClick={() => apply((c) => removeBox(c, side.id))}>
           <Icon name="x" />
@@ -511,6 +514,14 @@ function LabelBoxEditor(p: CardProps & { arrow: Arrow; side: SideBox }) {
           onPick={(t) => apply((c) => updateBoxText(c, side.id, t))}
         />
       </div>
+      <button
+        type="button"
+        className="ghost small add-label-box"
+        title="Another box, further out, with a short arrow pointing at this one"
+        onClick={() => p.onCreated(addSideBox(chart, side.arrowId, '', side.id))}
+      >
+        <Icon name="plus" /> Box pointing to this box
+      </button>
     </div>
   );
 }

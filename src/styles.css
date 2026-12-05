@@ -423,6 +423,14 @@ select {
   flex: 1;
   min-width: 0;
 }
+.arrow-line.wrap {
+  flex-wrap: wrap;
+}
+.label-box .from-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .from-label {
   font-size: 12px;
   color: var(--muted);

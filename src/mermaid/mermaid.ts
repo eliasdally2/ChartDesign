@@ -84,8 +84,17 @@ export function toMermaid(chart: Chart): string {
   const arrowById = new Map(c.arrows.map((a) => [a.id, a]));
   const sides = (c.sideBoxes ?? []).filter((s) => arrowById.has(s.arrowId));
   if (sides.length) {
-    // Label box id -> its arrow (higher box, lower box) and the type of its short arrow.
-    const side = Object.fromEntries(sides.map((s) => [s.id, [arrowById.get(s.arrowId)!.from, arrowById.get(s.arrowId)!.to, s.kind]]));
+    // Label box id -> its arrow (higher box, lower box), the type of its short
+    // arrow, and in a chain the label box it points at and its column.
+    const side = Object.fromEntries(
+      sides.map((s) => {
+        const a = arrowById.get(s.arrowId)!;
+        const v: (string | number | null)[] = [a.from, a.to, s.kind];
+        if (s.target || s.level !== undefined) v.push(s.target ?? null);
+        if (s.level !== undefined) v.push(s.level);
+        return [s.id, v];
+      }),
+    );
     out.push(`%% cd:side ${JSON.stringify(side)}`);
   }
   const joined = c.rows.flatMap((r) => r.boxes).filter((b) => b.join);
@@ -118,7 +127,7 @@ export function toMermaid(chart: Chart): string {
     const link = a.line?.dash ? '-.->' : (a.line?.width ?? LINE_WIDTH) > 2 ? '==>' : '-->';
     out.push(label ? `    ${tail} ${link}|"${escapeMermaidText(label)}"| ${tip}` : `    ${tail} ${link} ${tip}`);
   });
-  for (const s of sides) out.push(`    ${arrowById.get(s.arrowId)!.from} ~~~ ${s.id}`);
+  for (const s of sides) out.push(`    ${s.target ?? arrowById.get(s.arrowId)!.from} ~~~ ${s.id}`);
 
   out.push(`    classDef default ${styleProps(c.settings.boxStyle).join(',')}`);
   for (const b of allBoxes) {
@@ -397,7 +406,7 @@ export function fromMermaid(src: string): ImportResult {
 
   let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string } = {};
   let metaRows: string[][] | undefined;
-  let metaSide: Record<string, [string, string, ArrowKind?]> = {};
+  let metaSide: Record<string, [string, string, ArrowKind?, (string | null)?, number?]> = {};
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
@@ -647,14 +656,21 @@ export function fromMermaid(src: string): ImportResult {
   const sideBoxes: SideBox[] = [];
   let lostSides = 0;
   for (const [id, n] of sideNodes) {
-    const [from, to, kind] = metaSide[id];
+    const [from, to, kind, target, level] = metaSide[id];
     const arrow = arrows.find((a) => a.from === from && a.to === to);
-    if (!arrow || sideBoxes.some((s) => s.arrowId === arrow.id)) {
+    if (!arrow) {
       lostSides++;
       continue;
     }
     const k: ArrowKind = kind === 'positive' || kind === 'negative' ? kind : 'default';
-    sideBoxes.push({ ...toBox(n), arrowId: arrow.id, kind: k });
+    sideBoxes.push({
+      ...toBox(n),
+      arrowId: arrow.id,
+      kind: k,
+      // Checked once all are read: a target that is not there points at the label.
+      ...(typeof target === 'string' ? { target } : {}),
+      ...(typeof level === 'number' ? { level } : {}),
+    });
   }
   if (lostSides) {
     warnings.push(`${lostSides} label box${lostSides > 1 ? 'es' : ''} could not be kept: the arrow ${lostSides > 1 ? 'they point' : 'it points'} at is missing.`);

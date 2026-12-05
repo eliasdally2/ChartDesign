@@ -14,12 +14,13 @@ import {
   removeRow,
   sampleChart,
   setBoxCategory,
+  shiftSideBoxLevel,
   updateArrow,
   updateBoxText,
   updateJoin,
 } from '../model/ops';
 import { ARROW_COLORS, type Arrow, type Chart } from '../model/types';
-import { randomDag, randomFull, randomTree } from '../test/randomCharts';
+import { randomDag, randomFull, randomText, randomTree, rng } from '../test/randomCharts';
 import { computeLayout, METRICS, unionSegments, type Layout } from './layout';
 import { approxMeasure } from './text';
 import { buildScene } from '../render/scene';
@@ -125,15 +126,25 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
   // Lines never cut through a box.
   for (const s of layout.segments) for (const b of layout.boxes) expect(segHitsRect(s, b, 1)).toBe(false);
 
-  // Each label box has a short arrow from its side to its label (or line).
+  // Each label box has a short arrow from its side to its label (or line),
+  // or to the label box it points at, ending in a horizontal stretch.
   for (const b of sideBoxes) {
     const ptr = layout.pointers.find((p) => p.boxId === b.id)!;
     expect(ptr).toBeDefined();
-    const [t, h] = ptr.points;
-    expect(t.y).toBeCloseTo(h.y, 6);
+    const t = ptr.points[0];
+    const h = ptr.points.at(-1)!;
+    expect(t.y).toBeCloseTo(b.y + b.height / 2, 6);
+    expect(ptr.points.at(-2)!.y).toBeCloseTo(h.y, 6);
     const right = h.x < t.x; // box to the right of the label, pointing left
     expect(headAt(h, right ? 'left' : 'right')).toBe(true);
     expect(Math.abs(t.x - (right ? b.x : b.x + b.width))).toBeLessThan(b.style.strokeWidth);
+    if (ptr.target) {
+      // Into the outer side of the box it points at, level with its middle.
+      const tb = byId.get(ptr.target)!;
+      expect(h.y).toBeCloseTo(tb.y + tb.height / 2, 6);
+      expect(Math.abs(h.x - (right ? tb.x + tb.width : tb.x))).toBeLessThan(tb.style.strokeWidth);
+      expect(right ? b.x > tb.x + tb.width : b.x + b.width < tb.x).toBe(true);
+    }
     const label = layout.arrows.find((a) => a.id === b.labelFor)!.label;
     if (label) {
       // Further out than the label, on the same side.
@@ -192,10 +203,12 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
   }
 
   const labels = [...layout.arrows, ...layout.joins].flatMap((a) => (a.label ? [a.label] : []));
-  const pointerRects = layout.pointers.map((p) => {
-    const [t, h] = p.points;
-    return { x: Math.min(t.x, h.x), y: t.y - 0.5, width: Math.abs(t.x - h.x), height: 1 };
-  });
+  const pointerRects = layout.pointers.flatMap((p) =>
+    p.points.slice(1).map((h, i) => {
+      const t = p.points[i];
+      return { x: Math.min(t.x, h.x) - 0.5, y: Math.min(t.y, h.y) - 0.5, width: Math.abs(t.x - h.x) + 1, height: Math.abs(t.y - h.y) + 1 };
+    }),
+  );
   for (const l of labels) {
     for (const b of layout.boxes) expect(overlaps(l, b)).toBe(false);
     for (const s of layout.segments) {
@@ -773,5 +786,62 @@ describe('categories', () => {
     const none = lay(sampleChart());
     expect(none.legend).toBeUndefined();
     expect(lay(unused.chart).height).toBe(none.height);
+  });
+});
+
+describe('label box chains', () => {
+  it('grows chains outward from the label, a column per level, without overlaps', () => {
+    let c = mk([['Stress'], ['Cortisol', 'Adrenaline'], ['Glucose', 'Heart rate']], [
+      ['Stress', 'Cortisol', 'HPA axis'],
+      ['Stress', 'Adrenaline', 'SNS'],
+      ['Cortisol', 'Glucose', 'liver'],
+      ['Adrenaline', 'Heart rate', 'beta 1'],
+    ]);
+    const add = (arrow: string, text: string, target?: string) => {
+      const r = addSideBox(c, arrow, text, target);
+      c = r.chart;
+      return r.boxId;
+    };
+    const gr = add('Cortisol>Glucose', 'Glucocorticoid receptor');
+    const ge = add('Cortisol>Glucose', 'Gene expression', gr);
+    add('Cortisol>Glucose', 'PEPCK', ge);
+    add('Cortisol>Glucose', 'Dexamethasone', gr);
+    const bb = add('Adrenaline>Heart rate', 'Beta blockers');
+    add('Adrenaline>Heart rate', 'Propranolol', bb);
+    add('Adrenaline>Heart rate', 'Second note');
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const box = (t: string) => L.boxes.find((b) => b.lines.join(' ') === t)!;
+    // Left half: columns grow to the left, one per level.
+    expect(box('Glucocorticoid receptor').level).toBe(1);
+    expect(box('PEPCK').level).toBe(3);
+    expect(box('Gene expression').x + box('Gene expression').width).toBeLessThan(box('Glucocorticoid receptor').x);
+    expect(box('PEPCK').x + box('PEPCK').width).toBeLessThan(box('Gene expression').x);
+    // Same column for boxes of one level; a box sits level with the middle of its feeders.
+    expect(box('Dexamethasone').x + box('Dexamethasone').width).toBeCloseTo(box('Gene expression').x + box('Gene expression').width, 6);
+    const mid = (t: string) => box(t).y + box(t).height / 2;
+    expect(mid('Glucocorticoid receptor')).toBeCloseTo((mid('Gene expression') + mid('Dexamethasone')) / 2, 6);
+    // Two boxes pointing at one label: stacked, both arrows end at the label.
+    const ptrs = L.pointers.filter((p) => p.arrowId === 'Adrenaline>Heart rate' && !p.target);
+    expect(ptrs).toHaveLength(2);
+    expect(ptrs[0].points.at(-1)).toEqual(ptrs[1].points.at(-1));
+    // Moved a column further out, it keeps clear of everything.
+    const far = shiftSideBoxLevel(c, gr, 2);
+    const F = lay(far);
+    checkInvariants(F, far, { strictLabels: true });
+    expect(F.boxes.find((b) => b.id === gr)!.level).toBe(3);
+  });
+
+  it('holds the rules on random charts with chains', () => {
+    for (let seed = 1; seed <= 120; seed++) {
+      let c = randomFull(seed);
+      const rand = rng(seed * 7 + 1);
+      for (const sb of [...(c.sideBoxes ?? [])]) {
+        if (rand() < 0.6) c = addSideBox(c, sb.arrowId, randomText(rand, 3), sb.id).chart;
+        if (rand() < 0.3) c = addSideBox(c, sb.arrowId, randomText(rand, 2)).chart;
+      }
+      for (const sb of [...(c.sideBoxes ?? [])]) if (sb.target && rand() < 0.3) c = shiftSideBoxLevel(c, sb.id, 1);
+      checkInvariants(lay(c), c, { strictLabels: false });
+    }
   });
 });

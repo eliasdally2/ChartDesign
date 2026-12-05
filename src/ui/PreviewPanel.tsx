@@ -11,6 +11,8 @@ import {
   removeJoin,
   resetBoxStyle,
   setBoxCategory,
+  shiftSideBoxLevel,
+  sideTree,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
@@ -22,7 +24,7 @@ import {
 import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { parseTextList, usedTexts } from '../model/textList';
-import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, LineStylePicker, TextPicker, type Selection } from './controls';
+import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -448,6 +450,7 @@ function Inspector({
 
   if (box) {
     const s = resolveBoxStyle(box, chart.settings, chart.categories);
+    const sideNode = sideBox ? sideTree(chart, sideBox.arrowId).find((n) => n.box.id === sideBox.id) : undefined;
     const cat = chart.categories?.find((k) => k.id === box.category);
     const set = (patch: Partial<BoxStyle>) => apply((c) => updateBoxStyle(c, box.id, patch));
     const custom = Object.keys(box.style).length > 0;
@@ -460,6 +463,9 @@ function Inspector({
             label="Type of the label box's arrow"
             onChange={(kind) => apply((c) => updateSideBoxKind(c, sideBox.id, kind))}
           />
+        )}
+        {sideNode && (
+          <LevelStepper level={sideNode.level} min={sideNode.min} onShift={(d) => apply((c) => shiftSideBoxLevel(c, sideNode.box.id, d))} />
         )}
         <SizeStepper label="Text" value={s.fontSize} onChange={(fontSize) => set({ fontSize })} />
         <div className="seg">
@@ -529,6 +535,21 @@ function Inspector({
         {sideBox && (
           <button
             type="button"
+            className="ghost small"
+            title="Another box, further out, with a short arrow pointing at this one"
+            onClick={() => {
+              const res = addSideBox(chart, sideBox.arrowId, '', sideBox.id);
+              apply(() => res.chart);
+              select({ type: 'box', id: res.boxId });
+              setEditing(res.boxId);
+            }}
+          >
+            <Icon name="plus" /> Box pointing here
+          </button>
+        )}
+        {sideBox && (
+          <button
+            type="button"
             className="ghost small danger"
             onClick={() => {
               apply((c) => removeBox(c, box.id));
@@ -578,25 +599,24 @@ function Inspector({
           </button>
         )}
         <span className="spacer" />
-        {side ? (
-          <button type="button" className="ghost small" title="Select the box beside the label" onClick={() => select({ type: 'box', id: side.id })}>
+        {side && (
+          <button type="button" className="ghost small" title="Select the first box beside the label" onClick={() => select({ type: 'box', id: side.id })}>
             Label box…
           </button>
-        ) : (
-          <button
-            type="button"
-            className="ghost small"
-            title="A box beside the label, with a short arrow pointing at it"
-            onClick={() => {
-              const res = addSideBox(chart, arrow.id);
-              apply(() => res.chart);
-              select({ type: 'box', id: res.boxId });
-              setEditing(res.boxId);
-            }}
-          >
-            <Icon name="plus" /> Label box
-          </button>
         )}
+        <button
+          type="button"
+          className="ghost small"
+          title="A box beside the label, with a short arrow pointing at it"
+          onClick={() => {
+            const res = addSideBox(chart, arrow.id);
+            apply(() => res.chart);
+            select({ type: 'box', id: res.boxId });
+            setEditing(res.boxId);
+          }}
+        >
+          <Icon name="plus" /> Label box
+        </button>
         <button
           type="button"
           className="ghost small danger"

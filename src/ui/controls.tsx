@@ -134,6 +134,24 @@ export function LineStylePicker({
   );
 }
 
+/** A label box's column out from its label: nearer (−) or further out (+). */
+export function LevelStepper({ level, min, onShift }: { level: number; min: number; onShift: (delta: number) => void }) {
+  return (
+    <span className="stepper" title="Column out from the label. Boxes pointing at this one move with it.">
+      <span className="field-label">Level</span>
+      <button type="button" className="ghost icon" aria-label="Move nearer the label" disabled={level <= min} onClick={() => onShift(-1)}>
+        −
+      </button>
+      <span className="stepper-value" aria-label="Level">
+        {level}
+      </span>
+      <button type="button" className="ghost icon" aria-label="Move further out from the label" onClick={() => onShift(1)}>
+        +
+      </button>
+    </span>
+  );
+}
+
 /**
  * Down or up. `words` name the two ways as seen from where the switch sits.
  */

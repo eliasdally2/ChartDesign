@@ -1,4 +1,4 @@
-import type { Arrow, Box, Chart } from './types';
+import type { Arrow, Box, Chart, SideBox } from './types';
 
 /** Lookup tables derived from a chart. Cheap to build; rebuild after every change. */
 export interface ChartIndex {
@@ -188,9 +188,66 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
 }
 
 /**
+ * Each label box's column, counted outward from its label (1 = next to it):
+ * one beyond the box it points at, or further out where set.
+ */
+export function sideLevels(boxes: SideBox[]): Map<string, number> {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const level = new Map<string, number>();
+  const of = (b: SideBox, depth = 0): number => {
+    const known = level.get(b.id);
+    if (known !== undefined) return known;
+    const t = b.target ? byId.get(b.target) : undefined;
+    const min = t && depth < boxes.length ? of(t, depth + 1) + 1 : 1;
+    const v = Math.max(min, b.level ?? min);
+    level.set(b.id, v);
+    return v;
+  };
+  for (const b of boxes) of(b);
+  return level;
+}
+
+/**
+ * Label boxes keep to what still exists: a box whose arrow is gone goes; one
+ * pointing at a missing box, at a box of another arrow, or round in a circle
+ * points at the label instead.
+ */
+function cleanSideBoxes(sideBoxes: SideBox[], arrowIds: Set<string>): SideBox[] {
+  let list = sideBoxes.filter((s) => arrowIds.has(s.arrowId));
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const drop = new Set<string>();
+  for (const s of list) {
+    if (!s.target) continue;
+    const t = byId.get(s.target);
+    if (!t || t.arrowId !== s.arrowId) {
+      drop.add(s.id);
+      continue;
+    }
+    // Follow the chain; coming back to this box means a circle.
+    let cur: SideBox | undefined = t;
+    for (let i = 0; cur && i <= list.length; i++) {
+      if (cur.id === s.id) {
+        drop.add(s.id);
+        break;
+      }
+      cur = cur.target && !drop.has(cur.id) ? byId.get(cur.target) : undefined;
+    }
+  }
+  const badLevel = (s: SideBox) => s.level !== undefined && !(Number.isInteger(s.level) && s.level >= 1);
+  if (drop.size || list.some(badLevel)) {
+    list = list.map((s) => {
+      if (!drop.has(s.id) && !badLevel(s)) return s;
+      const { target: t, level: l, ...rest } = s;
+      return { ...rest, ...(!drop.has(s.id) && t ? { target: t } : {}), ...(!badLevel(s) && l !== undefined ? { level: l } : {}) };
+    });
+  }
+  return list.length === sideBoxes.length && list.every((s, i) => s === sideBoxes[i]) ? sideBoxes : list;
+}
+
+/**
  * Removes arrows that point at missing boxes, join two boxes of one row, run
  * backwards (`from` must be the higher box) or repeat a pair of boxes. Label
- * boxes whose arrow is gone go too, and an arrow keeps at most one.
+ * boxes whose arrow is gone go too (see cleanSideBoxes).
  */
 export function cleanArrows(chart: Chart): Chart {
   const idx = indexChart(chart);
@@ -206,14 +263,8 @@ export function cleanArrows(chart: Chart): Chart {
   });
   let next = arrows.length === chart.arrows.length ? chart : { ...chart, arrows };
   if (next.sideBoxes) {
-    const ids = new Set(arrows.map((a) => a.id));
-    const taken = new Set<string>();
-    const sideBoxes = next.sideBoxes.filter((s) => {
-      if (!ids.has(s.arrowId) || taken.has(s.arrowId)) return false;
-      taken.add(s.arrowId);
-      return true;
-    });
-    if (sideBoxes.length !== next.sideBoxes.length) next = { ...next, sideBoxes };
+    const sideBoxes = cleanSideBoxes(next.sideBoxes, new Set(arrows.map((a) => a.id)));
+    if (sideBoxes !== next.sideBoxes) next = { ...next, sideBoxes };
   }
   return next;
 }
