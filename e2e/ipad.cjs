@@ -36,29 +36,42 @@ async function openAt(browser, width, height) {
   return { context, page, errors };
 }
 
-async function topbarFits(page) {
-  return page.evaluate(() => {
+/** Every button of the top bar is on screen. */
+const topbarFits = (page) =>
+  page.evaluate(() => {
     const bar = document.querySelector('.topbar');
-    const btns = [...bar.querySelectorAll('button')];
-    return bar.scrollWidth <= bar.clientWidth + 1 && btns.every((b) => b.getBoundingClientRect().right <= innerWidth + 1);
+    return bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll('button')].every((b) => b.getBoundingClientRect().right <= innerWidth + 1);
   });
-}
 
-/** Every tab is on screen, none cut off. */
-async function tabsFit(page) {
-  return page.evaluate(() => {
+/** The three tabs are on screen, their names in full. */
+const tabsFit = (page) =>
+  page.evaluate(() => {
     const bar = document.querySelector('.tabs');
     const tabs = [...bar.querySelectorAll('[role=tab]')];
     const labels = [...bar.querySelectorAll('.tab-label')];
-    return (
-      tabs.length === 6 &&
-      bar.scrollWidth <= bar.clientWidth + 1 &&
-      labels.every((l) => l.scrollWidth <= l.clientWidth + 1 && l.getBoundingClientRect().width <= l.parentElement.getBoundingClientRect().width + 1)
-    );
+    return tabs.length === 3 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
   });
-}
 
-const inspectorTitle = (page) => page.locator('.insp-title').textContent();
+/**
+ * The bar of the selected item: every button inside it, big enough for a
+ * finger, and (when `named`) its name shown in full, not cut off.
+ */
+const barFits = (page, named) =>
+  page.evaluate((named) => {
+    const bar = document.querySelector('.list-bar');
+    const tools = [...bar.querySelectorAll('.tool')];
+    const inside = bar.scrollWidth <= bar.clientWidth + 1 && tools.every((t) => t.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1);
+    const big = tools.every((t) => t.offsetWidth >= 30 && t.offsetHeight >= 40);
+    const names = tools.every((t) => {
+      const s = t.querySelector('span');
+      return s.offsetWidth > 0 && s.scrollWidth <= s.clientWidth + 1;
+    });
+    return { ok: tools.length === 8 && inside && big && (!named || names), tools: tools.length, inside, big, names };
+  }, named);
+
+const selectedText = (page) => page.locator('.li.sel .li-row:not(.link) .li-text').inputValue();
+const tool = (page, name) => page.locator('.list-bar .tool', { hasText: new RegExp(`^${name}$`) });
+const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
 
 (async () => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -68,22 +81,50 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
     {
       const { context, page, errors } = await openAt(browser, 820, 1180);
       check(await topbarFits(page), 'portrait: top bar fits');
-      const panes = await page.evaluate(() =>
-        [...document.querySelectorAll('.pane')].map((p) => Math.round(p.getBoundingClientRect().width)),
-      );
+      const panes = await page.evaluate(() => [...document.querySelectorAll('.pane')].map((p) => Math.round(p.getBoundingClientRect().width)));
       check(panes.length === 2 && panes.every((w) => w > 350), `portrait: two halves side by side (${panes})`);
       check(await tabsFit(page), 'portrait: the tabs fit');
-      await page.getByRole('tab', { name: 'Build' }).tap();
+      const bar = await barFits(page, true);
+      check(bar.ok, `portrait: the item bar fits, every button with its name (${JSON.stringify(bar)})`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'portrait: the page does not scroll sideways');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-portrait.png') });
 
-      const box = page.locator('.chart-svg [data-box]').nth(1);
-      await box.tap();
-      check((await inspectorTitle(page)) === 'Box', 'tap selects a box');
+      // The list by touch: typing stays in the field while the bar is tapped.
+      const second = page.locator('.li-text').nth(1);
+      await second.tap();
+      check((await selectedText(page)) === (await second.inputValue()), 'tap selects an item');
+      await tool(page, 'Add').tap();
+      const menu = page.locator('.add-list');
+      const box = await menu.boundingBox();
+      check(!!box && box.x >= 0 && box.x + box.width <= 410, 'the Add menu opens inside the editor half');
+      check((await menu.getByRole('menuitem').count()) === 4, 'with its four places for a new box');
+      check((await focusedLabel(page)).startsWith('Item '), 'the field being typed in keeps the cursor (and the keyboard) while the menu is open');
+      await menu.getByRole('menuitem', { name: /^To the left/ }).tap();
+      await page.keyboard.type('Glucagon falls');
+      check((await selectedText(page)) === 'Glucagon falls', 'a tap in the menu adds the box, ready to type in');
+      check(await tool(page, 'Level down').isDisabled(), 'Level down is off where there is no item above to go under');
+      await tool(page, 'Level up').tap();
+      await tool(page, 'Level down').tap();
+      check((await focusedLabel(page)).startsWith('Item Glucagon falls'), 'the level buttons keep the cursor in the item');
+      await page.locator('.li.sel .li-row:not(.link) .li-arrow').tap();
+      const card = page.locator('.arrow-card');
+      check(await card.isVisible(), 'the round arrow button opens the arrow settings');
+      const fits = await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= 411);
+      check(fits, 'which fit across the editor half');
+      await card.getByRole('radio', { name: 'Inhibits' }).tap();
+      check((await page.locator('.li.sel .li-row.tint').count()) === 1, 'a type picked by touch colours the item');
+      await card.getByRole('button', { name: 'Done' }).tap();
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-list.png') });
+
+      // The chart by touch.
+      const chartBox = page.locator('.chart-svg [data-box]').first();
+      await chartBox.tap();
+      check((await selectedText(page)) === 'High blood glucose', 'a box tapped on the chart is selected in the list');
 
       // Double tap edits in place.
       await page.waitForTimeout(600);
-      await box.tap();
-      await box.tap();
+      await chartBox.tap();
+      await chartBox.tap();
       const editor = page.locator('.inline-editor');
       check(await editor.isVisible(), 'double tap opens the text editor');
       check(await editor.evaluate((el) => el === document.activeElement), 'editor has focus');
@@ -101,10 +142,9 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       check(landed && (await editor.inputValue({ timeout: 1000 }).catch(() => '')) === 'Hepatic glucose output', 'a term tapped just after the editor lost focus still lands');
       check(await editor.evaluate((el) => el === document.activeElement, null, { timeout: 1000 }).catch(() => false), 'the editor has its focus back');
       if (!landed) {
-        await box.tap();
-        await box.tap();
+        await chartBox.tap();
+        await chartBox.tap();
       }
-
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('Tapped text');
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 12 } });
@@ -114,7 +154,7 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       );
       check(closed, 'tapping outside closes the editor');
       check((await page.locator('.chart-svg text', { hasText: 'Tapped text' }).count()) === 1, 'typed text is drawn');
-      check((await inspectorTitle(page)) === 'Whole chart', 'tapping the background deselects');
+      check((await page.locator('.li.sel').count()) === 0, 'tapping the background deselects');
 
       // Arrows are easy to hit with a finger: tap a few px beside the line.
       const pt = await page.evaluate(() => {
@@ -124,12 +164,10 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
         const a = pts.getItem(pts.numberOfItems - 2);
         const b = pts.getItem(pts.numberOfItems - 1);
         const m = svg.getScreenCTM();
-        const x = (a.x + b.x) / 2;
-        const y = (a.y + b.y) / 2;
-        return { x: m.a * x + m.e + 6, y: m.d * y + m.f };
+        return { x: m.a * ((a.x + b.x) / 2) + m.e + 6, y: m.d * ((a.y + b.y) / 2) + m.f };
       });
       await page.touchscreen.tap(pt.x, pt.y);
-      check((await inspectorTitle(page)) === 'Arrow', 'tap next to an arrow selects it');
+      check(await page.locator('.arrow-card').isVisible(), 'a tap next to an arrow opens its settings in the list');
 
       // Pinch (Safari sends gesture events).
       const before = await page.locator('.zoom-value').innerText();
@@ -142,36 +180,33 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       });
       await page.waitForTimeout(100);
       const after = await page.locator('.zoom-value').innerText();
-      check(parseInt(after) > parseInt(before), `pinch zooms the chart (${before} → ${after})`);
+      check(parseInt(after, 10) > parseInt(before, 10), `pinch zooms the chart (${before} → ${after})`);
 
-      // Download by touch.
-      await page.getByRole('button', { name: 'Download' }).tap();
-      const [dl] = await Promise.all([
-        page.waitForEvent('download'),
-        page.getByRole('menuitem', { name: /^Markdown \(\.md\)\s*Exact/ }).tap(),
-      ]);
-      check(dl.suggestedFilename().endsWith('.md'), 'download works by touch');
+      // Saving by touch.
+      await page.getByRole('button', { name: 'Save', exact: true }).tap();
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: /^Markdown \(\.md\)\s*Exact/ }).tap()]);
+      check(dl.suggestedFilename().endsWith('.md'), 'Save works by touch');
+      await page.getByRole('button', { name: 'Save', exact: true }).tap();
+      await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 700 } });
+      check((await page.locator('.menu-list').count()) === 0, 'a menu closes on a tap outside it');
 
-      // The menu closes when tapping elsewhere.
-      await page.getByRole('button', { name: 'Download' }).tap();
-      await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 12 } });
-      check((await page.locator('.menu-list').count()) === 0, 'menu closes on an outside tap');
-
-      // Natural language by touch: the tab is reachable, and the insert buttons
-      // leave the cursor (and so the keyboard) in the text.
-      const nlTab = page.getByRole('tab', { name: 'Lines' });
-      await nlTab.scrollIntoViewIfNeeded();
-      await nlTab.tap();
+      // The other views are a tap away under More, and lead back to the list.
+      await page.getByRole('button', { name: 'More' }).tap();
+      const more = page.locator('.menu-list');
+      const mb = await more.boundingBox();
+      check(!!mb && mb.x >= 0 && mb.x + mb.width <= 820, 'the More menu is on screen');
+      await more.getByRole('menuitem', { name: /Type as lines/ }).tap();
       const nl = page.getByLabel('Connections, one per line');
       await nl.tap();
       await page.keyboard.press('Control+End');
       await page.keyboard.type('\nTouch');
       await page.getByRole('button', { name: '→', exact: true }).tap();
-      const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+      const focused = await focusedLabel(page);
       await page.keyboard.type('Typed');
-      check(focused === 'Connections, one per line', 'natural language: insert button keeps the cursor in the text');
-      check((await nl.inputValue()).endsWith('Touch → Typed'), 'natural language: typed after the inserted arrow');
-      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-natural-language.png') });
+      check(focused === 'Connections, one per line', 'lines: an insert button keeps the cursor in the text');
+      check((await nl.inputValue()).endsWith('Touch → Typed'), 'lines: typed after the inserted arrow');
+      await page.locator('.view-head').getByRole('button', { name: 'List' }).tap();
+      check(await page.locator('.list').isVisible(), 'and back to the list');
 
       check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
       await context.close();
@@ -181,6 +216,8 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
     {
       const { context, page, errors } = await openAt(browser, 1180, 820);
       check(await topbarFits(page), 'landscape: top bar fits');
+      check(await tabsFit(page), 'landscape: the tabs fit');
+      check((await barFits(page, true)).ok, 'landscape: the item bar fits, every button with its name');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-landscape.png') });
       check(errors.length === 0, 'landscape: no page errors');
       await context.close();
@@ -191,6 +228,8 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       const { context, page } = await openAt(browser, 744, 1133);
       check(await topbarFits(page), 'iPad mini: top bar fits');
       check(await tabsFit(page), 'iPad mini: the tabs fit');
+      const bar = await barFits(page, false);
+      check(bar.ok, `iPad mini: the item bar fits (${JSON.stringify(bar)})`);
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-mini.png') });
       await context.close();
     }
@@ -205,13 +244,20 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
       });
       check(stacked, 'narrow: editor above, chart below');
       check(await tabsFit(page), 'narrow: the tabs fit');
-      // The start screen by touch, in the small chart half.
-      await page.getByRole('button', { name: 'New' }).tap();
-      const start = page.getByRole('region', { name: 'Start a chart' });
-      const fits = await start.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
-      check(fits, 'narrow: the start screen fits across');
-      await start.getByRole('button', { name: /Type lines/ }).tap();
-      check((await page.getByRole('tab', { name: 'Lines' }).getAttribute('aria-selected')) === 'true', 'narrow: start screen opens Lines');
+      const bar = await barFits(page, false);
+      check(bar.ok, `narrow: the item bar fits (${JSON.stringify(bar)})`);
+      await page.locator('.li-text').first().tap();
+      await tool(page, 'Add').tap();
+      const box = await page.locator('.add-list').boundingBox();
+      check(!!box && box.x >= 0 && box.x + box.width <= 375, 'narrow: the Add menu is on screen');
+      await page.locator('.add-list').getByRole('menuitem', { name: /^Under/ }).tap();
+      check((await page.locator('.list .li').count()) === 6, 'narrow: a box is added by touch');
+      // A new chart by touch: the notes open, big enough to paste into.
+      await page.getByRole('button', { name: 'More' }).tap();
+      await page.getByRole('menuitem', { name: /New chart/ }).tap();
+      const notes = page.getByLabel('Notes for Prepare to read');
+      check(await notes.isVisible(), 'narrow: a new chart opens its notes');
+      check(await notes.evaluate((el) => el.getBoundingClientRect().right <= innerWidth && el.offsetWidth > 280), 'narrow: the notes fit across');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-narrow.png') });
       check(errors.length === 0, 'narrow: no page errors');
       await context.close();
