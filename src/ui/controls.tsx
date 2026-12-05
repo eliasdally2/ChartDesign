@@ -4,14 +4,22 @@ import { ARROW_COLORS, type ArrowKind, type Box } from '../model/types';
 export type Selection = { type: 'box'; id: string } | { type: 'arrow'; id: string } | null;
 
 /** Three-way switch between the arrow presets. */
-export function KindPicker({ value, onChange }: { value: ArrowKind; onChange: (k: ArrowKind) => void }) {
+export function KindPicker({
+  value,
+  onChange,
+  label = 'Arrow type',
+}: {
+  value: ArrowKind;
+  onChange: (k: ArrowKind) => void;
+  label?: string;
+}) {
   const opts: { kind: ArrowKind; label: ReactNode; title: string }[] = [
     { kind: 'default', label: <ArrowGlyph color={ARROW_COLORS.default} />, title: 'Black arrow' },
     { kind: 'positive', label: <span style={{ color: ARROW_COLORS.positive }}>⊕</span>, title: 'Green arrow with ⊕' },
     { kind: 'negative', label: <span style={{ color: ARROW_COLORS.negative }}>⊖</span>, title: 'Red arrow with ⊖' },
   ];
   return (
-    <div className="seg" role="radiogroup" aria-label="Arrow type">
+    <div className="seg" role="radiogroup" aria-label={label}>
       {opts.map((o) => (
         <button
           key={o.kind}
@@ -26,6 +34,48 @@ export function KindPicker({ value, onChange }: { value: ArrowKind; onChange: (k
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Down or up. An arrow that skips rows (a feedback loop) can only point up.
+ * `words` name the two ways as seen from where the switch sits.
+ */
+export function DirectionPicker({
+  up,
+  canPointDown,
+  onChange,
+  words = ['Down', 'Up'],
+}: {
+  up: boolean;
+  canPointDown: boolean;
+  onChange: (up: boolean) => void;
+  words?: [string, string];
+}) {
+  return (
+    <div className="seg dir-seg" role="radiogroup" aria-label="Arrow direction">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={!up}
+        className={up ? '' : 'on'}
+        disabled={!canPointDown}
+        title={canPointDown ? 'Points down, from the higher box to the lower one' : 'An arrow that skips rows can only point up'}
+        onClick={() => onChange(false)}
+      >
+        ↓ {words[0]}
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={up}
+        className={up ? 'on' : ''}
+        title="Points up, from the lower box to the higher one"
+        onClick={() => onChange(true)}
+      >
+        ↑ {words[1]}
+      </button>
     </div>
   );
 }

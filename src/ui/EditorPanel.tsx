@@ -5,7 +5,10 @@ import {
   addBoxToRow,
   addChildBox,
   addRow,
+  addSideBox,
+  addUpArrow,
   availableParents,
+  availableUpTargets,
   canMoveBox,
   insertRowAbove,
   moveBox,
@@ -14,10 +17,11 @@ import {
   removeRow,
   updateArrow,
   updateBoxText,
+  updateSideBoxKind,
 } from '../model/ops';
 import { parseTextList, usedTexts } from '../model/textList';
-import type { Arrow, Box, Chart } from '../model/types';
-import { boxCaption, Icon, KindPicker, TextPicker, type Selection } from './controls';
+import type { Arrow, Box, Chart, SideBox } from '../model/types';
+import { boxCaption, DirectionPicker, Icon, KindPicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -34,8 +38,11 @@ export function EditorPanel({ chart, apply, selection, select, focusBox, setFocu
   const idx = indexChart(chart);
   const texts = { items: parseTextList(chart.textList), used: usedTexts(chart) };
   const cardRefs = useRef(new Map<string, HTMLElement>());
+  // A label box is edited in the card of its arrow's lower box.
+  const selectedSide = selection?.type === 'box' ? chart.sideBoxes?.find((s) => s.id === selection.id) : undefined;
+  const selectedArrowId = selection?.type === 'arrow' ? selection.id : selectedSide?.arrowId;
   const selectedBoxId =
-    selection?.type === 'box' ? selection.id : selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id)?.to : undefined;
+    selection?.type === 'box' && !selectedSide ? selection.id : chart.arrows.find((a) => a.id === selectedArrowId)?.to;
 
   // Keep the selected box's card in view when it was picked on the chart.
   useEffect(() => {
@@ -87,14 +94,16 @@ export function EditorPanel({ chart, apply, selection, select, focusBox, setFocu
                 box={box}
                 rowIndex={r}
                 position={i}
-                incoming={idx.incoming.get(box.id) ?? []}
+                arrows={chart.arrows.filter((a) => a.to === box.id && idx.rowOf.has(a.from))}
+                rowOf={idx.rowOf}
                 texts={texts}
                 apply={apply}
                 selected={selectedBoxId === box.id}
-                selectedArrow={selection?.type === 'arrow' ? selection.id : undefined}
+                selfSelected={selection?.type === 'box' && selection.id === box.id}
+                selectedArrow={selectedArrowId}
                 select={select}
                 onCreated={created}
-                autoFocus={focusBox === box.id}
+                focusBox={focusBox}
                 onFocused={() => setFocusBox(null)}
                 cardRef={(el) => {
                   if (el) cardRefs.current.set(box.id, el);
@@ -120,46 +129,41 @@ interface CardProps {
   box: Box;
   rowIndex: number;
   position: number;
-  incoming: Arrow[];
+  /** Arrows joining this box to a higher one, either way. */
+  arrows: Arrow[];
+  rowOf: Map<string, number>;
   /** The chart's text list, and which of its items are already used. */
   texts: { items: string[]; used: Set<string> };
   apply: Apply;
+  /** This box, or one of its arrows or label boxes, is selected. */
   selected: boolean;
+  /** This box itself is selected. */
+  selfSelected: boolean;
   selectedArrow?: string;
   select: (s: Selection) => void;
   onCreated: (res: { chart: Chart; boxId: string }) => void;
-  autoFocus: boolean;
+  /** Box (or label box) whose text field should take focus. */
+  focusBox: string | null;
   onFocused: () => void;
   cardRef: (el: HTMLElement | null) => void;
 }
 
 function BoxCard(p: CardProps) {
   const { chart, box, rowIndex, apply } = p;
-  const textRef = useRef<HTMLTextAreaElement>(null);
-  const above = rowIndex > 0 ? chart.rows[rowIndex - 1].boxes : [];
+  const textRef = useAutoText(box.text, p.focusBox === box.id, p.onFocused);
   const free = availableParents(chart, box.id);
-
-  useLayoutEffect(() => {
-    const t = textRef.current;
-    if (!t) return;
-    t.style.height = 'auto';
-    t.style.height = `${t.scrollHeight + 2}px`;
-  }, [box.text]);
-
-  useEffect(() => {
-    if (p.autoFocus && textRef.current) {
-      textRef.current.focus();
-      textRef.current.select();
-      p.onFocused();
-    }
-  }, [p.autoFocus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const upTargets = availableUpTargets(chart, box.id);
+  // The arrow editors select their own arrow or label box.
+  const selectSelf = (target: EventTarget) => {
+    if (!p.selfSelected && !(target as Element).closest?.('.arrow-in')) p.select({ type: 'box', id: box.id });
+  };
 
   return (
     <article
       ref={p.cardRef}
       className={`card${p.selected ? ' selected' : ''}`}
-      onFocusCapture={() => !p.selected && p.select({ type: 'box', id: box.id })}
-      onMouseDown={() => !p.selected && p.select({ type: 'box', id: box.id })}
+      onFocusCapture={(e) => selectSelf(e.target)}
+      onMouseDown={(e) => selectSelf(e.target)}
     >
       <div className="card-head">
         <span className="card-title">Box {p.position + 1}</span>
@@ -221,82 +225,213 @@ function BoxCard(p: CardProps) {
       </div>
       {rowIndex > 0 && (
         <div className="arrows-in">
-          {p.incoming.length === 0 && <div className="hint">No arrow comes into this box.</div>}
-          {p.incoming.map((a) => (
-            <div key={a.id} className={`arrow-in${p.selectedArrow === a.id ? ' selected' : ''}`}>
-              <div className="arrow-line">
-                <span className="from-label">Arrow from</span>
-                <select
-                  value={a.from}
-                  aria-label="Arrow comes from"
-                  onChange={(e) => apply((c) => updateArrow(c, a.id, { from: e.target.value }))}
-                  onFocus={() => p.select({ type: 'arrow', id: a.id })}
-                >
-                  {above
-                    .filter((b) => b.id === a.from || free.some((f) => f.id === b.id))
-                    .map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {boxCaption(b)}
-                      </option>
-                    ))}
-                </select>
-                <button
-                  type="button"
-                  className="ghost icon danger"
-                  title="Remove this arrow"
-                  onClick={() => apply((c) => removeArrow(c, a.id))}
-                >
-                  <Icon name="x" />
-                </button>
-              </div>
-              <div className="arrow-line">
-                <KindPicker
-                  value={a.kind}
-                  onChange={(kind) => {
-                    apply((c) => updateArrow(c, a.id, { kind }));
-                    p.select({ type: 'arrow', id: a.id });
-                  }}
-                />
-                <input
-                  className="label-input"
-                  value={a.label}
-                  placeholder="Label (optional)"
-                  aria-label="Arrow label"
-                  onFocus={() => p.select({ type: 'arrow', id: a.id })}
-                  onChange={(e) => apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`)}
-                />
-                <TextPicker
-                  items={p.texts.items}
-                  used={p.texts.used}
-                  what="label"
-                  onPick={(t) => {
-                    apply((c) => updateArrow(c, a.id, { label: t }));
-                    p.select({ type: 'arrow', id: a.id });
-                  }}
-                />
-              </div>
-            </div>
+          {p.arrows.length === 0 && <div className="hint">No arrow joins this box to a row above.</div>}
+          {p.arrows.map((a) => (
+            <ArrowEditor key={a.id} {...p} arrow={a} />
           ))}
-          {free.length > 0 && (
-            <select
-              className="add-arrow"
-              value=""
-              aria-label="Add an arrow from a box in the row above"
-              onChange={(e) => {
-                const from = e.target.value;
-                if (from) apply((c) => addArrow(c, from, box.id));
-              }}
-            >
-              <option value="">+ Add arrow from…</option>
-              {free.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {boxCaption(b)}
-                </option>
-              ))}
-            </select>
-          )}
+          <div className="add-arrows">
+            {free.length > 0 && (
+              <select
+                className="add-arrow"
+                value=""
+                aria-label="Add an arrow from a box in the row above"
+                onChange={(e) => {
+                  const from = e.target.value;
+                  if (from) apply((c) => addArrow(c, from, box.id));
+                }}
+              >
+                <option value="">↓ Add arrow from…</option>
+                {free.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {boxCaption(b)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {upTargets.length > 0 && (
+              <select
+                className="add-arrow"
+                value=""
+                aria-label="Add an arrow pointing up to a box in a higher row"
+                title="An arrow from this box up to a higher one; past the row above it becomes a loop around the chart"
+                onChange={(e) => {
+                  const to = e.target.value;
+                  if (to) apply((c) => addUpArrow(c, box.id, to));
+                }}
+              >
+                <option value="">↑ Add arrow up to…</option>
+                <UpOptions groups={upTargets} />
+              </select>
+            )}
+          </div>
         </div>
       )}
     </article>
+  );
+}
+
+/** Grows a text field to fit its text, and focuses it when asked to. */
+function useAutoText(text: string, focus: boolean, onFocused: () => void) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const t = ref.current;
+    if (!t) return;
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight + 2}px`;
+  }, [text]);
+  useEffect(() => {
+    if (focus && ref.current) {
+      ref.current.focus();
+      ref.current.select();
+      onFocused();
+    }
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  return ref;
+}
+
+/** Boxes of the rows above, grouped by row, for picking where an arrow points up to. */
+function UpOptions({ groups }: { groups: { row: number; boxes: Box[] }[] }) {
+  return (
+    <>
+      {groups.map((g) => (
+        <optgroup key={g.row} label={`Row ${g.row + 1}`}>
+          {g.boxes.map((b) => (
+            <option key={b.id} value={b.id}>
+              {boxCaption(b)}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </>
+  );
+}
+
+/** One arrow into (or up out of) a box: direction, other box, type, label, label box. */
+function ArrowEditor(p: CardProps & { arrow: Arrow }) {
+  const { chart, box, rowIndex, apply, arrow: a } = p;
+  const loop = (p.rowOf.get(a.from) ?? 0) < rowIndex - 1;
+  // Boxes this arrow could join instead: not already joined to this box by another arrow.
+  const taken = new Set(chart.arrows.filter((x) => x.to === box.id && x.id !== a.id).map((x) => x.from));
+  const above = chart.rows[rowIndex - 1].boxes.filter((b) => !taken.has(b.id));
+  const upGroups = chart.rows
+    .slice(0, rowIndex)
+    .map((row, r) => ({ row: r, boxes: row.boxes.filter((b) => !taken.has(b.id)) }))
+    .filter((g) => g.boxes.length > 0);
+  const side = chart.sideBoxes?.find((s) => s.arrowId === a.id);
+  const selectArrow = () => p.select({ type: 'arrow', id: a.id });
+
+  return (
+    <div className={`arrow-in${p.selectedArrow === a.id ? ' selected' : ''}`}>
+      <div className="arrow-line">
+        <DirectionPicker
+          up={!!a.up}
+          canPointDown={!loop}
+          words={['From', 'To']}
+          onChange={(up) => {
+            apply((c) => updateArrow(c, a.id, { up }));
+            selectArrow();
+          }}
+        />
+        <select
+          value={a.from}
+          aria-label={a.up ? 'Arrow points up to' : 'Arrow comes from'}
+          onChange={(e) => apply((c) => updateArrow(c, a.id, { from: e.target.value }))}
+          onFocus={selectArrow}
+        >
+          {a.up ? (
+            <UpOptions groups={upGroups} />
+          ) : (
+            above.map((b) => (
+              <option key={b.id} value={b.id}>
+                {boxCaption(b)}
+              </option>
+            ))
+          )}
+        </select>
+        <button type="button" className="ghost icon danger" title="Remove this arrow" onClick={() => apply((c) => removeArrow(c, a.id))}>
+          <Icon name="x" />
+        </button>
+      </div>
+      <div className="arrow-line">
+        <KindPicker
+          value={a.kind}
+          onChange={(kind) => {
+            apply((c) => updateArrow(c, a.id, { kind }));
+            selectArrow();
+          }}
+        />
+        <input
+          className="label-input"
+          value={a.label}
+          placeholder="Label (optional)"
+          aria-label="Arrow label"
+          onFocus={selectArrow}
+          onChange={(e) => apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`)}
+        />
+        <TextPicker
+          items={p.texts.items}
+          used={p.texts.used}
+          what="label"
+          onPick={(t) => {
+            apply((c) => updateArrow(c, a.id, { label: t }));
+            selectArrow();
+          }}
+        />
+      </div>
+      {side ? (
+        <LabelBoxEditor {...p} side={side} />
+      ) : (
+        <button
+          type="button"
+          className="ghost small add-label-box"
+          title="A box beside this arrow's label, with a short arrow pointing at it"
+          onClick={() => p.onCreated(addSideBox(chart, a.id))}
+        >
+          <Icon name="plus" /> Box pointing to the label
+        </button>
+      )}
+    </div>
+  );
+}
+
+function LabelBoxEditor(p: CardProps & { arrow: Arrow; side: SideBox }) {
+  const { apply, side } = p;
+  const ref = useAutoText(side.text, p.focusBox === side.id, p.onFocused);
+  const selectBox = () => p.select({ type: 'box', id: side.id });
+  return (
+    <div className="label-box" onFocusCapture={selectBox}>
+      <div className="arrow-line">
+        <span className="from-label">Label box</span>
+        <KindPicker
+          value={side.kind}
+          label="Type of the label box's arrow"
+          onChange={(kind) => {
+            apply((c) => updateSideBoxKind(c, side.id, kind));
+            selectBox();
+          }}
+        />
+        <span className="spacer" />
+        <button type="button" className="ghost icon danger" title="Remove the label box" onClick={() => apply((c) => removeBox(c, side.id))}>
+          <Icon name="x" />
+        </button>
+      </div>
+      <div className="text-row">
+        <textarea
+          ref={ref}
+          className="box-text"
+          value={side.text}
+          rows={1}
+          placeholder="Text in the label box…"
+          aria-label="Text of the label box"
+          onChange={(e) => apply((c) => updateBoxText(c, side.id, e.target.value), `text:${side.id}`)}
+        />
+        <TextPicker
+          items={p.texts.items}
+          used={p.texts.used}
+          what="label box text"
+          onPick={(t) => apply((c) => updateBoxText(c, side.id, t))}
+        />
+      </div>
+    </div>
   );
 }

@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { indexChart } from './graph';
+import {
+  addSideBox,
+  addUpArrow,
+  availableUpTargets,
+  emptyChart,
+  insertRowAbove,
+  removeArrow,
+  removeBox,
+  removeRow,
+  updateArrow,
+  updateBoxText,
+  updateSideBoxKind,
+} from './ops';
+import type { Chart } from './types';
+
+/** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`. */
+function mk(rows: string[][], arrows: [string, string][]): Chart {
+  const c = emptyChart();
+  return {
+    ...c,
+    rows: rows.map((r, i) => ({ id: `r${i}`, boxes: r.map((id) => ({ id, text: id, style: {} })) })),
+    arrows: arrows.map(([from, to]) => ({ id: `${from}>${to}`, from, to, kind: 'default', label: '' })),
+  };
+}
+const chain = () => mk([['A'], ['B'], ['C'], ['D']], [['A', 'B'], ['B', 'C'], ['C', 'D']]);
+const pairs = (c: Chart) => c.arrows.map((a) => `${a.from}${a.up ? '<' : '>'}${a.to}`);
+
+describe('upward arrows', () => {
+  it('adds an arrow up to any higher row, once', () => {
+    let c = addUpArrow(chain(), 'D', 'A', 'negative', 'feedback');
+    expect(pairs(c)).toContain('A<D');
+    expect(indexChart(c).loops.map((a) => a.label)).toEqual(['feedback']);
+    // Not to the same row or a lower one, and not twice.
+    expect(addUpArrow(c, 'B', 'C')).toBe(c);
+    expect(addUpArrow(c, 'D', 'A')).toBe(c);
+    // B and C are already joined (B>C), so that pair is refused.
+    expect(addUpArrow(c, 'C', 'B')).toBe(c);
+    expect(pairs(c)).toEqual(['A>B', 'B>C', 'C>D', 'A<D']);
+  });
+
+  it('turns an arrow between neighbouring rows round, both ways', () => {
+    let c = updateArrow(chain(), 'B>C', { up: true });
+    expect(pairs(c)).toContain('B<C');
+    c = updateArrow(c, 'B>C', { up: false });
+    expect(pairs(c)).toContain('B>C');
+    expect(c.arrows.find((a) => a.id === 'B>C')).not.toHaveProperty('up');
+  });
+
+  it('keeps a loop pointing up, and only an upward arrow may skip rows', () => {
+    const c = addUpArrow(chain(), 'D', 'A');
+    const loop = c.arrows.find((a) => a.up)!;
+    expect(updateArrow(c, loop.id, { up: false })).toBe(c);
+    // An upward arrow may move to another higher box, however far up.
+    const moved = updateArrow(c, loop.id, { from: 'B' });
+    expect(pairs(moved)).toContain('B<D');
+    // A downward arrow may not.
+    expect(updateArrow(c, 'C>D', { from: 'A' })).toBe(c);
+  });
+
+  it('offers every row above as a target, minus boxes already joined', () => {
+    const c = mk([['A', 'A2'], ['B'], ['C']], [['A', 'B'], ['B', 'C']]);
+    expect(availableUpTargets(c, 'C')).toEqual([
+      { row: 0, boxes: c.rows[0].boxes },
+    ]);
+    expect(availableUpTargets(c, 'B').map((g) => g.boxes.map((b) => b.id))).toEqual([['A2']]);
+    expect(availableUpTargets(c, 'A')).toEqual([]);
+  });
+
+  it('turns a loop into a neighbouring arrow when the rows between go', () => {
+    let c = addUpArrow(chain(), 'C', 'A');
+    c = removeRow(c, 1);
+    // The bridge A>C and the loop now join the same two boxes; one arrow stays.
+    expect(c.arrows.filter((a) => a.from === 'A' && a.to === 'C')).toHaveLength(1);
+    expect(indexChart(c).loops).toEqual([]);
+  });
+
+  it('keeps an upward arrow across an inserted row as a loop', () => {
+    const c = updateArrow(chain(), 'B>C', { up: true, label: 'back' });
+    const res = insertRowAbove(c, 2);
+    const up = res.chart.arrows.find((a) => a.up)!;
+    expect([up.from, up.to, up.label]).toEqual(['B', 'C', 'back']);
+    expect(indexChart(res.chart).loops).toHaveLength(1);
+  });
+});
+
+describe('label boxes', () => {
+  it('adds one box per arrow and edits it like a box', () => {
+    const res = addSideBox(chain(), 'B>C', 'note');
+    expect(res.chart.sideBoxes).toEqual([{ id: res.boxId, text: 'note', style: {}, arrowId: 'B>C', kind: 'default' }]);
+    expect(addSideBox(res.chart, 'B>C').boxId).toBe(res.boxId);
+    let c = updateBoxText(res.chart, res.boxId, 'changed');
+    c = updateSideBoxKind(c, res.boxId, 'negative');
+    expect(c.sideBoxes![0]).toMatchObject({ text: 'changed', kind: 'negative' });
+    expect(removeBox(c, res.boxId).sideBoxes).toEqual([]);
+    // Row boxes are untouched by removing a label box.
+    expect(removeBox(c, res.boxId).rows).toEqual(c.rows);
+  });
+
+  it('goes with its arrow', () => {
+    const c = addSideBox(chain(), 'B>C', 'note').chart;
+    expect(removeArrow(c, 'B>C').sideBoxes).toEqual([]);
+    expect(removeBox(c, 'C').sideBoxes ?? []).toEqual([]);
+  });
+
+  it('follows its arrow through an inserted row, onto the lower half', () => {
+    const c = addSideBox(updateArrow(chain(), 'B>C', { label: 'more' }), 'B>C', 'note').chart;
+    const res = insertRowAbove(c, 2);
+    const arrow = res.chart.arrows.find((a) => a.id === res.chart.sideBoxes![0].arrowId)!;
+    expect([arrow.from, arrow.to, arrow.label]).toEqual([res.boxId, 'C', 'more']);
+  });
+
+  it('follows its arrow when the row it crosses is removed', () => {
+    const c = addSideBox(chain(), 'C>D', 'note').chart;
+    const next = removeRow(c, 2);
+    const arrow = next.arrows.find((a) => a.id === next.sideBoxes![0].arrowId)!;
+    expect([arrow.from, arrow.to]).toEqual(['B', 'D']);
+  });
+});

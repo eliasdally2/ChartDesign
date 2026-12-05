@@ -2,19 +2,23 @@ import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, t
 import type { Layout } from '../layout/layout';
 import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
 import {
+  addSideBox,
   applyStyleToAll,
+  findBox,
   removeArrow,
+  removeBox,
   resetBoxStyle,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
   updateDefaultBoxStyle,
   updateSettings,
+  updateSideBoxKind,
 } from '../model/ops';
 import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { parseTextList, usedTexts } from '../model/textList';
-import { ColorField, Icon, KindPicker, TextPicker, type Selection } from './controls';
+import { ColorField, DirectionPicker, Icon, KindPicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -212,7 +216,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             {editBox && (
               <InlineEditor
                 key={editBox.id}
-                text={chart.rows.flatMap((r) => r.boxes).find((b) => b.id === editBox.id)?.text ?? ''}
+                text={findBox(chart, editBox.id)?.text ?? ''}
                 style={editBox.style}
                 scale={scale}
                 rect={editBox}
@@ -345,7 +349,8 @@ function Inspector({
   select: (s: Selection) => void;
   setEditing: (id: string | null) => void;
 }) {
-  const box = selection?.type === 'box' ? chart.rows.flatMap((r) => r.boxes).find((b) => b.id === selection.id) : undefined;
+  const box = selection?.type === 'box' ? findBox(chart, selection.id) : undefined;
+  const sideBox = selection?.type === 'box' ? chart.sideBoxes?.find((sb) => sb.id === selection.id) : undefined;
   const arrow = selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id) : undefined;
   const items = parseTextList(chart.textList);
   const used = items.length ? usedTexts(chart) : new Set<string>();
@@ -356,7 +361,14 @@ function Inspector({
     const custom = Object.keys(box.style).length > 0;
     return (
       <div className="inspector" aria-label="Box style">
-        <span className="insp-title">Box</span>
+        <span className="insp-title">{sideBox ? 'Label box' : 'Box'}</span>
+        {sideBox && (
+          <KindPicker
+            value={sideBox.kind}
+            label="Type of the label box's arrow"
+            onChange={(kind) => apply((c) => updateSideBoxKind(c, sideBox.id, kind))}
+          />
+        )}
         <SizeStepper label="Text" value={s.fontSize} onChange={(fontSize) => set({ fontSize })} />
         <div className="seg">
           <button type="button" className={s.bold ? 'on' : ''} aria-pressed={s.bold} title="Bold" aria-label="Bold" onClick={() => set({ bold: !s.bold })}>
@@ -398,14 +410,30 @@ function Inspector({
         <button type="button" className="ghost small" onClick={() => apply((c) => applyStyleToAll(c, box.id))} title="Give every box this look">
           Use for all boxes
         </button>
+        {sideBox && (
+          <button
+            type="button"
+            className="ghost small danger"
+            onClick={() => {
+              apply((c) => removeBox(c, box.id));
+              select(null);
+            }}
+          >
+            <Icon name="trash" /> Delete
+          </button>
+        )}
       </div>
     );
   }
 
   if (arrow) {
+    const rowOf = (id: string) => chart.rows.findIndex((r) => r.boxes.some((b) => b.id === id));
+    const loop = rowOf(arrow.to) - rowOf(arrow.from) > 1;
+    const side = chart.sideBoxes?.find((sb) => sb.arrowId === arrow.id);
     return (
       <div className="inspector" aria-label="Arrow">
-        <span className="insp-title">Arrow</span>
+        <span className="insp-title">{loop ? 'Loop' : 'Arrow'}</span>
+        <DirectionPicker up={!!arrow.up} canPointDown={!loop} onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))} />
         <KindPicker value={arrow.kind} onChange={(kind) => apply((c) => updateArrow(c, arrow.id, { kind }))} />
         <input
           className="label-input wide"
@@ -416,6 +444,25 @@ function Inspector({
         />
         <TextPicker items={items} used={used} what="label" onPick={(t) => apply((c) => updateArrow(c, arrow.id, { label: t }))} />
         <span className="spacer" />
+        {side ? (
+          <button type="button" className="ghost small" title="Select the box beside the label" onClick={() => select({ type: 'box', id: side.id })}>
+            Label box…
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ghost small"
+            title="A box beside the label, with a short arrow pointing at it"
+            onClick={() => {
+              const res = addSideBox(chart, arrow.id);
+              apply(() => res.chart);
+              select({ type: 'box', id: res.boxId });
+              setEditing(res.boxId);
+            }}
+          >
+            <Icon name="plus" /> Label box
+          </button>
+        )}
         <button
           type="button"
           className="ghost small danger"

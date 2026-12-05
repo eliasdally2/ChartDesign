@@ -8,6 +8,7 @@ import {
   type Chart,
   type ChartSettings,
   type Row,
+  type SideBox,
 } from './types';
 
 /* ---------- ids ---------- */
@@ -25,7 +26,18 @@ function nextId(chart: Chart, prefix: string): string {
     for (const b of row.boxes) scan(b.id);
   }
   for (const a of chart.arrows) scan(a.id);
+  for (const s of chart.sideBoxes ?? []) scan(s.id);
   return `${prefix}${max + 1}`;
+}
+
+/** A box in a row or a label box, by id. */
+export function findBox(chart: Chart, id: string): Box | SideBox | undefined {
+  for (const row of chart.rows) for (const b of row.boxes) if (b.id === id) return b;
+  return chart.sideBoxes?.find((s) => s.id === id);
+}
+
+export function isSideBox(chart: Chart, id: string): boolean {
+  return !!chart.sideBoxes?.some((s) => s.id === id);
 }
 
 /* ---------- construction ---------- */
@@ -144,26 +156,32 @@ export function addChildBox(chart: Chart, parentId: string, text = ''): { chart:
  * parent of a removed box gets an arrow to each of that box's children,
  * keeping the lower arrow's type and label.
  */
-function bridgeOver(chart: Chart, gone: Set<string>): Arrow[] {
+function bridgeOver(chart: Chart, gone: Set<string>): Pick<Chart, 'arrows' | 'sideBoxes'> {
+  const idx = indexChart(chart);
   const kept = chart.arrows.filter((a) => !gone.has(a.from) && !gone.has(a.to));
   const seen = new Set(kept.map((a) => `${a.from}->${a.to}`));
   const bridges: Arrow[] = [];
+  /** A label box follows its arrow onto the first bridge that replaces it. */
+  const moved = new Map<string, string>();
   let next = chart;
   for (const id of gone) {
-    const ins = chart.arrows.filter((a) => a.to === id && !gone.has(a.from));
-    const outs = chart.arrows.filter((a) => a.from === id && !gone.has(a.to));
+    const ins = idx.incoming.get(id)?.filter((a) => !gone.has(a.from)) ?? [];
+    const outs = idx.outgoing.get(id)?.filter((a) => !gone.has(a.to)) ?? [];
     for (const i of ins) {
       for (const o of outs) {
         const key = `${i.from}->${o.to}`;
         if (seen.has(key)) continue;
         seen.add(key);
         const arrow: Arrow = { id: nextId(next, 'e'), from: i.from, to: o.to, kind: o.kind, label: o.label };
+        if (o.up) arrow.up = true;
+        if (!moved.has(o.id)) moved.set(o.id, arrow.id);
         bridges.push(arrow);
         next = { ...next, arrows: [...next.arrows, arrow] };
       }
     }
   }
-  return [...kept, ...bridges];
+  const sideBoxes = chart.sideBoxes?.map((s) => (moved.has(s.arrowId) ? { ...s, arrowId: moved.get(s.arrowId)! } : s));
+  return { arrows: [...kept, ...bridges], sideBoxes };
 }
 
 /**
@@ -171,6 +189,7 @@ function bridgeOver(chart: Chart, gone: Set<string>): Arrow[] {
  * the boxes above and below are joined up.
  */
 export function removeBox(chart: Chart, boxId: string): Chart {
+  if (isSideBox(chart, boxId)) return { ...chart, sideBoxes: chart.sideBoxes!.filter((s) => s.id !== boxId) };
   const row = chart.rows.find((r) => r.boxes.some((b) => b.id === boxId));
   if (row && row.boxes.length === 1 && chart.rows.length > 1) return removeRow(chart, chart.rows.indexOf(row));
   let rows = chart.rows.map((r) => ({ ...r, boxes: r.boxes.filter((b) => b.id !== boxId) }));
@@ -185,13 +204,15 @@ export function removeRow(chart: Chart, rowIndex: number): Chart {
   const gone = new Set(chart.rows[rowIndex]?.boxes.map((b) => b.id) ?? []);
   let rows = chart.rows.filter((_, r) => r !== rowIndex);
   if (rows.length === 0) rows = [{ id: 'r1', boxes: [newBox({ ...chart, rows: [] })] }];
-  return normalize({ ...chart, rows, arrows: bridgeOver(chart, gone) });
+  return normalize({ ...chart, rows, ...bridgeOver(chart, gone) });
 }
 
 /**
- * Inserts a row with one new box above `rowIndex`. Arrows that crossed that
- * gap now pass through the new box (A→B becomes A→new→B), keeping their type
- * and label on the lower half. A new top row points at the old top boxes.
+ * Inserts a row with one new box above `rowIndex`. Downward arrows that
+ * crossed that gap now pass through the new box (A→B becomes A→new→B),
+ * keeping their type, label and label box on the lower half. An upward arrow
+ * across the gap stays as it is and becomes a loop. A new top row points at
+ * the old top boxes.
  */
 export function insertRowAbove(chart: Chart, rowIndex: number): { chart: Chart; boxId: string } {
   const box = newBox(chart);
@@ -202,10 +223,17 @@ export function insertRowAbove(chart: Chart, rowIndex: number): { chart: Chart; 
     for (const b of chart.rows[0]?.boxes ?? []) next = addArrowRaw(next, box.id, b.id);
   } else {
     const above = new Set(chart.rows[rowIndex - 1].boxes.map((b) => b.id));
-    const crossing = chart.arrows.filter((a) => above.has(a.from));
-    next = { ...next, arrows: chart.arrows.filter((a) => !above.has(a.from)) };
+    const below = new Set(chart.rows[rowIndex]?.boxes.map((b) => b.id) ?? []);
+    const crossing = chart.arrows.filter((a) => above.has(a.from) && below.has(a.to) && !a.up);
+    next = { ...next, arrows: chart.arrows.filter((a) => !crossing.includes(a)) };
     for (const a of crossing) next = addArrowRaw(next, a.from, box.id);
-    for (const a of crossing) next = addArrowRaw(next, box.id, a.to, a.kind, a.label);
+    for (const a of crossing) {
+      next = addArrowRaw(next, box.id, a.to, a.kind, a.label);
+      const replaced = next.arrows.find((n) => n.from === box.id && n.to === a.to)!;
+      if (next.sideBoxes?.some((s) => s.arrowId === a.id)) {
+        next = { ...next, sideBoxes: next.sideBoxes.map((s) => (s.arrowId === a.id ? { ...s, arrowId: replaced.id } : s)) };
+      }
+    }
   }
   return { chart: normalize(next), boxId: box.id };
 }
@@ -224,13 +252,14 @@ export function resetBoxStyle(chart: Chart, boxId: string): Chart {
 
 /** Makes `boxId`'s look the default for every box, clearing per-box overrides. */
 export function applyStyleToAll(chart: Chart, boxId: string): Chart {
-  const box = indexChart(chart).boxById.get(boxId);
+  const box = findBox(chart, boxId);
   if (!box) return chart;
   const boxStyle = { ...chart.settings.boxStyle, ...box.style };
   return {
     ...chart,
     settings: { ...chart.settings, boxStyle },
     rows: chart.rows.map((row) => ({ ...row, boxes: row.boxes.map((b) => ({ ...b, style: {} })) })),
+    ...(chart.sideBoxes ? { sideBoxes: chart.sideBoxes.map((s) => ({ ...s, style: {} })) } : {}),
   };
 }
 
@@ -243,6 +272,9 @@ export function updateDefaultBoxStyle(chart: Chart, patch: Partial<BoxStyle>): C
 }
 
 function mapBox(chart: Chart, boxId: string, fn: (b: Box) => Box): Chart {
+  if (isSideBox(chart, boxId)) {
+    return { ...chart, sideBoxes: chart.sideBoxes!.map((s) => (s.id === boxId ? { ...s, ...fn(s) } : s)) };
+  }
   return {
     ...chart,
     rows: chart.rows.map((row) =>
@@ -294,27 +326,91 @@ export function addArrow(chart: Chart, from: string, to: string, kind: ArrowKind
   return normalize(addArrowRaw(chart, from, to, kind, label));
 }
 
-export function updateArrow(chart: Chart, arrowId: string, patch: Partial<Pick<Arrow, 'kind' | 'label' | 'from'>>): Chart {
-  if (patch.from !== undefined) {
-    const arrow = chart.arrows.find((a) => a.id === arrowId);
-    if (!arrow) return chart;
+/** Adds an arrow pointing up from `lowerId` to `upperId`, which may be any number of rows higher. */
+export function addUpArrow(chart: Chart, lowerId: string, upperId: string, kind: ArrowKind = 'default', label = ''): Chart {
+  const idx = indexChart(chart);
+  const rl = idx.rowOf.get(lowerId);
+  const ru = idx.rowOf.get(upperId);
+  if (rl === undefined || ru === undefined || ru >= rl) return chart;
+  if (chart.arrows.some((a) => a.from === upperId && a.to === lowerId)) return chart;
+  const arrow: Arrow = { id: nextId(chart, 'e'), from: upperId, to: lowerId, kind, label, up: true };
+  return normalize({ ...chart, arrows: [...chart.arrows, arrow] });
+}
+
+/**
+ * Changes an arrow. `from` picks another higher box; `up` turns it around.
+ * A downward arrow must come from the row directly above; anything else is
+ * refused, as is a second arrow between the same two boxes.
+ */
+export function updateArrow(
+  chart: Chart,
+  arrowId: string,
+  patch: Partial<Pick<Arrow, 'kind' | 'label' | 'from' | 'up'>>,
+): Chart {
+  const arrow = chart.arrows.find((a) => a.id === arrowId);
+  if (!arrow) return chart;
+  const structural = patch.from !== undefined || patch.up !== undefined;
+  if (structural) {
+    const from = patch.from ?? arrow.from;
+    const up = patch.up ?? !!arrow.up;
     const idx = indexChart(chart);
-    if (idx.rowOf.get(patch.from) !== (idx.rowOf.get(arrow.to) ?? -1) - 1) return chart;
-    if (chart.arrows.some((a) => a.id !== arrowId && a.from === patch.from && a.to === arrow.to)) return chart;
+    const rf = idx.rowOf.get(from);
+    const rt = idx.rowOf.get(arrow.to);
+    if (rf === undefined || rt === undefined || rf >= rt) return chart;
+    if (rf !== rt - 1 && !up) return chart;
+    if (chart.arrows.some((a) => a.id !== arrowId && a.from === from && a.to === arrow.to)) return chart;
   }
-  const next = { ...chart, arrows: chart.arrows.map((a) => (a.id === arrowId ? { ...a, ...patch } : a)) };
-  return patch.from !== undefined ? normalize(next) : next;
+  const next = {
+    ...chart,
+    arrows: chart.arrows.map((a) => {
+      if (a.id !== arrowId) return a;
+      const { up: _old, ...rest } = { ...a, ...patch };
+      return (patch.up ?? a.up) ? { ...rest, up: true } : rest;
+    }),
+  };
+  return structural ? normalize(next) : next;
 }
 
 export function removeArrow(chart: Chart, arrowId: string): Chart {
   return normalize({ ...chart, arrows: chart.arrows.filter((a) => a.id !== arrowId) });
 }
 
-/** Boxes in the row above `boxId` that do not already have an arrow to it. */
+/** Boxes in the row above `boxId` that are not yet joined to it by an arrow. */
 export function availableParents(chart: Chart, boxId: string): Box[] {
   const idx = indexChart(chart);
   const r = idx.rowOf.get(boxId);
   if (!r) return [];
   const taken = new Set(chart.arrows.filter((a) => a.to === boxId).map((a) => a.from));
   return chart.rows[r - 1].boxes.filter((b) => !taken.has(b.id));
+}
+
+/** Boxes in every row above `boxId` that it could point up to, row by row. */
+export function availableUpTargets(chart: Chart, boxId: string): { row: number; boxes: Box[] }[] {
+  const idx = indexChart(chart);
+  const r = idx.rowOf.get(boxId);
+  if (!r) return [];
+  const taken = new Set(chart.arrows.filter((a) => a.to === boxId).map((a) => a.from));
+  const out: { row: number; boxes: Box[] }[] = [];
+  for (let k = 0; k < r; k++) {
+    const boxes = chart.rows[k].boxes.filter((b) => !taken.has(b.id));
+    if (boxes.length) out.push({ row: k, boxes });
+  }
+  return out;
+}
+
+/* ---------- label boxes ---------- */
+
+/** Adds a box beside an arrow's label, pointing at it. One per arrow. */
+export function addSideBox(chart: Chart, arrowId: string, text = ''): { chart: Chart; boxId: string } {
+  const existing = chart.sideBoxes?.find((s) => s.arrowId === arrowId);
+  if (existing) return { chart, boxId: existing.id };
+  if (!chart.arrows.some((a) => a.id === arrowId)) return { chart, boxId: '' };
+  const box: SideBox = { ...newBox(chart, text), arrowId, kind: 'default' };
+  return { chart: { ...chart, sideBoxes: [...(chart.sideBoxes ?? []), box] }, boxId: box.id };
+}
+
+/** Changes the type (colour) of a label box's short arrow. */
+export function updateSideBoxKind(chart: Chart, boxId: string, kind: ArrowKind): Chart {
+  if (!isSideBox(chart, boxId)) return chart;
+  return { ...chart, sideBoxes: chart.sideBoxes!.map((s) => (s.id === boxId ? { ...s, kind } : s)) };
 }

@@ -433,6 +433,34 @@ select {
   align-self: flex-start;
   color: var(--accent);
   border-style: dashed;
+  max-width: 100%;
+}
+.add-arrows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dir-seg button {
+  font-size: 12.5px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.seg button:disabled {
+  opacity: 0.4;
+}
+.add-label-box {
+  align-self: flex-start;
+  color: var(--accent);
+}
+.label-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
 }
 .add-box,
 .add-row {

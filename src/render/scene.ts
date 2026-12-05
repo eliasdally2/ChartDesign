@@ -47,10 +47,15 @@ export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
   const L = METRICS.arrowLen;
   const W = METRICS.arrowHalfWidth;
   for (const h of layout.heads) {
+    // Base of the head, behind the tip, along the way it points.
+    const [bx, by] = { down: [0, -L], up: [0, L], right: [-L, 0], left: [L, 0] }[h.dir];
+    const [wx, wy] = h.dir === 'down' || h.dir === 'up' ? [W, 0] : [0, W];
+    const p1 = `${r2(h.x + bx - wx)} ${r2(h.y + by - wy)}`;
+    const p2 = `${r2(h.x + bx + wx)} ${r2(h.y + by + wy)}`;
     lines.push({
       tag: 'path',
       attrs: {
-        d: `M ${r2(h.x - W)} ${r2(h.y - L)} L ${r2(h.x)} ${r2(h.y)} L ${r2(h.x + W)} ${r2(h.y - L)} Z`,
+        d: `M ${p1} L ${r2(h.x)} ${r2(h.y)} L ${p2} Z`,
         fill: h.color,
         stroke: h.color,
         'stroke-width': 0.6,

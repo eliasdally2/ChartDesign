@@ -25,5 +25,6 @@ export function usedTexts(chart: Chart): Set<string> {
   const used = new Set<string>();
   for (const row of chart.rows) for (const b of row.boxes) used.add(sameText(b.text));
   for (const a of chart.arrows) if (a.label.trim()) used.add(sameText(a.label));
+  for (const s of chart.sideBoxes ?? []) used.add(sameText(s.text));
   return used;
 }

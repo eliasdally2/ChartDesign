@@ -3,10 +3,15 @@
  *
  * toMermaid() writes a standard `flowchart TD` that any Mermaid renderer can
  * draw, plus `%% cd:` comment lines (ignored by Mermaid) that keep the exact
- * rows and settings so the chart reopens here exactly as it was.
+ * rows, label boxes and settings so the chart reopens here exactly as it was.
+ * An upward arrow is written the way it points (`lower --> upper`). A label
+ * box is an ordinary node tied to its arrow's box by an invisible `~~~` link,
+ * written after every real arrow so `linkStyle` numbers stay right.
  *
  * fromMermaid() reads that back, and also reads ordinary hand-written
  * flowcharts: nodes, arrows, labels, shapes, `style`, `classDef`/`class`.
+ * An arrow pointing back up becomes an upward arrow (a feedback loop when it
+ * skips rows).
  */
 import { normalize } from '../model/graph';
 import {
@@ -18,6 +23,7 @@ import {
   type BoxStyle,
   type Chart,
   type ChartSettings,
+  type SideBox,
 } from '../model/types';
 
 export const SYMBOL: Record<Exclude<ArrowKind, 'default'>, string> = { positive: '⊕', negative: '⊖' };
@@ -68,26 +74,33 @@ export function toMermaid(chart: Chart): string {
   };
   out.push(`%% cd:chart ${JSON.stringify(meta)}`);
   out.push(`%% cd:rows ${JSON.stringify(c.rows.map((r) => r.boxes.map((b) => b.id)))}`);
+  const arrowById = new Map(c.arrows.map((a) => [a.id, a]));
+  const sides = (c.sideBoxes ?? []).filter((s) => arrowById.has(s.arrowId));
+  if (sides.length) {
+    // Label box id -> its arrow (higher box, lower box) and the type of its short arrow.
+    const side = Object.fromEntries(sides.map((s) => [s.id, [arrowById.get(s.arrowId)!.from, arrowById.get(s.arrowId)!.to, s.kind]]));
+    out.push(`%% cd:side ${JSON.stringify(side)}`);
+  }
 
+  const allBoxes: Box[] = [...c.rows.flatMap((r) => r.boxes), ...sides];
   const shapeOf = (b: Box) => (b.style.shape ?? c.settings.boxStyle.shape) === 'rounded';
-  for (const row of c.rows) {
-    for (const b of row.boxes) {
-      const text = escapeMermaidText(b.text);
-      out.push(shapeOf(b) ? `    ${b.id}("${text}")` : `    ${b.id}["${text}"]`);
-    }
+  for (const b of allBoxes) {
+    const text = escapeMermaidText(b.text);
+    out.push(shapeOf(b) ? `    ${b.id}("${text}")` : `    ${b.id}["${text}"]`);
   }
   c.arrows.forEach((a) => {
     const label = arrowLabelText(a);
-    out.push(label ? `    ${a.from} -->|"${escapeMermaidText(label)}"| ${a.to}` : `    ${a.from} --> ${a.to}`);
+    // Written the way the arrow points.
+    const [tail, tip] = a.up ? [a.to, a.from] : [a.from, a.to];
+    out.push(label ? `    ${tail} -->|"${escapeMermaidText(label)}"| ${tip}` : `    ${tail} --> ${tip}`);
   });
+  for (const s of sides) out.push(`    ${arrowById.get(s.arrowId)!.from} ~~~ ${s.id}`);
 
   out.push(`    classDef default ${styleProps(c.settings.boxStyle).join(',')}`);
-  for (const row of c.rows) {
-    for (const b of row.boxes) {
-      const { shape: _shape, ...rest } = b.style;
-      const props = styleProps(rest);
-      if (props.length) out.push(`    style ${b.id} ${props.join(',')}`);
-    }
+  for (const b of allBoxes) {
+    const { shape: _shape, ...rest } = b.style;
+    const props = styleProps(rest);
+    if (props.length) out.push(`    style ${b.id} ${props.join(',')}`);
   }
   c.arrows.forEach((a, i) => {
     const color = ARROW_COLORS[a.kind];
@@ -298,7 +311,7 @@ function parseNode(cur: Cursor): { id: string; text?: string; shape?: 'rect' | '
 const LINK_RE = /^(<?)(-{2,}>|-{3,}|={2,}>|={3,}|-\.+->|-\.+-|--[xo]|==[xo]|~~~)/;
 const TEXT_LINK_RE = /^(--|==|-\.)\s*([^>\-=].*?)\s*(-{2,}>|-{3,}|={2,}>|={3,}|\.+->|\.+-)/;
 
-function parseLink(cur: Cursor): { label: string } | null {
+function parseLink(cur: Cursor): { label: string; invisible?: boolean } | null {
   cur.ws();
   const rest = cur.s.slice(cur.i);
   const edgeId = /^[\w-]+@(?=[-=.~<])/.exec(rest);
@@ -316,7 +329,7 @@ function parseLink(cur: Cursor): { label: string } | null {
         cur.i = end + 1;
       }
     }
-    return { label: unescapeMermaidText(label.replace(/^"(.*)"$/s, '$1')) };
+    return { label: unescapeMermaidText(label.replace(/^"(.*)"$/s, '$1')), invisible: m[2] === '~~~' };
   }
   m = TEXT_LINK_RE.exec(body);
   if (m) {
@@ -342,12 +355,14 @@ export function fromMermaid(src: string): ImportResult {
 
   let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string } = {};
   let metaRows: string[][] | undefined;
+  let metaSide: Record<string, [string, string, ArrowKind?]> = {};
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
-      else metaRows = JSON.parse(m[2]);
+      else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
+      else metaSide = JSON.parse(m[2]) ?? {};
     } catch {
       warnings.push('Some ChartDesign settings in the file could not be read and were skipped.');
     }
@@ -355,6 +370,8 @@ export function fromMermaid(src: string): ImportResult {
 
   const nodes = new Map<string, RawNode>();
   const edges: RawEdge[] = [];
+  /** Every link counts for `linkStyle`, invisible ones too. */
+  let linkCount = 0;
   const classDefs = new Map<string, Partial<BoxStyle>>();
   const linkColors = new Map<number | 'default', string>();
   let sawHeader = false;
@@ -453,17 +470,34 @@ export function fromMermaid(src: string): ImportResult {
           warnings.push(`An arrow with no box at its end was skipped: "${stmt.slice(0, 60)}"`);
           break;
         }
-        for (const f of left) for (const t of right) edges.push({ from: f, to: t, label: link.label, index: edges.length });
+        for (const f of left) {
+          for (const t of right) {
+            const index = linkCount++;
+            if (!link.invisible) edges.push({ from: f, to: t, label: link.label, index });
+          }
+        }
         left = right;
       }
     }
   }
 
   if (!sawHeader && nodes.size === 0) throw new Error('No Mermaid flowchart was found.');
+
+  // Label boxes saved by ChartDesign sit beside an arrow, not in a row.
+  const sideNodes = new Map<string, RawNode>();
+  for (const id of Object.keys(metaSide)) {
+    const n = nodes.get(id);
+    if (!n || !Array.isArray(metaSide[id])) continue;
+    sideNodes.set(id, n);
+    nodes.delete(id);
+  }
+  for (let i = edges.length - 1; i >= 0; i--) {
+    if (sideNodes.has(edges[i].from) || sideNodes.has(edges[i].to)) edges.splice(i, 1);
+  }
   if (nodes.size === 0) throw new Error('The flowchart has no boxes.');
 
   /* rows */
-  const rowOf = layerNodes(nodes, edges, metaRows, warnings);
+  const rowOf = layerNodes(nodes, edges, metaRows);
   const rowCount = Math.max(...rowOf.values()) + 1;
   const rowsIds: string[][] = Array.from({ length: rowCount }, () => []);
   const metaOrder = new Map<string, number>();
@@ -489,8 +523,7 @@ export function fromMermaid(src: string): ImportResult {
     ...(meta.settings ?? {}),
     boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...(classDefs.get('default') ?? {}), shape },
   };
-  const boxes = new Map<string, Box>();
-  for (const n of nodes.values()) {
+  const toBox = (n: RawNode): Box => {
     const style: Partial<BoxStyle> = {};
     for (const cls of n.classes) Object.assign(style, classDefs.get(cls) ?? {});
     Object.assign(style, n.style);
@@ -498,19 +531,26 @@ export function fromMermaid(src: string): ImportResult {
     for (const k of Object.keys(style) as (keyof BoxStyle)[]) {
       if (style[k] === settings.boxStyle[k]) delete style[k];
     }
-    boxes.set(n.id, { id: n.id, text: n.text ?? n.id, style });
-  }
+    return { id: n.id, text: n.text ?? n.id, style };
+  };
+  const boxes = new Map<string, Box>();
+  for (const n of nodes.values()) boxes.set(n.id, toBox(n));
 
   /* arrows */
   const arrows: Arrow[] = [];
   let dropped = 0;
   const seen = new Set<string>();
   edges.forEach((e) => {
-    if (rowOf.get(e.to) !== rowOf.get(e.from)! + 1) {
+    const rTail = rowOf.get(e.from)!;
+    const rTip = rowOf.get(e.to)!;
+    // Down to the next row, or up to any higher row.
+    const up = rTip < rTail;
+    if (!up && rTip !== rTail + 1) {
       dropped++;
       return;
     }
-    const key = `${e.from}->${e.to}`;
+    const [from, to] = up ? [e.to, e.from] : [e.from, e.to];
+    const key = `${from}->${to}`;
     if (seen.has(key)) return;
     seen.add(key);
     let label = e.label;
@@ -524,12 +564,29 @@ export function fromMermaid(src: string): ImportResult {
     } else {
       kind = colourKind(linkColors.get(e.index) ?? linkColors.get('default')) ?? 'default';
     }
-    arrows.push({ id: `e${arrows.length + 1}`, from: e.from, to: e.to, kind, label });
+    arrows.push({ id: `e${arrows.length + 1}`, from, to, kind, label, ...(up ? { up: true } : {}) });
   });
   if (dropped) {
     warnings.push(
-      `${dropped} arrow${dropped > 1 ? 's' : ''} could not be kept: arrows here only run from one row to the row directly below.`,
+      `${dropped} arrow${dropped > 1 ? 's' : ''} could not be kept: arrows here run down to the row directly below, or up to any higher row.`,
     );
+  }
+
+  /* label boxes */
+  const sideBoxes: SideBox[] = [];
+  let lostSides = 0;
+  for (const [id, n] of sideNodes) {
+    const [from, to, kind] = metaSide[id];
+    const arrow = arrows.find((a) => a.from === from && a.to === to);
+    if (!arrow || sideBoxes.some((s) => s.arrowId === arrow.id)) {
+      lostSides++;
+      continue;
+    }
+    const k: ArrowKind = kind === 'positive' || kind === 'negative' ? kind : 'default';
+    sideBoxes.push({ ...toBox(n), arrowId: arrow.id, kind: k });
+  }
+  if (lostSides) {
+    warnings.push(`${lostSides} label box${lostSides > 1 ? 'es' : ''} could not be kept: the arrow ${lostSides > 1 ? 'they point' : 'it points'} at is missing.`);
   }
 
   const chart: Chart = normalize({
@@ -538,6 +595,7 @@ export function fromMermaid(src: string): ImportResult {
     rows: rowsIds.map((ids, r) => ({ id: `r${r + 1}`, boxes: ids.map((id) => boxes.get(id)!) })),
     arrows,
     settings,
+    ...(sideBoxes.length ? { sideBoxes } : {}),
     ...(typeof meta.texts === 'string' && meta.texts.trim() ? { textList: meta.texts } : {}),
   });
   return { chart, warnings };
@@ -546,13 +604,13 @@ export function fromMermaid(src: string): ImportResult {
 /**
  * Assigns each node a row. Uses the saved rows when present; otherwise the
  * longest path from the top, with parentless boxes pulled down to sit right
- * above their first child. Arrows that loop back up are dropped.
+ * above their first child. Arrows that loop back up are left out of the
+ * layering (they become upward arrows).
  */
 function layerNodes(
   nodes: Map<string, RawNode>,
   edges: RawEdge[],
   metaRows: string[][] | undefined,
-  warnings: string[],
 ): Map<string, number> {
   const rowOf = new Map<string, number>();
   metaRows?.forEach((row, r) =>
@@ -584,12 +642,6 @@ function layerNodes(
     state.set(id, 2);
   };
   for (const id of nodes.keys()) if (!state.has(id)) visit(id);
-  if (back.size) {
-    warnings.push(
-      `${back.size} arrow${back.size > 1 ? 's' : ''} pointing back up (a loop) could not be kept; arrows here only point down.`,
-    );
-    for (let i = edges.length - 1; i >= 0; i--) if (back.has(edges[i])) edges.splice(i, 1);
-  }
 
   const parents = new Map<string, string[]>();
   const children = new Map<string, string[]>();
@@ -598,6 +650,7 @@ function layerNodes(
     children.set(id, []);
   }
   for (const e of edges) {
+    if (back.has(e)) continue;
     parents.get(e.to)!.push(e.from);
     children.get(e.from)!.push(e.to);
   }

@@ -2,9 +2,11 @@
  * Chart data model.
  *
  * A chart is a stack of rows. Each row holds one or more boxes (left to right).
- * Arrows only ever run from a box in row N to a box in row N + 1, so the
- * structure is always top-down. Placement is never stored: the layout engine
- * derives every coordinate from this model.
+ * An arrow joins a box in row N to a box in row N + 1 and points down, or up
+ * when marked so. Only an upward arrow may join boxes further apart: that is a
+ * feedback loop, drawn around the outside of the chart. A "label box" points
+ * at an arrow's label from the side. Placement is never stored: the layout
+ * engine derives every coordinate from this model.
  */
 
 export type ArrowKind = 'default' | 'positive' | 'negative';
@@ -35,10 +37,25 @@ export interface Row {
 
 export interface Arrow {
   id: string;
+  /** The higher of the two boxes (where a downward arrow starts). */
   from: string;
+  /** The lower of the two boxes (where a downward arrow ends). */
   to: string;
   kind: ArrowKind;
   label: string;
+  /**
+   * The arrow points up, from `to` to `from`. Needed when the boxes are more
+   * than one row apart (a feedback loop).
+   */
+  up?: boolean;
+}
+
+/** A box beside an arrow's label, with a short arrow pointing at the label. */
+export interface SideBox extends Box {
+  /** The arrow whose label it points at. */
+  arrowId: string;
+  /** Type (colour) of its short arrow. */
+  kind: ArrowKind;
 }
 
 export interface ChartSettings {
@@ -60,6 +77,8 @@ export interface Chart {
   settings: ChartSettings;
   /** Texts the user keeps ready to pick for boxes and labels, one per line. */
   textList?: string;
+  /** Boxes pointing at arrow labels (at most one per arrow). */
+  sideBoxes?: SideBox[];
 }
 
 export const ARROW_COLORS: Record<ArrowKind, string> = {

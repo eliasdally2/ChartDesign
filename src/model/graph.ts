@@ -6,10 +6,15 @@ export interface ChartIndex {
   rowOf: Map<string, number>;
   /** Position of the box within its row (0 = leftmost). */
   posOf: Map<string, number>;
-  /** Incoming arrows per box, in chart order. */
+  /**
+   * Arrows from the row above, per box, in chart order. These are the arrows
+   * between neighbouring rows, whichever way they point; they shape the layout.
+   */
   incoming: Map<string, Arrow[]>;
-  /** Outgoing arrows per box, in chart order. */
+  /** Arrows to the row below, per box, in chart order. */
   outgoing: Map<string, Arrow[]>;
+  /** Upward arrows that skip rows (feedback loops); drawn around the chart. */
+  loops: Arrow[];
 }
 
 export function indexChart(chart: Chart): ChartIndex {
@@ -27,12 +32,17 @@ export function indexChart(chart: Chart): ChartIndex {
       outgoing.set(box.id, []);
     });
   });
+  const loops: Arrow[] = [];
   for (const a of chart.arrows) {
     if (!boxById.has(a.from) || !boxById.has(a.to)) continue;
+    if (rowOf.get(a.to) !== rowOf.get(a.from)! + 1) {
+      if (a.up) loops.push(a);
+      continue;
+    }
     outgoing.get(a.from)!.push(a);
     incoming.get(a.to)!.push(a);
   }
-  return { boxById, rowOf, posOf, incoming, outgoing };
+  return { boxById, rowOf, posOf, incoming, outgoing, loops };
 }
 
 /** Parents of a box, ordered left to right as they sit in the row above. */
@@ -122,20 +132,36 @@ export function buildForest(chart: Chart, idx: ChartIndex): Forest {
   return { primary, children, roots };
 }
 
-/** Removes arrows that point at missing boxes, skip rows, go upward, or repeat. */
+/**
+ * Removes arrows that point at missing boxes, run backwards, repeat a pair of
+ * boxes, or skip rows going down (only an upward arrow may skip rows). Label
+ * boxes whose arrow is gone go too, and an arrow keeps at most one.
+ */
 export function cleanArrows(chart: Chart): Chart {
   const idx = indexChart(chart);
   const seen = new Set<string>();
   const arrows = chart.arrows.filter((a) => {
     const rf = idx.rowOf.get(a.from);
     const rt = idx.rowOf.get(a.to);
-    if (rf === undefined || rt === undefined || rt !== rf + 1) return false;
+    if (rf === undefined || rt === undefined || rt <= rf) return false;
+    if (rt !== rf + 1 && !a.up) return false;
     const key = `${a.from}->${a.to}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
-  return arrows.length === chart.arrows.length ? chart : { ...chart, arrows };
+  let next = arrows.length === chart.arrows.length ? chart : { ...chart, arrows };
+  if (next.sideBoxes) {
+    const ids = new Set(arrows.map((a) => a.id));
+    const taken = new Set<string>();
+    const sideBoxes = next.sideBoxes.filter((s) => {
+      if (!ids.has(s.arrowId) || taken.has(s.arrowId)) return false;
+      taken.add(s.arrowId);
+      return true;
+    });
+    if (sideBoxes.length !== next.sideBoxes.length) next = { ...next, sideBoxes };
+  }
+  return next;
 }
 
 /**

@@ -3,16 +3,31 @@
  *
  * Rules it guarantees:
  *  - every box in a row has the same width and height; text wraps to fit
- *  - arrows leave the middle of a box's bottom edge and enter the middle of
- *    the next box's top edge, using only vertical and horizontal lines
+ *  - an arrow between neighbouring rows joins the middle of the higher box's
+ *    bottom edge and the middle of the lower box's top edge, pointing down
+ *    or up, using only vertical and horizontal lines
+ *  - a feedback loop (an upward arrow that skips rows) leaves the middle of
+ *    the lower box's bottom edge, runs around the outside of the chart and
+ *    enters the middle of the higher box's top edge
  *  - the children of a box are spaced evenly and centred under it, so arrows
  *    on either side mirror each other
  *  - a box fed by several boxes sits centred between them when there is room
  *  - labels sit beside their arrow, level with the middle of the arrow's own
- *    vertical stretch, on the outer side, never on the line
+ *    vertical stretch, never on the line; in the left half of the chart they
+ *    go on the left of the line, in the right half on the right
+ *  - a label box sits beyond its label, further out, with a short arrow
+ *    pointing at the label; label and box are kept clear of everything else
  */
 import { buildForest, indexChart, normalize, orderedParents, type ChartIndex, type Forest } from '../model/graph';
-import { ARROW_COLORS, resolveBoxStyle, type Arrow, type ArrowKind, type BoxStyle, type Chart } from '../model/types';
+import {
+  ARROW_COLORS,
+  resolveBoxStyle,
+  type Arrow,
+  type ArrowKind,
+  type BoxStyle,
+  type Chart,
+  type SideBox,
+} from '../model/types';
 import { balancedWidth, LINE_HEIGHT, wrapText, type FontSpec, type Measure } from './text';
 
 export const METRICS = {
@@ -35,6 +50,21 @@ export const METRICS = {
   labelPadY: 6,
   stackGap: 4,
   margin: 24,
+  /** Length of the short arrow from a label box to its label. */
+  sideArrowLen: 26,
+  /** Space between that arrow's tip and the label. */
+  sideTipGap: 3,
+  /** Space between its tip and the line, when the arrow has no label. */
+  lineTip: 3,
+  sideMinBoxWidth: 60,
+  /** Space between the chart and the nearest feedback loop. */
+  loopGap: 22,
+  /** Depth of a loop's first lane below the box it leaves. */
+  loopOutPad: 10,
+  /** Height of a loop's last lane above the box it enters. */
+  loopInPad: 22,
+  /** Clearance between loop lanes and the rest of a gap. */
+  loopLanePad: 8,
 };
 
 export interface Pt {
@@ -44,6 +74,7 @@ export interface Pt {
 
 export interface LaidBox {
   id: string;
+  /** Row index; -1 for a label box. */
   row: number;
   x: number;
   y: number;
@@ -55,6 +86,8 @@ export interface LaidBox {
   lineHeight: number;
   /** Top of the first text line. */
   textTop: number;
+  /** Set on a label box: the arrow whose label it points at. */
+  labelFor?: string;
 }
 
 export type Side = 'left' | 'right';
@@ -74,18 +107,36 @@ export interface LaidLabel {
   textX: number;
   textAnchor: 'start' | 'end';
   textTop: number;
+  /** x of the line the label sits beside. */
+  lineX: number;
   symbol?: { cx: number; cy: number; r: number; kind: 'positive' | 'negative' };
 }
 
 export interface LaidArrow {
   id: string;
+  /** The higher box. */
   from: string;
+  /** The lower box. */
   to: string;
   kind: ArrowKind;
   color: string;
-  /** Polyline from the source's bottom-middle to the arrow tip. */
+  /** Polyline from the tail to the tip of the arrowhead. */
   points: Pt[];
+  /** Points up, from the lower box to the higher one. */
+  up?: boolean;
+  /** A feedback loop, drawn around the outside of the chart. */
+  loop?: boolean;
   label?: LaidLabel;
+}
+
+/** The short arrow from a label box to its label. */
+export interface LaidPointer {
+  boxId: string;
+  arrowId: string;
+  kind: ArrowKind;
+  color: string;
+  /** Tail at the label box, tip at the label. */
+  points: Pt[];
 }
 
 export interface LineSeg {
@@ -96,19 +147,23 @@ export interface LineSeg {
   color: string;
 }
 
+export type HeadDir = 'down' | 'up' | 'left' | 'right';
+
 export interface ArrowHead {
-  toBox: string;
+  /** The tip. */
   x: number;
-  /** y of the tip. */
   y: number;
+  dir: HeadDir;
   color: string;
 }
 
 export interface Layout {
   width: number;
   height: number;
+  /** Row boxes, then label boxes. */
   boxes: LaidBox[];
   arrows: LaidArrow[];
+  pointers: LaidPointer[];
   /** Arrow lines with shared stretches drawn once. */
   segments: LineSeg[];
   heads: ArrowHead[];
@@ -117,6 +172,15 @@ export interface Layout {
 
 type LabelMode = 'S1' | 'S2' | 'whole';
 
+interface SideInfo {
+  box: SideBox;
+  style: BoxStyle;
+  lines: string[];
+  width: number;
+  height: number;
+}
+
+/** An arrow's label and its label box, which are always placed together. */
 interface LabelInfo {
   arrow: Arrow;
   mode: LabelMode;
@@ -124,10 +188,15 @@ interface LabelInfo {
   /** Box whose line the label sits beside (target for S2/whole, source for S1). */
   owner: string;
   lines: string[];
-  textWidth: number;
+  /** Width of the symbol and text; 0 when the label shows neither. */
   width: number;
   height: number;
   fontSize: number;
+  sideBox?: SideInfo;
+  /** How far the label and its box reach out from the line. */
+  reach: number;
+  /** Height of the label or its box, whichever is taller. */
+  unitHeight: number;
 }
 
 /** Horizontal extent of something, relative to a node's centre, in a contour band. */
@@ -140,6 +209,18 @@ interface Item {
 }
 
 type Contour = Map<number, [number, number]>;
+
+interface Unit {
+  arrowId: string;
+  side: Side;
+  lineX: number;
+  loop: boolean;
+}
+
+interface Pass {
+  layout: Layout;
+  units: Unit[];
+}
 
 const M = METRICS;
 const EPS = 0.5;
@@ -169,9 +250,76 @@ function separation(a: Contour, b: Contour): number {
 
 export function computeLayout(input: Chart, measure: Measure): Layout {
   const chart = normalize(input);
+  let sides = new Map<string, Side>();
+  let pass = layoutPass(chart, measure, sides);
+  // Labels then move to the side of their line that faces outwards; that can
+  // move things, so check once more.
+  for (let i = 0; i < 2; i++) {
+    const want = wantedSides(pass);
+    if (!want) break;
+    sides = want;
+    pass = layoutPass(chart, measure, sides);
+  }
+  return pass.layout;
+}
+
+/**
+ * Labels in the left half of the chart go on the left of their line, labels
+ * in the right half on the right, so they and their label boxes face
+ * outwards. A label on the middle line keeps its side. Returns the sides to
+ * use, or null when every label already has its side.
+ */
+function wantedSides({ layout, units }: Pass): Map<string, Side> | null {
+  const rowBoxes = layout.boxes.filter((b) => b.labelFor === undefined);
+  if (!rowBoxes.length) return null;
+  const lo = Math.min(...rowBoxes.map((b) => b.x));
+  const hi = Math.max(...rowBoxes.map((b) => b.x + b.width));
+  const centre = (lo + hi) / 2;
+  const want = new Map<string, Side>();
+  let changed = false;
+  for (const u of units) {
+    if (u.loop) continue;
+    const side: Side = u.lineX < centre - 1 ? 'left' : u.lineX > centre + 1 ? 'right' : u.side;
+    want.set(u.arrowId, side);
+    if (side !== u.side) changed = true;
+  }
+  return changed ? want : null;
+}
+
+/** Distance from the line to the tip of a label box's arrow. */
+const tipOffset = (labelWidth: number) => (labelWidth > 0 ? M.labelOffset + labelWidth + M.sideTipGap : M.lineTip);
+
+/** Sizes an arrow's label and label box. */
+function measureUnit(a: Arrow, sb: SideBox | undefined, chart: Chart, measure: Measure) {
+  const { settings } = chart;
+  const labelFont: FontSpec = { size: settings.labelFontSize, bold: false, italic: false };
+  const text = a.label.trim();
+  const textWidth = text ? balancedWidth(text, settings.maxLabelWidth, labelFont, measure) : 0;
+  const lines = text ? wrapText(text, textWidth + 0.01, labelFont, measure) : [];
+  const symW = a.kind === 'default' ? 0 : 2 * M.symbolR;
+  const width = symW + (symW && lines.length ? M.symbolGap : 0) + textWidth;
+  const height = Math.max(symW, lines.length * labelFont.size * LINE_HEIGHT);
+  let reach = width > 0 ? M.labelOffset + width : 0;
+  let sideBox: SideInfo | undefined;
+  if (sb) {
+    const style = resolveBoxStyle(sb, settings);
+    const font: FontSpec = { size: style.fontSize, bold: style.bold, italic: style.italic };
+    const textW = Math.max(M.sideMinBoxWidth - 2 * M.padX, balancedWidth(sb.text, settings.maxLabelWidth, font, measure));
+    const blines = wrapText(sb.text, textW + 0.01, font, measure);
+    const bw = Math.ceil(textW + 2 * M.padX);
+    const bh = Math.ceil(blines.length * font.size * LINE_HEIGHT + 2 * M.padY);
+    sideBox = { box: sb, style, lines: blines, width: bw, height: bh };
+    reach = tipOffset(width) + M.sideArrowLen + bw + style.strokeWidth;
+  }
+  return { lines, width, height, fontSize: labelFont.size, sideBox, reach, unitHeight: Math.max(height, sideBox?.height ?? 0) };
+}
+
+function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): Pass {
   const idx = indexChart(chart);
   const forest = buildForest(chart, idx);
   const { settings } = chart;
+  const nRows = chart.rows.length;
+  const rowOf = (id: string) => idx.rowOf.get(id)!;
 
   /* ---------- 1. box sizes: one width and height per row ---------- */
   const rowWidth: number[] = [];
@@ -199,18 +347,21 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
   });
 
   /* ---------- 2. labels: size, which stretch of line, which side ---------- */
+  const loopIds = new Set(idx.loops.map((a) => a.id));
+  const structural = chart.arrows.filter((a) => !loopIds.has(a.id));
+  const sideByArrow = new Map((chart.sideBoxes ?? []).map((s) => [s.arrowId, s]));
   const labels = new Map<string, LabelInfo>();
-  const labelFont: FontSpec = { size: settings.labelFontSize, bold: false, italic: false };
+  const loopLabels = new Map<string, LabelInfo>();
   for (const a of chart.arrows) {
-    const text = a.label.trim();
-    if (a.kind === 'default' && !text) continue;
-    const textWidth = text ? balancedWidth(text, settings.maxLabelWidth, labelFont, measure) : 0;
-    const lines = text ? wrapText(text, textWidth + 0.01, labelFont, measure) : [];
-    const symW = a.kind === 'default' ? 0 : 2 * M.symbolR;
-    const width = symW + (symW && lines.length ? M.symbolGap : 0) + textWidth;
-    const height = Math.max(symW, lines.length * labelFont.size * LINE_HEIGHT);
-    const { mode, side, owner } = labelPlacement(a, idx, forest);
-    labels.set(a.id, { arrow: a, mode, side, owner, lines, textWidth, width, height, fontSize: labelFont.size });
+    const sb = sideByArrow.get(a.id);
+    if (a.kind === 'default' && !a.label.trim() && !sb) continue;
+    const m = measureUnit(a, sb, chart, measure);
+    if (loopIds.has(a.id)) {
+      loopLabels.set(a.id, { arrow: a, mode: 'whole', side: 'right', owner: '', ...m });
+      continue;
+    }
+    const p = labelPlacement(a, idx, forest);
+    labels.set(a.id, { arrow: a, mode: p.mode, side: sides.get(a.id) ?? p.side, owner: p.owner, ...m });
   }
   // Labels sharing one stretch of line on the same side are stacked.
   const stacks = new Map<string, LabelInfo[]>();
@@ -222,11 +373,9 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
   }
 
   /* ---------- 3. horizontal placement (tidy, mirrored tree) ---------- */
-  const rowOf = (id: string) => idx.rowOf.get(id)!;
   const widthOf = (id: string) => rowWidth[rowOf(id)];
-
   const labelExtent = (info: LabelInfo): [number, number] =>
-    info.side === 'right' ? [-M.lineClear, M.labelOffset + info.width] : [-(M.labelOffset + info.width), M.lineClear];
+    info.side === 'right' ? [-M.lineClear, info.reach] : [-info.reach, M.lineClear];
 
   const items = new Map<string, Item[]>();
   for (const row of chart.rows) {
@@ -285,7 +434,6 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
 
   centreMergeChildren(chart, idx, forest, items, x);
 
-  // Shift so the leftmost thing sits on the margin.
   let minX = Infinity;
   let maxX = -Infinity;
   for (const [id, list] of items) {
@@ -294,10 +442,64 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
       maxX = Math.max(maxX, x.get(id)! + it.hi);
     }
   }
+
+  /* ---------- 4. feedback loops: side, channel, lanes ---------- */
+  interface Loop {
+    arrow: Arrow;
+    side: Side;
+    /** Position among the loops on its side, inner first. */
+    order: number;
+    /** x of the vertical channel outside the chart. */
+    x: number;
+    /** Lane in the gap below the lower box (0 = nearest the box). */
+    outLane: number;
+    /** Lane in the gap above the higher box (0 = nearest the box). */
+    inLane: number;
+    label?: LabelInfo;
+  }
+  const centre = (minX + maxX) / 2;
+  const loops: Loop[] = idx.loops.map((a) => {
+    const mid = (x.get(a.from)! + x.get(a.to)!) / 2;
+    return { arrow: a, side: mid < centre - EPS ? 'left' : 'right', order: 0, x: 0, outLane: 0, inLane: 0, label: loopLabels.get(a.id) };
+  });
+  const span = (l: Loop) => rowOf(l.arrow.to) - rowOf(l.arrow.from);
+  for (const side of ['left', 'right'] as const) {
+    const dir = side === 'right' ? 1 : -1;
+    const outer = (l: Loop) => dir * Math.max(dir * x.get(l.arrow.from)!, dir * x.get(l.arrow.to)!);
+    // Shorter loops run closer to the chart, so longer ones wrap around them.
+    const list = loops.filter((l) => l.side === side).sort((p, q) => span(p) - span(q) || dir * (outer(q) - outer(p)));
+    let at = (side === 'right' ? maxX : minX) + dir * M.loopGap;
+    list.forEach((l, k) => {
+      l.order = k;
+      l.x = at;
+      if (l.label) l.label.side = side;
+      at += dir * (M.trackSpacing + (l.label?.reach ?? 0));
+    });
+    if (list.length) {
+      const last = list[list.length - 1];
+      const edge = last.x + dir * (last.label?.reach ?? 0);
+      if (side === 'right') maxX = Math.max(maxX, edge);
+      else minX = Math.min(minX, edge);
+    }
+  }
+  const outCount = new Array<number>(nRows).fill(0);
+  const inCount = new Array<number>(nRows).fill(0);
+  const laneOrder = (p: Loop, q: Loop) => p.order - q.order || (p.side === q.side ? 0 : p.side === 'left' ? -1 : 1);
+  for (let r = 0; r < nRows; r++) {
+    const out = loops.filter((l) => rowOf(l.arrow.to) === r).sort(laneOrder);
+    out.forEach((l, i) => (l.outLane = i));
+    outCount[r] = out.length;
+    const inn = loops.filter((l) => rowOf(l.arrow.from) === r).sort(laneOrder);
+    inn.forEach((l, j) => (l.inLane = j));
+    inCount[r] = inn.length;
+  }
+
+  // Shift so the leftmost thing sits on the margin.
   const shift = M.margin - minX;
   for (const [id, v] of x) x.set(id, v + shift);
+  for (const l of loops) l.x += shift;
 
-  /* ---------- 4. vertical placement and arrow routing ---------- */
+  /* ---------- 5. vertical placement ---------- */
   interface Gap {
     tracks: number;
     trackOf: Map<string, number>; // source box -> track
@@ -309,11 +511,11 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
     wholeNeed: number;
   }
   const stackHeight = (list: LabelInfo[]) =>
-    list.reduce((s, l) => s + l.height, 0) + (list.length - 1) * M.stackGap;
+    list.reduce((s, l) => s + l.unitHeight, 0) + (list.length - 1) * M.stackGap;
 
   const gaps: Gap[] = [];
-  for (let r = 0; r < chart.rows.length - 1; r++) {
-    const arrows = chart.arrows.filter((a) => rowOf(a.from) === r);
+  for (let r = 0; r < nRows - 1; r++) {
+    const arrows = structural.filter((a) => rowOf(a.from) === r);
     const lone = new Set<string>();
     const groups = new Map<string, { lo: number; hi: number }>();
     for (const a of arrows) {
@@ -333,16 +535,16 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
     const trackSpans: { lo: number; hi: number }[][] = [];
     [...groups.entries()]
       .sort((p, q) => p[1].lo - q[1].lo)
-      .forEach(([src, span]) => {
+      .forEach(([src, sp]) => {
         let t = 0;
-        while (trackSpans[t]?.some((s) => Math.min(s.hi, span.hi) - Math.max(s.lo, span.lo) > EPS)) t++;
-        (trackSpans[t] ??= []).push(span);
+        while (trackSpans[t]?.some((s) => Math.min(s.hi, sp.hi) - Math.max(s.lo, sp.lo) > EPS)) t++;
+        (trackSpans[t] ??= []).push(sp);
         trackOf.set(src, t);
       });
 
     const crossed = new Set<string>();
     for (const id of lone) {
-      const lx = x.get(chart.arrows.find((a) => a.id === id)!.from)!;
+      const lx = x.get(structural.find((a) => a.id === id)!.from)!;
       if ([...groups.values()].some((g) => g.lo + EPS < lx && lx < g.hi - EPS)) crossed.add(id);
     }
 
@@ -359,22 +561,28 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
     gaps.push({ tracks: trackSpans.length, trackOf, lone, crossed, s1Need, s2Need, wholeNeed });
   }
 
+  // A gap holds, top to bottom: the lanes of loops leaving the row above, its
+  // own arrows and labels (the core), and the lanes of loops entering the row below.
+  const outBlock = (n: number) => (n ? M.loopOutPad + (n - 1) * M.trackSpacing + M.loopLanePad : 0);
+  const inBlock = (n: number) => (n ? M.loopInPad + (n - 1) * M.trackSpacing + M.loopLanePad : 0);
   let gapHeight = M.minRowGap;
-  for (const g of gaps) {
+  gaps.forEach((g, r) => {
     const routed = g.tracks > 0 ? Math.max(M.s1Min, g.s1Need) + (g.tracks - 1) * M.trackSpacing + Math.max(M.s2Min, g.s2Need) : 0;
-    gapHeight = Math.max(gapHeight, routed, g.wholeNeed);
-  }
+    gapHeight = Math.max(gapHeight, outBlock(outCount[r]) + Math.max(routed, g.wholeNeed) + inBlock(inCount[r + 1]));
+  });
   gapHeight = Math.ceil(gapHeight);
 
   const rowTop: number[] = [];
-  let y = M.margin;
+  let y = M.margin + (inCount[0] ? M.loopInPad + (inCount[0] - 1) * M.trackSpacing : 0);
   chart.rows.forEach((_, r) => {
     rowTop[r] = y;
     y += rowHeight[r] + gapHeight;
   });
-  const height = Math.ceil(y - gapHeight + M.margin);
+  const lastBottom = y - gapHeight;
+  const last = nRows - 1;
+  let height = lastBottom + (outCount[last] ? M.loopOutPad + (outCount[last] - 1) * M.trackSpacing : 0) + M.margin;
 
-  /* ---------- 5. boxes ---------- */
+  /* ---------- 6. boxes ---------- */
   const boxes: LaidBox[] = [];
   const laidById = new Map<string, LaidBox>();
   chart.rows.forEach((row, r) => {
@@ -400,73 +608,118 @@ export function computeLayout(input: Chart, measure: Measure): Layout {
       laidById.set(b.id, lb);
     }
   });
+  const bottomOf = (b: LaidBox) => b.y + b.height + b.style.strokeWidth / 2;
+  const topOf = (b: LaidBox) => b.y - b.style.strokeWidth / 2;
 
-  /* ---------- 6. arrows ---------- */
+  /* ---------- 7. arrows between neighbouring rows ---------- */
   const arrows: LaidArrow[] = [];
   const regions = new Map<number, { s1: [number, number]; s2: [number, number]; whole: [number, number] }>();
   gaps.forEach((g, r) => {
-    const top = rowTop[r] + rowHeight[r];
-    const bottom = rowTop[r + 1];
-    let s1 = (gapHeight - Math.max(0, g.tracks - 1) * M.trackSpacing) / 2;
+    const top = rowTop[r] + rowHeight[r] + outBlock(outCount[r]);
+    const bottom = rowTop[r + 1] - inBlock(inCount[r + 1]);
+    let s1 = (bottom - top - Math.max(0, g.tracks - 1) * M.trackSpacing) / 2;
     if (g.s1Need > 0 || g.s2Need > 0) s1 = Math.max(M.s1Min, g.s1Need);
     const lastTrack = top + s1 + Math.max(0, g.tracks - 1) * M.trackSpacing;
     regions.set(r, { s1: [top, top + s1], s2: [lastTrack, bottom], whole: [top, bottom] });
-    for (const a of chart.arrows) {
+    for (const a of structural) {
       if (rowOf(a.from) !== r) continue;
-      const src = laidById.get(a.from)!;
-      const dst = laidById.get(a.to)!;
-      const y0 = src.y + src.height + src.style.strokeWidth / 2;
-      const tip = dst.y - dst.style.strokeWidth / 2;
+      const upper = laidById.get(a.from)!;
+      const lower = laidById.get(a.to)!;
+      const y0 = bottomOf(upper);
+      const y1 = topOf(lower);
       let points: Pt[];
       if (g.lone.has(a.id)) {
         points = [
-          { x: src.cx, y: y0 },
-          { x: dst.cx, y: tip },
+          { x: upper.cx, y: y0 },
+          { x: lower.cx, y: y1 },
         ];
       } else {
         const ty = top + s1 + g.trackOf.get(a.from)! * M.trackSpacing;
         points = [
-          { x: src.cx, y: y0 },
-          { x: src.cx, y: ty },
-          { x: dst.cx, y: ty },
-          { x: dst.cx, y: tip },
+          { x: upper.cx, y: y0 },
+          { x: upper.cx, y: ty },
+          { x: lower.cx, y: ty },
+          { x: lower.cx, y: y1 },
         ];
       }
-      arrows.push({ id: a.id, from: a.from, to: a.to, kind: a.kind, color: ARROW_COLORS[a.kind], points });
+      const laid: LaidArrow = { id: a.id, from: a.from, to: a.to, kind: a.kind, color: ARROW_COLORS[a.kind], points };
+      if (a.up) {
+        points.reverse();
+        laid.up = true;
+      }
+      arrows.push(laid);
     }
   });
 
-  /* ---------- 7. labels ---------- */
+  /* ---------- 8. feedback loops ---------- */
+  for (const l of loops) {
+    const upper = laidById.get(l.arrow.from)!;
+    const lower = laidById.get(l.arrow.to)!;
+    const outY = lower.y + lower.height + M.loopOutPad + l.outLane * M.trackSpacing;
+    const inY = upper.y - M.loopInPad - l.inLane * M.trackSpacing;
+    arrows.push({
+      id: l.arrow.id,
+      from: l.arrow.from,
+      to: l.arrow.to,
+      kind: l.arrow.kind,
+      color: ARROW_COLORS[l.arrow.kind],
+      points: [
+        { x: lower.cx, y: bottomOf(lower) },
+        { x: lower.cx, y: outY },
+        { x: l.x, y: outY },
+        { x: l.x, y: inY },
+        { x: upper.cx, y: inY },
+        { x: upper.cx, y: topOf(upper) },
+      ],
+      up: true,
+      loop: true,
+    });
+  }
+
+  /* ---------- 9. labels and label boxes ---------- */
   const arrowById = new Map(arrows.map((a) => [a.id, a]));
+  const pointers: LaidPointer[] = [];
+  const units: Unit[] = [];
+  const sideBoxes: LaidBox[] = [];
+  const putUnit = (info: LabelInfo, lineX: number, cy: number, loop: boolean) => {
+    const placed = placeUnit(info, lineX, cy);
+    if (placed.label) arrowById.get(info.arrow.id)!.label = placed.label;
+    if (placed.box) sideBoxes.push(placed.box);
+    if (placed.pointer) pointers.push(placed.pointer);
+    units.push({ arrowId: info.arrow.id, side: info.side, lineX, loop });
+  };
   for (const list of stacks.values()) {
     const first = list[0];
     const r = rowOf(first.arrow.from);
     const reg = regions.get(r)!;
     const gap = gaps[r];
     const isWhole = list.some((l) => gap.lone.has(l.arrow.id) && !gap.crossed.has(l.arrow.id));
-    const span = isWhole ? reg.whole : first.mode === 'S1' ? reg.s1 : reg.s2;
+    const sp = isWhole ? reg.whole : first.mode === 'S1' ? reg.s1 : reg.s2;
     const lineX = x.get(first.owner)!;
-    let top = (span[0] + span[1]) / 2 - stackHeight(list) / 2;
+    let top = (sp[0] + sp[1]) / 2 - stackHeight(list) / 2;
     for (const info of list) {
-      const laid = arrowById.get(info.arrow.id)!;
-      laid.label = placeLabel(info, lineX, top + info.height / 2);
-      top += info.height + M.stackGap;
+      putUnit(info, lineX, top + info.unitHeight / 2, false);
+      top += info.unitHeight + M.stackGap;
     }
   }
-
-  /* ---------- 8. lines: draw shared stretches once ---------- */
-  const segments = unionSegments(arrows);
-  const heads: ArrowHead[] = [];
-  for (const b of boxes) {
-    const incoming = arrows.filter((a) => a.to === b.id);
-    if (!incoming.length) continue;
-    const kinds = new Set(incoming.map((a) => a.kind));
-    const color = kinds.size === 1 ? ARROW_COLORS[incoming[0].kind] : ARROW_COLORS.default;
-    heads.push({ toBox: b.id, x: b.cx, y: b.y - b.style.strokeWidth / 2, color });
+  // A loop's label sits outside its channel, level with the middle of a row
+  // the loop passes (rows have no lanes running through them).
+  for (const l of loops) {
+    if (!l.label) continue;
+    const mid = Math.floor((rowOf(l.arrow.from) + rowOf(l.arrow.to)) / 2);
+    putUnit(l.label, l.x, rowTop[mid] + rowHeight[mid] / 2, true);
+  }
+  for (const b of sideBoxes) {
+    boxes.push(b);
+    height = Math.max(height, b.y + b.height + M.margin);
   }
 
+  /* ---------- 10. lines: draw shared stretches once ---------- */
+  const segments = [...unionSegments(arrows), ...unionSegments(pointers)];
+  const heads = headsOf([...arrows, ...pointers]);
+
   const width = Math.ceil(maxX - minX + 2 * M.margin);
-  return { width, height, boxes, arrows, segments, heads, stroke: M.stroke };
+  return { layout: { width, height: Math.ceil(height), boxes, arrows, pointers, segments, heads, stroke: M.stroke }, units };
 }
 
 /**
@@ -519,8 +772,51 @@ function placeLabel(info: LabelInfo, lineX: number, cy: number): LaidLabel {
     textX,
     textAnchor: right ? 'start' : 'end',
     textTop: cy - (info.lines.length * lh) / 2,
+    lineX,
     symbol: hasSym ? { cx: symCx, cy, r: M.symbolR, kind: a.kind as 'positive' | 'negative' } : undefined,
   };
+}
+
+/**
+ * Places a label beside its line and its label box beyond it, further out,
+ * with a short horizontal arrow from the box to the label (or to the line,
+ * when the arrow has no label).
+ */
+function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLabel; box?: LaidBox; pointer?: LaidPointer } {
+  const label = info.width > 0 ? placeLabel(info, lineX, cy) : undefined;
+  const sb = info.sideBox;
+  if (!sb) return { label };
+  const dir = info.side === 'right' ? 1 : -1;
+  const tipX = lineX + dir * tipOffset(info.width);
+  const tailX = tipX + dir * M.sideArrowLen;
+  const near = tailX + (dir * sb.style.strokeWidth) / 2;
+  const bx = dir > 0 ? near : near - sb.width;
+  const lh = sb.style.fontSize * LINE_HEIGHT;
+  const box: LaidBox = {
+    id: sb.box.id,
+    row: -1,
+    x: bx,
+    y: cy - sb.height / 2,
+    width: sb.width,
+    height: sb.height,
+    cx: bx + sb.width / 2,
+    style: sb.style,
+    lines: sb.lines,
+    lineHeight: lh,
+    textTop: cy - (sb.lines.length * lh) / 2,
+    labelFor: info.arrow.id,
+  };
+  const pointer: LaidPointer = {
+    boxId: sb.box.id,
+    arrowId: info.arrow.id,
+    kind: sb.box.kind,
+    color: ARROW_COLORS[sb.box.kind],
+    points: [
+      { x: tailX, y: cy },
+      { x: tipX, y: cy },
+    ],
+  };
+  return { label, box, pointer };
 }
 
 /**
@@ -580,12 +876,17 @@ function centreMergeChildren(
   }
 }
 
+interface Path {
+  kind: ArrowKind;
+  points: Pt[];
+}
+
 /**
  * Splits all arrow polylines into horizontal and vertical runs, overlays them,
  * and returns each stretch once. A stretch shared by arrows of different
  * kinds is drawn black; otherwise it takes its arrows' colour.
  */
-export function unionSegments(arrows: LaidArrow[]): LineSeg[] {
+export function unionSegments(paths: Path[]): LineSeg[] {
   interface Iv {
     a: number;
     b: number;
@@ -600,16 +901,22 @@ export function unionSegments(arrows: LaidArrow[]): LineSeg[] {
     e.ivs.push({ a: Math.min(a, b), b: Math.max(a, b), kind });
     map.set(key, e);
   };
-  for (const arrow of arrows) {
-    const pts = arrow.points.map((p) => ({ ...p }));
+  for (const path of paths) {
+    const pts = path.points.map((p) => ({ ...p }));
     // Stop the line where the arrowhead starts.
-    const last = pts[pts.length - 1];
-    last.y -= M.arrowLen;
+    const tip = pts[pts.length - 1];
+    const prev = pts[pts.length - 2];
+    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y);
+    if (len > 0) {
+      const cut = Math.min(M.arrowLen, len);
+      tip.x -= ((tip.x - prev.x) / len) * cut;
+      tip.y -= ((tip.y - prev.y) / len) * cut;
+    }
     for (let i = 0; i + 1 < pts.length; i++) {
       const p = pts[i];
       const q = pts[i + 1];
-      if (Math.abs(p.x - q.x) < 0.01) push(vert, p.x, p.y, q.y, arrow.kind);
-      else if (Math.abs(p.y - q.y) < 0.01) push(horiz, p.y, p.x, q.x, arrow.kind);
+      if (Math.abs(p.x - q.x) < 0.01) push(vert, p.x, p.y, q.y, path.kind);
+      else if (Math.abs(p.y - q.y) < 0.01) push(horiz, p.y, p.x, q.x, path.kind);
     }
   }
   const out: LineSeg[] = [];
@@ -647,4 +954,28 @@ export function unionSegments(arrows: LaidArrow[]): LineSeg[] {
   sweep(vert, true);
   sweep(horiz, false);
   return out;
+}
+
+/**
+ * One arrowhead per tip, pointing the way the line's last stretch runs.
+ * Arrows of different kinds meeting at one tip share a black head.
+ */
+export function headsOf(paths: Path[]): ArrowHead[] {
+  const map = new Map<string, { x: number; y: number; dir: HeadDir; kinds: Set<ArrowKind> }>();
+  for (const p of paths) {
+    const tip = p.points[p.points.length - 1];
+    const prev = p.points[p.points.length - 2];
+    const dir: HeadDir =
+      Math.abs(tip.x - prev.x) < 0.01 ? (tip.y > prev.y ? 'down' : 'up') : tip.x > prev.x ? 'right' : 'left';
+    const key = `${tip.x.toFixed(1)}|${tip.y.toFixed(1)}|${dir}`;
+    const e = map.get(key) ?? { x: tip.x, y: tip.y, dir, kinds: new Set<ArrowKind>() };
+    e.kinds.add(p.kind);
+    map.set(key, e);
+  }
+  return [...map.values()].map((e) => ({
+    x: e.x,
+    y: e.y,
+    dir: e.dir,
+    color: e.kinds.size === 1 ? ARROW_COLORS[[...e.kinds][0]] : ARROW_COLORS.default,
+  }));
 }

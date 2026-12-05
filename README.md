@@ -53,11 +53,13 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 - **Row 1** holds the top box. **Add row** puts a new row below. A new row's box gets an arrow from the box above when there is only one box there.
 - **Add box to row N** adds another box to that row. It gets an arrow from the same parent as the row's other boxes, so it becomes their sibling.
 - **⤓ (Add box below)** on a box adds a box in the next row with an arrow from it.
-- Each box card lists its incoming arrows:
-  - **Arrow from:** which box in the row above the arrow comes from.
+- Each box card lists the arrows that join it to a box higher up:
+  - **↓ From / ↑ To**: the arrow's direction. *↓ From* means it comes down into this box from the box you pick in the row above. *↑ To* means it points up from this box to the box you pick, in any higher row.
   - The arrow type: **black**, **⊕ green** or **⊖ red**.
   - An optional **label**.
-  - **+ Add arrow from…** connects one more box from the row above (several boxes can feed one box).
+  - **+ Box pointing to the label** adds a *label box*: a box beside the label with a short arrow pointing at it (for a note, a drug, a receptor…). It has its own text, its own arrow type, and can be styled like any box. On an arrow without a label it points at the line.
+  - **↓ Add arrow from…** connects one more box from the row above (several boxes can feed one box).
+  - **↑ Add arrow up to…** adds an arrow from this box up to any box in a higher row. To the row directly above, the arrow runs straight up between the two rows. Further up, it becomes a **feedback loop**: it leaves the bottom of this box, runs around the outside of the chart, and comes down into the top of the higher box.
 - **‹ ›** reorder boxes within a row. Boxes always stay grouped under their parent, so arrows never cross, and moves that would break that are greyed out.
 - **Row above** inserts a row. Arrows that crossed that gap now pass through its new box (A → B becomes A → new → B). Deleting a row joins the rows above and below the same way.
 - The **Text list** tab holds the texts a chart needs: type or paste them once, **one per line** (blank lines, bullets and numbers at the start of a line are left out). Then the **list button** next to any box text or arrow label, on the left or on the chart, picks one from a dropdown instead of typing it again. Items already in the chart are ticked. The list is saved with the chart (also inside the `.md` and `.mmd` downloads), and **New** keeps it, so you can paste the list first.
@@ -67,7 +69,8 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 
 - **Click a box** to change text size, bold or italic, text, fill and border colours, border thickness, and round or square corners. *Use for all boxes* makes that look the default for every box.
 - **Double-click (double-tap) a box** (or press Enter) to edit its text in place. Ctrl/⌘+Enter, Esc, or clicking elsewhere finishes.
-- **Click an arrow or its label** to change its type or label, or to delete it.
+- **Click an arrow or its label** to change its type, label or direction, to add a label box, or to delete it. A feedback loop can only point up.
+- **Click a label box** to style it, change its arrow's type, or delete it; double-click it to edit its text.
 - With nothing selected, the toolbar sets chart-wide defaults: box text size, label size, and the width at which box text wraps.
 - Zoom with the buttons in the corner, by pinching (iPad, trackpad), or with Ctrl+scroll. Boxes cannot be moved.
 - Undo and redo: Ctrl/⌘+Z and Ctrl/⌘+Shift+Z. Delete or Backspace removes the selected box or arrow.
@@ -89,16 +92,20 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 ## Layout rules the app enforces
 
 - Every box in a row has the **same width and height**. Text wraps onto new lines, and the line breaks are balanced so no line is left with one word dangling, as in a word processor table. The row takes the width its widest content needs, up to the "Wrap at" width.
-- Arrows **leave the middle of a box's bottom edge** and **enter the middle of the next box's top edge**. They are straight or bend only at 90°.
+- Arrows join the **middle of a box's bottom edge** to the **middle of the next row's top edge**, pointing down, or up when you turn them round. They are straight or bend only at 90°.
+- A **feedback loop** leaves the middle of the lower box's bottom edge, runs around the outside of the chart, and enters the middle of the higher box's top edge. Shorter loops run closer to the chart, so longer ones wrap around them. Its label sits outside the loop, level with a row it passes.
 - The children of a box are **spaced evenly and centred under it**, so branches on either side mirror each other.
 - A box fed by several boxes sits **centred between them** when there is room.
-- A label sits **beside its arrow**, level with the middle of the arrow's own vertical stretch, on the **outer side** of its branch, so mirrored arrows have mirrored labels. A ⊕/⊖ preset puts its coloured symbol between the line and the label.
+- A label sits **beside its arrow**, level with the middle of the arrow's own vertical stretch. In the **left half** of the chart it goes on the **left** of the line, in the **right half** on the **right**, so mirrored arrows have mirrored labels and labels face outwards. A ⊕/⊖ preset puts its coloured symbol between the line and the label.
+- A **label box** sits further out than its label, on the same side, and the chart makes room for it so it never covers other text, boxes or lines.
 - Where arrows share a stretch of line (the stem of a fork, or the end of a merge), it is drawn once. A shared stretch is black if the arrows on it have different colours, otherwise it takes their colour.
 - Rows are evenly spaced, with enough room for the tallest label.
 
 ## Current limits
 
-- Arrows only go from a row to the row **directly below**. There are no upward arrows (feedback loops) and no arrows that skip a row. Opening Mermaid code that has them keeps everything else and lists what was dropped.
+- A downward arrow only goes to the row **directly below**; only an upward arrow (a feedback loop) may skip rows. Opening Mermaid code with a downward arrow that skips rows keeps everything else and lists what was dropped. Arrows that point back up in Mermaid code become upward arrows.
+- Two boxes are joined by one arrow at most, either down or up.
+- One label box per arrow.
 - Only boxes and arrows. Subgraphs and other Mermaid shapes are drawn as boxes.
 
 ## How it works
@@ -114,7 +121,9 @@ src/
 ```
 
 - **Layout.** Each box with parents gets one *primary* parent (the middle one), which turns the chart into a tree. A tidy-tree pass then places it bottom-up. Each subtree keeps its outline per row (boxes, plus arrow lines and labels in the gaps), and siblings are spaced evenly at the smallest distance that keeps every pair of outlines apart. A box with several parents is then slid to their midpoint, together with everything below it, as far as its neighbours allow. Arrows get horizontal "tracks" so runs from different parents never overlap.
-- **Mermaid format.** The output is a standard `flowchart TD` with `style`, `classDef` and `linkStyle` lines, so any Mermaid renderer can draw it. `%% cd:` comment lines, which Mermaid ignores, store the exact rows and settings. ⊕/⊖ arrows are written as labels starting with ⊕/⊖ and coloured with `linkStyle`.
+- **Mermaid format.** The output is a standard `flowchart TD` with `style`, `classDef` and `linkStyle` lines, so any Mermaid renderer can draw it. `%% cd:` comment lines, which Mermaid ignores, store the exact rows, label boxes and settings. ⊕/⊖ arrows are written as labels starting with ⊕/⊖ and coloured with `linkStyle`. An upward arrow is written the way it points (`lower --> upper`). A label box is an ordinary node, tied to its arrow's box by an invisible `~~~` link written after all real arrows.
+- **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
+- **Loops** sit outside the chart in their own lanes: each gap between rows has room at the top for loops leaving the row above and at the bottom for loops entering the row below, so loop lines never run through labels.
 - **Fonts.** Everything uses Liberation Sans (SIL Open Font License, see `public/fonts/`), which has the same letter widths as Arial. Text is measured in the browser with that font, so wrapping is exact.
 
 ## Tests

@@ -13,7 +13,7 @@ import { computeLayout } from './layout/layout';
 import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
 import { fromMermaid } from './mermaid/mermaid';
 import { normalize } from './model/graph';
-import { emptyChart, removeArrow, removeBox, sampleChart } from './model/ops';
+import { emptyChart, findBox, removeArrow, removeBox, sampleChart } from './model/ops';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { Icon, type Selection } from './ui/controls';
 import { EditorPanel } from './ui/EditorPanel';
@@ -100,11 +100,9 @@ export default function App() {
   useEffect(() => {
     if (!selection) return;
     const exists =
-      selection.type === 'box'
-        ? chart.rows.some((r) => r.boxes.some((b) => b.id === selection.id))
-        : chart.arrows.some((a) => a.id === selection.id);
+      selection.type === 'box' ? !!findBox(chart, selection.id) : chart.arrows.some((a) => a.id === selection.id);
     if (!exists) setSelection(null);
-    if (editing && !chart.rows.some((r) => r.boxes.some((b) => b.id === editing))) setEditing(null);
+    if (editing && !findBox(chart, editing)) setEditing(null);
   }, [chart, selection, editing]);
 
   // Autosave, also right away when the page is hidden (tab switch, app switch on iPad).

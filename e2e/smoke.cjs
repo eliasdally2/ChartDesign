@@ -115,6 +115,48 @@ const check = (ok, msg) => {
   await page.keyboard.press('Control+Shift+z');
   check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) > 0, 'redo restores it');
 
+  // Arrows pointing up, a feedback loop and a label box.
+  await page.getByRole('button', { name: 'Add row' }).click();
+  await page.keyboard.type('Response');
+  const card3 = page.locator('.card').nth(3);
+  await card3.getByLabel('Add an arrow from a box in the row above').selectOption({ label: 'Membrane receptor binding' });
+  await card3.getByLabel('Add an arrow pointing up to a box in a higher row').selectOption({ label: 'Ligand binding' });
+  check((await page.locator('.chart-svg polyline.hit').count()) === 4, 'loop added from the left panel');
+  const loopOutside = await page.evaluate(() => {
+    const loop = [...document.querySelectorAll('.chart-svg polyline.hit')].find((p) => p.points.numberOfItems === 6);
+    if (!loop) return false;
+    const x = loop.points.getItem(2).x;
+    const rects = [...document.querySelectorAll('.chart-svg [data-box] rect')];
+    return rects.every((r) => x > +r.getAttribute('x') + +r.getAttribute('width') || x < +r.getAttribute('x'));
+  });
+  check(loopOutside, 'the loop runs around the outside of the chart');
+  const loopEditor = card3.locator('.arrow-in').nth(1);
+  check((await loopEditor.getByRole('radio', { name: '↓ From' }).isDisabled()), 'a loop can only point up');
+  await loopEditor.getByLabel('Arrow label').fill('negative feedback');
+  await loopEditor.getByRole('radio', { name: /Red/ }).click();
+  await loopEditor.getByRole('button', { name: /Box pointing to the label/ }).click();
+  await page.keyboard.type('Feedback note');
+  check((await page.locator('.chart-svg text', { hasText: 'Feedback note' }).count()) === 1, 'label box drawn on the chart');
+  const sideOk = await page.evaluate(() => {
+    const box = [...document.querySelectorAll('.chart-svg [data-box]')].find((g) => g.textContent.includes('Feedback note'));
+    const label = [...document.querySelectorAll('.chart-svg text')].find((t) => t.textContent === 'negative feedback');
+    const b = box.querySelector('rect').getBBox();
+    const l = label.getBBox();
+    return b.x > l.x + l.width || b.x + b.width < l.x;
+  });
+  check(sideOk, 'label box sits beyond its label');
+  await page.locator('.card').nth(2).getByRole('radio', { name: '↑ To' }).click();
+  const upHeads = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('.chart-svg path')].filter((p) => {
+        const n = (p.getAttribute('d') || '').match(/-?[\d.]+/g)?.map(Number) ?? [];
+        return n.length === 6 && n[3] < n[1] - 1 && n[3] < n[5] - 1;
+      }).length,
+  );
+  check(upHeads === 1, 'an arrow turned round points up');
+  await page.locator('.chart-svg [data-box]', { hasText: 'Feedback note' }).click();
+  check((await page.locator('.insp-title').textContent()) === 'Label box', 'label box selected on the chart');
+
   await page.screenshot({ path: path.join(OUT, 'built-chart.png') });
 
   // Downloads.
@@ -184,7 +226,8 @@ const check = (ok, msg) => {
   // Re-open the exported Markdown file: the chart comes back exactly.
   await page.locator('input[type=file]').setInputFiles(path.join(OUT, 'chart-image.md'));
   await page.waitForTimeout(200);
-  check((await boxes()) === 3, 'exported .md reopens');
+  check((await boxes()) === 5, 'exported .md reopens, label box included');
+  check((await page.locator('.chart-svg polyline.hit').count()) === 4, 'reopened chart keeps its loop');
   check(
     (await page.locator('.chart-svg text', { hasText: 'Membrane receptor' }).count()) >= 1,
     'reopened chart keeps its text',

@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { buildMarkdown, mermaidFromMarkdown } from '../export/markdown';
 import {
   addChildBox,
+  addSideBox,
+  addUpArrow,
   emptyChart,
   sampleChart,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
   updateDefaultBoxStyle,
+  updateSideBoxKind,
 } from '../model/ops';
 import type { Chart } from '../model/types';
 import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
@@ -15,7 +18,11 @@ import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from '
 const strip = (c: Chart) => ({
   name: c.name,
   rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style }))),
-  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label })),
+  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up })),
+  sideBoxes: (c.sideBoxes ?? []).map((s) => {
+    const a = c.arrows.find((x) => x.id === s.arrowId)!;
+    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}` };
+  }),
   settings: c.settings,
 });
 
@@ -39,6 +46,38 @@ describe('mermaid', () => {
     }
     const back = fromMermaid(code);
     expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('round-trips upward arrows, feedback loops and label boxes', () => {
+    let c = sampleChart();
+    const child = addChildBox(c, 'n4', 'Glycogenolysis');
+    c = child.chart;
+    // n5 (bottom row) back up to n1 (top row): a loop. The new box up to n3: neighbouring rows.
+    c = addUpArrow(c, 'n5', 'n1', 'negative', 'feedback');
+    c = addUpArrow(c, child.boxId, 'n3', 'default', 'glucagon');
+    expect(c.arrows.filter((a) => a.up)).toHaveLength(2);
+    const loop = c.arrows.find((a) => a.from === 'n1' && a.to === 'n5')!;
+    const r1 = addSideBox(c, loop.id, 'Long loop');
+    c = updateSideBoxKind(r1.chart, r1.boxId, 'negative');
+    c = updateBoxStyle(c, r1.boxId, { fill: '#fee2e2' });
+    c = addSideBox(c, c.arrows.find((a) => a.label === 'GLUT4 translocation')!.id, 'Insulin receptor').chart;
+    const code = toMermaid(c);
+    // Upward arrows are written the way they point; label boxes hang on invisible links after the real arrows.
+    expect(code).toContain('n5 -->|"⊖ feedback"| n1');
+    expect(code).toContain(`${child.boxId} -->|"glucagon"| n3`);
+    expect(code).toMatch(/n1 ~~~ n\d+/);
+    expect(code.lastIndexOf('-->')).toBeLessThan(code.indexOf('~~~'));
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('keeps linkStyle colours when invisible links come first', () => {
+    const { chart } = fromMermaid(`flowchart TD
+  a ~~~ z
+  a --> b
+  linkStyle 1 stroke:red`);
+    expect(chart.arrows.map((a) => [a.from, a.to, a.kind])).toEqual([['a', 'b', 'negative']]);
   });
 
   it('escapes and unescapes text', () => {
@@ -80,9 +119,11 @@ graph TD
     expect(text('E').style.fill).toBe('#f96');
     expect(chart.arrows.find((a) => a.from === 'B')!.label).toBe('CRH');
     expect(chart.arrows.find((a) => a.from === 'C' && a.to === 'D')!.label).toBe('ACTH');
-    // The feedback loop points up, so it is dropped with a warning.
-    expect(warnings.some((w) => w.includes('back up'))).toBe(true);
-    expect(chart.arrows.length).toBe(6);
+    // The feedback loop is kept as an upward arrow from E to B.
+    const loop = chart.arrows.find((a) => a.from === 'B' && a.to === 'E')!;
+    expect(loop).toMatchObject({ up: true, kind: 'negative', label: 'negative feedback' });
+    expect(warnings).toEqual([]);
+    expect(chart.arrows.length).toBe(7);
   });
 
   it('keeps a positive/negative preset from the label symbol and from colour', () => {

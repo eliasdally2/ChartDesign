@@ -4,6 +4,8 @@ import {
   addArrow,
   addBoxToRow,
   addChildBox,
+  addSideBox,
+  addUpArrow,
   emptyChart,
   insertRowAbove,
   removeArrow,
@@ -14,7 +16,7 @@ import {
   updateBoxText,
 } from '../model/ops';
 import type { Arrow, ArrowKind, Chart } from '../model/types';
-import { computeLayout, METRICS, type Layout } from './layout';
+import { computeLayout, METRICS, unionSegments, type Layout } from './layout';
 import { approxMeasure } from './text';
 
 const lay = (c: Chart) => computeLayout(c, approxMeasure);
@@ -51,10 +53,12 @@ function segHitsRect(s: { x1: number; y1: number; x2: number; y2: number }, r: R
 /** Checks the rules that must hold for any chart. */
 function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boolean }) {
   const byId = new Map(layout.boxes.map((b) => [b.id, b]));
+  const rowBoxes = layout.boxes.filter((b) => b.labelFor === undefined);
+  const sideBoxes = layout.boxes.filter((b) => b.labelFor !== undefined);
 
   // Same width and height within a row; no overlaps within a row.
   const rows = new Map<number, typeof layout.boxes>();
-  for (const b of layout.boxes) rows.set(b.row, [...(rows.get(b.row) ?? []), b]);
+  for (const b of rowBoxes) rows.set(b.row, [...(rows.get(b.row) ?? []), b]);
   for (const list of rows.values()) {
     for (const b of list) {
       expect(b.width).toBe(list[0].width);
@@ -66,17 +70,35 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
       expect(sorted[i].x - (sorted[i - 1].x + sorted[i - 1].width)).toBeGreaterThanOrEqual(METRICS.hGap - 0.01);
     }
   }
+  // No two boxes overlap (label boxes included).
+  for (let i = 0; i < layout.boxes.length; i++) {
+    for (let j = i + 1; j < layout.boxes.length; j++) {
+      expect(overlaps(layout.boxes[i], layout.boxes[j]), `${layout.boxes[i].id} and ${layout.boxes[j].id} overlap`).toBe(false);
+    }
+  }
 
+  const bottomMid = (b: Rect & { cx: number; style: { strokeWidth: number } }) => ({ x: b.cx, y: b.y + b.height + b.style.strokeWidth / 2 });
+  const topMid = (b: Rect & { cx: number; style: { strokeWidth: number } }) => ({ x: b.cx, y: b.y - b.style.strokeWidth / 2 });
+  const headAt = (p: { x: number; y: number }, dir: string) =>
+    layout.heads.some((h) => Math.abs(h.x - p.x) < 1e-6 && Math.abs(h.y - p.y) < 1e-6 && h.dir === dir);
   for (const a of layout.arrows) {
-    const src = byId.get(a.from)!;
-    const dst = byId.get(a.to)!;
+    const upper = byId.get(a.from)!;
+    const lower = byId.get(a.to)!;
     const first = a.points[0];
     const last = a.points[a.points.length - 1];
-    // Leaves the middle of the bottom edge, enters the middle of the top edge.
-    expect(first.x).toBeCloseTo(src.cx, 6);
-    expect(first.y).toBeCloseTo(src.y + src.height + src.style.strokeWidth / 2, 6);
-    expect(last.x).toBeCloseTo(dst.cx, 6);
-    expect(last.y).toBeCloseTo(dst.y - dst.style.strokeWidth / 2, 6);
+    // Down: bottom-middle of the higher box to top-middle of the lower one.
+    // Up between neighbouring rows: the reverse. A loop: bottom of the lower
+    // box, around the outside, into the top of the higher box.
+    const [tail, tip, dir] = !a.up
+      ? [bottomMid(upper), topMid(lower), 'down']
+      : a.loop
+        ? [bottomMid(lower), topMid(upper), 'down']
+        : [topMid(lower), bottomMid(upper), 'up'];
+    expect(first.x).toBeCloseTo(tail.x, 6);
+    expect(first.y).toBeCloseTo(tail.y, 6);
+    expect(last.x).toBeCloseTo(tip.x, 6);
+    expect(last.y).toBeCloseTo(tip.y, 6);
+    expect(headAt(last, dir), `arrowhead of ${a.id}`).toBe(true);
     // Only horizontal and vertical runs; first and last runs are vertical.
     for (let i = 0; i + 1 < a.points.length; i++) {
       const p = a.points[i];
@@ -85,13 +107,41 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
     }
     expect(a.points[1].x).toBeCloseTo(first.x, 6);
     expect(a.points[a.points.length - 2].x).toBeCloseTo(last.x, 6);
+    if (a.loop) {
+      // The channel runs outside every row box.
+      const cx = a.points[2].x;
+      const outside = rowBoxes.every((b) => cx < b.x - 1) || rowBoxes.every((b) => cx > b.x + b.width + 1);
+      expect(outside, `loop ${a.id} runs outside the chart`).toBe(true);
+    }
   }
   for (const s of layout.segments) expect(s.x1 === s.x2 || s.y1 === s.y2).toBe(true);
 
   // Lines never cut through a box.
   for (const s of layout.segments) for (const b of layout.boxes) expect(segHitsRect(s, b, 1)).toBe(false);
 
+  // Each label box has a short arrow from its side to its label (or line).
+  for (const b of sideBoxes) {
+    const ptr = layout.pointers.find((p) => p.boxId === b.id)!;
+    expect(ptr).toBeDefined();
+    const [t, h] = ptr.points;
+    expect(t.y).toBeCloseTo(h.y, 6);
+    const right = h.x < t.x; // box to the right of the label, pointing left
+    expect(headAt(h, right ? 'left' : 'right')).toBe(true);
+    expect(Math.abs(t.x - (right ? b.x : b.x + b.width))).toBeLessThan(b.style.strokeWidth);
+    const label = layout.arrows.find((a) => a.id === b.labelFor)!.label;
+    if (label) {
+      // Further out than the label, on the same side.
+      expect(label.side).toBe(right ? 'right' : 'left');
+      if (right) expect(b.x).toBeGreaterThan(label.x + label.width);
+      else expect(b.x + b.width).toBeLessThan(label.x);
+    }
+  }
+
   const labels = layout.arrows.flatMap((a) => (a.label ? [a.label] : []));
+  const pointerRects = layout.pointers.map((p) => {
+    const [t, h] = p.points;
+    return { x: Math.min(t.x, h.x), y: t.y - 0.5, width: Math.abs(t.x - h.x), height: 1 };
+  });
   for (const l of labels) {
     for (const b of layout.boxes) expect(overlaps(l, b)).toBe(false);
     for (const s of layout.segments) {
@@ -102,17 +152,30 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
   if (opts.strictLabels) {
     for (let i = 0; i < labels.length; i++)
       for (let j = i + 1; j < labels.length; j++) expect(overlaps(labels[i], labels[j])).toBe(false);
+    // A label box's arrow crosses no other line and no label.
+    const arrowSegs = unionSegments(layout.arrows);
+    for (const r of pointerRects) {
+      for (const s of arrowSegs) expect(segHitsRect(s, r, -0.5), 'a label box arrow crosses a line').toBe(false);
+      for (const l of labels) expect(overlaps(r, l)).toBe(false);
+    }
   }
   // Everything is inside the canvas.
-  for (const b of layout.boxes) {
+  for (const b of [...layout.boxes, ...labels]) {
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width).toBeLessThanOrEqual(layout.width + 0.01);
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height).toBeLessThanOrEqual(layout.height + 0.01);
   }
-  for (const l of labels) {
-    expect(l.x).toBeGreaterThanOrEqual(0);
-    expect(l.x + l.width).toBeLessThanOrEqual(layout.width + 0.01);
+  for (const s of layout.segments) {
+    for (const [x, y] of [[s.x1, s.y1], [s.x2, s.y2]]) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(layout.width);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(layout.height);
+    }
   }
-  expect(layout.boxes.length).toBe(chart.rows.reduce((n, r) => n + r.boxes.length, 0));
+  expect(rowBoxes.length).toBe(chart.rows.reduce((n, r) => n + r.boxes.length, 0));
+  expect(sideBoxes.length).toBe(normalize(chart).sideBoxes?.length ?? 0);
 }
 
 function rng(seed: number) {
@@ -163,6 +226,27 @@ function randomDag(seed: number): Chart {
       }
     }
   }
+  return c;
+}
+
+/** Random chart with merges, upward arrows, feedback loops and label boxes. */
+function randomFull(seed: number): Chart {
+  const rand = rng(seed * 7919 + 13);
+  let c = randomDag(seed);
+  const kinds: ArrowKind[] = ['default', 'positive', 'negative'];
+  // Turn some arrows round.
+  for (const a of c.arrows) if (rand() < 0.15) c = updateArrow(c, a.id, { up: true });
+  // Add upward arrows, some of them skipping rows.
+  for (let k = 0; k < 3; k++) {
+    if (rand() < 0.4 || c.rows.length < 2) continue;
+    const r = 1 + Math.floor(rand() * (c.rows.length - 1));
+    const lower = c.rows[r].boxes[Math.floor(rand() * c.rows[r].boxes.length)];
+    const ur = Math.floor(rand() * r);
+    const upper = c.rows[ur].boxes[Math.floor(rand() * c.rows[ur].boxes.length)];
+    c = addUpArrow(c, lower.id, upper.id, kinds[Math.floor(rand() * 3)], rand() < 0.5 ? randomText(rand, 3) : '');
+  }
+  // Label boxes.
+  for (const a of c.arrows) if (rand() < 0.3) c = addSideBox(c, a.id, randomText(rand, 4)).chart;
   return c;
 }
 
@@ -287,6 +371,101 @@ describe('layout', () => {
         for (let i = 2; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeCloseTo(xs[1] - xs[0], 6);
       }
     }
+  });
+});
+
+describe('upward arrows, loops and label boxes', () => {
+  it('points an arrow up between neighbouring rows', () => {
+    const c = mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]);
+    const up = updateArrow(c, 'A>C', { up: true, label: 'feeds back' });
+    const L = lay(up);
+    checkInvariants(L, up, { strictLabels: true });
+    const a = L.arrows.find((x) => x.id === 'A>C')!;
+    const A = L.boxes.find((b) => b.id === 'A')!;
+    expect(a.up).toBe(true);
+    expect(a.points[a.points.length - 1].y).toBeCloseTo(A.y + A.height + A.style.strokeWidth / 2, 6);
+    expect(L.heads.filter((h) => h.dir === 'up')).toHaveLength(1);
+    // Turning it round keeps the boxes where they were.
+    const down = lay(c);
+    expect(L.boxes.map((b) => b.cx)).toEqual(down.boxes.map((b) => b.cx));
+  });
+
+  it('draws a feedback loop around the outside of the chart', () => {
+    const base = mk(
+      [['Hypothalamus'], ['Pituitary'], ['Adrenal cortex'], ['Cortisol']],
+      [['Hypothalamus', 'Pituitary'], ['Pituitary', 'Adrenal cortex'], ['Adrenal cortex', 'Cortisol']],
+    );
+    const c = addUpArrow(base, 'Cortisol', 'Hypothalamus', 'negative', 'negative feedback');
+    expect(c.arrows).toHaveLength(4);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const loop = L.arrows.find((a) => a.loop)!;
+    expect(loop.points).toHaveLength(6);
+    const right = Math.max(...L.boxes.map((b) => b.x + b.width));
+    expect(loop.points[2].x).toBeGreaterThan(right);
+    // The label sits outside the loop, level with a row the loop passes.
+    expect(loop.label!.x).toBeGreaterThan(loop.points[2].x);
+    const rowMids = L.boxes.map((b) => b.y + b.height / 2);
+    expect(rowMids.some((m) => Math.abs(m - (loop.label!.y + loop.label!.height / 2)) < 1e-6)).toBe(true);
+  });
+
+  it('nests loops: the longer one runs outside the shorter one', () => {
+    let c = mk([['A'], ['B'], ['C'], ['D']], [['A', 'B'], ['B', 'C'], ['C', 'D']]);
+    c = addUpArrow(c, 'D', 'A', 'negative', 'long');
+    c = addUpArrow(c, 'D', 'B', 'positive', 'short');
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const long = L.arrows.find((a) => a.id === c.arrows.find((x) => x.label === 'long')!.id)!;
+    const short = L.arrows.find((a) => a.id === c.arrows.find((x) => x.label === 'short')!.id)!;
+    expect(long.points[2].x).toBeGreaterThan(short.label!.x + short.label!.width);
+    // The longer loop leaves below the shorter one.
+    expect(long.points[1].y).toBeGreaterThan(short.points[1].y);
+  });
+
+  it('puts labels on the outer side of each half and label boxes further out', () => {
+    const c0 = mk(
+      [['Stress'], ['Cortisol', 'Adrenaline'], ['Glucose', 'Heart rate']],
+      [
+        ['Stress', 'Cortisol', 'HPA axis'],
+        ['Stress', 'Adrenaline', 'SNS'],
+        ['Cortisol', 'Glucose', 'liver'],
+        ['Adrenaline', 'Heart rate', 'beta 1'],
+      ],
+    );
+    let c = addSideBox(c0, 'Cortisol>Glucose', 'Glucocorticoid receptor').chart;
+    c = addSideBox(c, 'Adrenaline>Heart rate', 'Blocked by beta blockers').chart;
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const label = (id: string) => L.arrows.find((a) => a.id === id)!.label!;
+    // A single straight arrow normally takes the right side; in the left half it moves left.
+    expect(label('Cortisol>Glucose').side).toBe('left');
+    expect(label('Adrenaline>Heart rate').side).toBe('right');
+    const side = (arrowId: string) => L.boxes.find((b) => b.labelFor === arrowId)!;
+    expect(side('Cortisol>Glucose').x + side('Cortisol>Glucose').width).toBeLessThan(label('Cortisol>Glucose').x);
+    expect(side('Adrenaline>Heart rate').x).toBeGreaterThan(label('Adrenaline>Heart rate').x + label('Adrenaline>Heart rate').width);
+  });
+
+  it('points a label box at the line when the arrow has no label', () => {
+    const c = addSideBox(mk([['A'], ['B']], [['A', 'B']]), 'A>B', 'note').chart;
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const ptr = L.pointers[0];
+    expect(Math.abs(ptr.points[1].x - L.boxes[0].cx)).toBeLessThanOrEqual(METRICS.lineTip + 1e-6);
+  });
+
+  it('holds the rules on random charts with upward arrows, loops and label boxes', () => {
+    let loops = 0;
+    let sides = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const c = randomFull(seed);
+      const L = lay(c);
+      loops += L.arrows.filter((a) => a.loop).length;
+      sides += L.pointers.length;
+      checkInvariants(L, c, { strictLabels: true });
+    }
+    // The generator really exercises the new parts.
+    expect(loops).toBeGreaterThan(50);
+    expect(sides).toBeGreaterThan(100);
   });
 });
 
