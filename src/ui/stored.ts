@@ -60,7 +60,7 @@ export function useStored(key: string): [string, (v: string) => void] {
 export const API_KEY_STORE = 'chartdesign.openai.key';
 /** Keys saved by earlier versions (an Anthropic key), removed on first use. */
 export const OLD_KEY_STORES = ['chartdesign.ai.key'];
-/** The paragraph last written in the AI tab. */
-export const PARAGRAPH_STORE = 'chartdesign.ai.paragraph';
 /** The tab open on the left. */
 export const TAB_STORE = 'chartdesign.tab';
+/** "off" when notation typed by hand is not sent for a formatting check. */
+export const FORMAT_CHECK_STORE = 'chartdesign.ai.format';

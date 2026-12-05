@@ -181,6 +181,7 @@ export type IconName =
   | 'more'
   | 'panel'
   | 'key'
+  | 'notes'
   | 'stop'
   | 'copy'
   | 'code'
@@ -257,6 +258,8 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return <svg {...p}><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M6 2.5v11" /></svg>;
     case 'key':
       return <svg {...p}><circle cx="5" cy="10.5" r="3" /><path d="M7.2 8.3 13.5 2M11 4.5l2 2M9.5 6l1.5 1.5" /></svg>;
+    case 'notes':
+      return <svg {...p}><path d="M3.5 1.5h6.2L12.5 4.3v10.2h-9z" /><path d="M9.5 1.5v3h3M5.5 7.5h5M5.5 10h5M5.5 12.3h3" /></svg>;
     case 'stop':
       return <svg {...p}><rect x="4" y="4" width="8" height="8" rx="1" /></svg>;
     case 'copy':

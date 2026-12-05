@@ -10,6 +10,8 @@ import type { Draft } from './extraction';
 
 const WORDING = `Each box text is a short phrase of key words, usually 1 to 6 words, using the paragraph's own terms and abbreviations. Keep a change in the box when the paragraph gives one ("Fall in blood pressure", "Increased heart rate"). Start with a capital letter (keep abbreviations as written, like "ACTH" or "pH") and end without a full stop. Give each distinct thing one box: if the paragraph refers to the same thing in two ways ("cortisol" and "the hormone", "ACTH" and "adrenocorticotropic hormone"), use one box. Leave out examples, history, names of researchers and side remarks that are not part of the chain of events.`;
 
+const FORMATTING = `Formatting: write chemical, physiological and mathematical notation the way a textbook prints it, in every term, box text and label, even where the paragraph types it plainly. Subscripts and superscripts are Unicode characters: "H₁ receptor" (not "H1 receptor"), "CO₂", "PaO₂", "HCO₃⁻", "Ca²⁺", "Na⁺", "10⁹". Greek letters are letters: "β-blocker", "TNF-α", "α₁ receptor". A number that is part of a name stays as it is ("Type 2 diabetes", "Phase 1", "IL-6", "GLUT4", "CD4").`;
+
 const EXISTING_TERMS = `Existing terms: the message lists the terms the user's chart already uses, with what each stands for and its other names. When the paragraph mentions one of those things, under any name (its full name, an abbreviation, another name, a plural or another form), use the existing term word for word, exactly as listed (the same spelling, capitals and abbreviation), so its box joins the box already in the chart. Make a new term only for a thing the list does not have.`;
 
 const CONNECTIONS = `Connections: one for each place where the paragraph says, or clearly means, that one box causes, leads to, stimulates or inhibits another. The cause is the box that acts; the effect is the box that changes because of it. Always point from cause to effect, including for feedback, where a later step acts back on an earlier one.
@@ -34,6 +36,8 @@ Progression: the chain of events in order, one short sentence per step, as the p
 
 Boxes: the key steps, structures, substances and states of the progression. Each box text is exactly one of the terms, word for word. ${WORDING}
 
+${FORMATTING}
+
 ${CONNECTIONS}
 
 ${SCOPE}
@@ -48,6 +52,7 @@ First read the paragraph closely and work out the chain of events it describes. 
 - Each box: is it something the paragraph describes, as one distinct thing? Is a step the paragraph describes missing? Is there a box the paragraph does not support, added from outside knowledge? Is one thing in two boxes under two wordings?
 - Missing or extra connections: is a cause and effect the paragraph states not drawn, or one drawn that it does not state or clearly mean?
 - Wording: every box text, and every label that names a thing, must be one of the terms, word for word. Where an existing term is the same thing, the chart must use that term exactly as listed. Each term's "stands_for" and "other_names" must be right.
+- Formatting: is every subscript, superscript and Greek letter written as the formatting rule below says, in the terms, the boxes and the labels alike?
 
 Fix every slip in the chart you return, and keep what is right as it is: the same ids, terms, wording and order. In "fixes", say each thing you changed and why, one plain sentence each, naming the boxes ("Cortisol suppresses the immune response, so that arrow now inhibits"). If the draft is right, return it unchanged with no fixes. The chart shows the paragraph: do not add to it from your own knowledge.
 
@@ -56,6 +61,8 @@ Medical notes: then, judged by standard medical and physiological knowledge, not
 The rules for the chart:
 
 Boxes: ${WORDING}
+
+${FORMATTING}
 
 ${EXISTING_TERMS}
 

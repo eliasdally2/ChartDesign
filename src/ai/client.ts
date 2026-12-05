@@ -21,6 +21,7 @@ import {
   type ExtractedTerm,
   type MedicalNote,
 } from './extraction';
+import { FORMAT_PROMPT, FORMAT_SCHEMA, formatMessage, readFormatAnswer, type FormatFix } from './format';
 import { AI_MODEL } from './model';
 import { CHECK_PROMPT, checkMessage, DRAFT_PROMPT, draftMessage } from './prompt';
 
@@ -45,15 +46,31 @@ export interface Progress {
   connections: number;
 }
 
-export interface ExtractOptions {
+/** What every request needs. */
+export interface RequestOptions {
   apiKey: string;
   signal?: AbortSignal;
-  onProgress?: (p: Progress) => void;
   /** A fetch to use instead of the browser's (tests). */
   fetch?: typeof fetch;
   baseURL?: string;
+}
+
+export interface ExtractOptions extends RequestOptions {
+  onProgress?: (p: Progress) => void;
   /** The chart's terms: the model reuses them for the same things. */
   terms?: KnownTerm[];
+}
+
+function makeClient(opts: RequestOptions, timeout: number): OpenAI {
+  return new OpenAI({
+    apiKey: opts.apiKey.trim(),
+    // The key is the user's own, kept on their device, and sent only to the API.
+    dangerouslyAllowBrowser: true,
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.baseURL ? { baseURL: opts.baseURL } : {}),
+    maxRetries: 2,
+    timeout,
+  });
 }
 
 export interface ExtractResult extends Checked {
@@ -90,15 +107,7 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   }
   if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
 
-  const client = new OpenAI({
-    apiKey: opts.apiKey.trim(),
-    // The key is the user's own, kept on their device, and sent only to the API.
-    dangerouslyAllowBrowser: true,
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
-    ...(opts.baseURL ? { baseURL: opts.baseURL } : {}),
-    maxRetries: 2,
-    timeout: 5 * 60 * 1000,
-  });
+  const client = makeClient(opts, 5 * 60 * 1000);
   const terms = opts.terms ?? [];
 
   opts.onProgress?.({ phase: 'thinking', connections: 0 });
@@ -155,6 +164,26 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   };
 }
 
+/** The most texts one formatting check takes. */
+export const MAX_FORMAT_TEXTS = 60;
+
+/**
+ * Asks which of these short texts have notation typed plainly ("H1 receptor",
+ * "CO2") and how each should be written (H₁, CO₂). Only changes of formatting
+ * come back: an answer that rewords a text is left out.
+ */
+export async function checkFormatting(texts: string[], opts: RequestOptions): Promise<{ fixes: FormatFix[]; inputTokens: number; outputTokens: number }> {
+  const asked = texts.slice(0, MAX_FORMAT_TEXTS);
+  if (!asked.length) return { fixes: [], inputTokens: 0, outputTokens: 0 };
+  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  const res = await streamJSON(
+    makeClient(opts, 60 * 1000),
+    { name: 'text_formatting', schema: FORMAT_SCHEMA, instructions: FORMAT_PROMPT, input: formatMessage(asked), maxTokens: 4000, effort: 'low' },
+    opts,
+  );
+  return { fixes: readFormatAnswer(res.raw, asked), inputTokens: res.inputTokens, outputTokens: res.outputTokens };
+}
+
 interface Request {
   /** The answer format's name. */
   name: string;
@@ -162,6 +191,8 @@ interface Request {
   instructions: string;
   input: string;
   maxTokens: number;
+  /** How hard the model thinks before answering; medium when absent. */
+  effort?: 'low' | 'medium';
 }
 
 interface Streamed {
@@ -173,7 +204,7 @@ interface Streamed {
 }
 
 /** One request for JSON in the given shape, streamed; `onText` gets the answer's text so far. */
-async function streamJSON(client: OpenAI, req: Request, opts: ExtractOptions, onText?: (soFar: string) => void): Promise<Streamed> {
+async function streamJSON(client: OpenAI, req: Request, opts: RequestOptions, onText?: (soFar: string) => void): Promise<Streamed> {
   let response: OpenAI.Responses.Response | undefined;
   let streamed = '';
   let refusal = '';
@@ -184,7 +215,7 @@ async function streamJSON(client: OpenAI, req: Request, opts: ExtractOptions, on
         instructions: req.instructions,
         input: req.input,
         text: { format: { type: 'json_schema', name: req.name, schema: req.schema as Record<string, unknown>, strict: true } },
-        reasoning: { effort: 'medium' },
+        reasoning: { effort: req.effort ?? 'medium' },
         max_output_tokens: req.maxTokens,
         // Nothing is kept on OpenAI's side for later requests.
         store: false,

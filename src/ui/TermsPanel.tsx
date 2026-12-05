@@ -41,11 +41,10 @@ export function TermsPanel({ chart, apply }: { chart: Chart; apply: Apply }) {
           </span>
         </header>
         <p className="hint">
-          Every word in the chart is a term: box texts, arrow labels and label boxes, listed here as you type them.
-          Say what a term <b>stands for</b> and give <b>other names</b> for it: the AI then uses your exact words for
-          the same things, so they land in the same box. Renaming a term here renames it everywhere. Terms you add
-          before they are used can be picked with the <span className="inline-icon"><Icon name="list" /></span> button
-          next to a box's text or an arrow's label.
+          Every word in the chart is a term: box texts, arrow labels and note boxes, listed here as you type them.{' '}
+          <b>Prepare</b> fills in what each term <b>stands for</b> and its <b>other names</b>, and you can change them.
+          Renaming a term here renames it everywhere. Terms you add before they are used are offered while you type in
+          the list.
         </p>
         <form
           className="cat-add"
@@ -105,7 +104,7 @@ export function TermsPanel({ chart, apply }: { chart: Chart; apply: Apply }) {
           ))}
         </ul>
       ) : (
-        <p className="hint">No terms yet. Type boxes in Build or Lines, ask the AI, or add terms above.</p>
+        <p className="hint">No terms yet. Type the list, let Prepare make it from your notes, or add terms above.</p>
       )}
     </div>
   );

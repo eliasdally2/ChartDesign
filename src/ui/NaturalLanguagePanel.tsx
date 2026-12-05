@@ -132,8 +132,8 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
             </span>
           )}
           <span className="spacer" />
-          <button type="button" className="ghost small" title="Let the AI write the lines from a paragraph" onClick={onAI}>
-            <Icon name="sparkle" /> Write them from a paragraph
+          <button type="button" className="ghost small" title="Write notes in the List tab, and let Prepare make the chart from them" onClick={onAI}>
+            <Icon name="sparkle" /> Make it from notes
           </button>
         </header>
         <details className="help" open={helpOpen}>

@@ -484,6 +484,7 @@ function ItemRow(p: RowProps) {
         <textarea
           ref={ref}
           className="li-text"
+          data-spot={`box:${id}`}
           value={it.box.text}
           rows={1}
           placeholder={p.first ? 'Type the first box…' : it.parent ? 'Box under the one above…' : 'Box…'}
@@ -530,6 +531,7 @@ function ItemRow(p: RowProps) {
             size={Math.max(5, Math.min(20, a.label.length + 1))}
             placeholder="label"
             data-label-of={a.id}
+            data-spot={`label:${a.id}`}
             aria-label={`Label of the arrow into “${boxCaption(it.box, 24)}”`}
             title="The arrow's label"
             enterKeyHint="next"
@@ -620,6 +622,7 @@ function LinkRow({
           size={Math.max(5, Math.min(20, a.label.length + 1))}
           placeholder="label"
           data-label-of={a.id}
+          data-spot={`label:${a.id}`}
           aria-label={`Label of the arrow to “${boxCaption(link.other, 24)}”`}
           readOnly={picking}
           onFocus={typing.onFocus}
@@ -800,6 +803,7 @@ function ArrowCard({
                 <div key={n.box.id} className="ac-note" style={{ marginLeft: n.depth * 14 }}>
                   <input
                     value={n.box.text}
+                    data-spot={`side:${n.box.id}`}
                     placeholder="Text of the note box"
                     aria-label="Text of the note box beside the label"
                     onFocus={() => select({ type: 'box', id: n.box.id })}

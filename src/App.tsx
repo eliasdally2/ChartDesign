@@ -17,11 +17,13 @@ import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sampleChart, updateBoxText } from './model/ops';
 import { addLink, linkTargets, removeItem } from './model/outline';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
+import { AISettings } from './ui/AISettings';
 import { Icon, type IconName, type Selection } from './ui/controls';
 import { useChartHistory } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidPanel } from './ui/MermaidPanel';
 import { NaturalLanguagePanel } from './ui/NaturalLanguagePanel';
+import { NotesBox } from './ui/NotesBox';
 import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
 import { useWritingIgnore } from './ui/writingIgnore';
@@ -29,7 +31,9 @@ import { checkChart } from './model/writing';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { TAB_STORE, writeStored } from './ui/stored';
+import { API_KEY_STORE, FORMAT_CHECK_STORE, OLD_KEY_STORES, TAB_STORE, useStored, writeStored } from './ui/stored';
+import { useFormatCheck } from './ui/useFormatCheck';
+import { usePrepare } from './ui/usePrepare';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
@@ -95,7 +99,7 @@ function useFontsReady(): boolean {
   return ready;
 }
 
-type Toast = { kind: 'info' | 'error'; text: string; detail?: string[] };
+type Toast = { kind: 'info' | 'error'; text: string; detail?: string[]; action?: { label: string; run: () => void } };
 
 function useMediaQuery(query: string): boolean {
   const [match, setMatch] = useState(() => window.matchMedia(query).matches);
@@ -143,6 +147,55 @@ export default function App() {
   const latest = useRef(chart);
   latest.current = chart;
 
+  /* The AI: Prepare makes the list and the terms from the notes; typed notation is checked as it is written. */
+  const [apiKey] = useStored(API_KEY_STORE);
+  const [formatPref] = useStored(FORMAT_CHECK_STORE);
+  const [aiSettings, setAiSettings] = useState(false);
+  // A key saved for the earlier AI provider is not sent anywhere else.
+  useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
+  /** The notes should open and take the cursor. */
+  const [notesFocus, setNotesFocus] = useState(false);
+  const baseline = useRef<(c: Chart) => void>(() => {});
+  const prepare = usePrepare({
+    chart,
+    apply,
+    apiKey,
+    onNoKey: () => setAiSettings(true),
+    onNothing: () => {
+      setEditorHidden(false);
+      setTab('list');
+      setNotesFocus(true);
+      setToast({ kind: 'info', text: 'Write or paste your notes first. Prepare reads them and makes the list and its terms.' });
+    },
+    onStart: () => {
+      setEditorHidden(false);
+      setTab('list');
+      setSelection(null);
+      setEditing(null);
+      setLinking(null);
+    },
+    onMade: (c) => baseline.current(c),
+  });
+  const preparing = prepare.run.state === 'running';
+  const formatCheck = useFormatCheck({
+    chart,
+    apply,
+    apiKey,
+    enabled: formatPref !== 'off',
+    paused: preparing || !!editing || tab === 'lines' || tab === 'mermaid',
+    onFixed: ({ changed, undo: back }) => {
+      const line = (f: { from: string; to: string }) => `${f.from} → ${f.to}`;
+      setToast({
+        kind: 'info',
+        text: changed.length === 1 ? `Notation fixed: ${line(changed[0])}` : `Notation fixed in ${changed.length} texts:`,
+        detail: changed.length === 1 ? undefined : changed.map(line),
+        action: { label: 'Undo', run: back },
+      });
+    },
+    onStopped: (message) => setToast({ kind: 'error', text: `The notation check has stopped: ${message}` }),
+  });
+  baseline.current = formatCheck.baseline;
+
   // Drop a selection that no longer exists (after undo, delete, …).
   useEffect(() => {
     if (editing && !findBox(chart, editing)) setEditing(null);
@@ -176,7 +229,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.detail?.length ? 12000 : 5000);
+    const t = setTimeout(() => setToast(null), toast.detail?.length ? 12000 : toast.action ? 9000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -254,6 +307,8 @@ export default function App() {
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
     reset(next);
+    formatCheck.baseline(next);
+    prepare.dismiss();
     setSelection(null);
     setEditing(null);
     setLinking(null);
@@ -344,7 +399,10 @@ export default function App() {
   const mainRef = useRef<HTMLDivElement>(null);
 
   const newChart = () => {
-    reset(blankChart());
+    const blank = blankChart();
+    reset(blank);
+    formatCheck.baseline(blank);
+    prepare.dismiss();
     setSelection(null);
     setEditing(null);
     setLinking(null);
@@ -393,11 +451,22 @@ export default function App() {
             }}
           />
           <span className="divider" />
+          <button
+            type="button"
+            className="prepare"
+            aria-label={preparing ? 'Preparing…' : 'Prepare'}
+            title="Prepare: the AI reads your notes and makes the list, the chart’s name and its terms"
+            disabled={preparing}
+            onClick={prepare.start}
+          >
+            {preparing ? <span className="spinner" aria-hidden /> : <Icon name="sparkle" />} <span className="btn-text">{preparing ? 'Preparing…' : 'Prepare'}</span>
+          </button>
           <DownloadMenu items={downloads} busy={busy} run={run} />
           <MoreMenu
             writingCount={writingCount}
             onNew={newChart}
             onOpen={() => fileInput.current?.click()}
+            onAI={() => setAiSettings(true)}
             onView={(t) => {
               setEditorHidden(false);
               setTab(t);
@@ -446,6 +515,18 @@ export default function App() {
               linking={linking}
               setLinking={setLinking}
               onLinkTo={linkTo}
+              top={
+                <NotesBox
+                  chart={chart}
+                  apply={apply}
+                  undo={undo}
+                  prepare={prepare}
+                  hasKey={!!apiKey}
+                  onSettings={() => setAiSettings(true)}
+                  wantFocus={notesFocus}
+                  onFocused={() => setNotesFocus(false)}
+                />
+              }
             />
           ) : (
             <div className="pane-body">
@@ -454,7 +535,14 @@ export default function App() {
               ) : tab === 'style' ? (
                 <StylePanel chart={chart} apply={apply} />
               ) : tab === 'lines' ? (
-                <NaturalLanguagePanel chart={chart} apply={apply} onAI={() => setTab('list')} />
+                <NaturalLanguagePanel
+                  chart={chart}
+                  apply={apply}
+                  onAI={() => {
+                    setTab('list');
+                    setNotesFocus(true);
+                  }}
+                />
               ) : tab === 'writing' ? (
                 <WritingPanel chart={chart} apply={apply} select={select} />
               ) : (
@@ -505,11 +593,24 @@ export default function App() {
               ))}
             </ul>
           )}
+          {toast.action && (
+            <button
+              type="button"
+              className="small toast-action"
+              onClick={() => {
+                toast.action!.run();
+                setToast(null);
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
           <button type="button" className="ghost icon" aria-label="Dismiss" onClick={() => setToast(null)}>
             <Icon name="x" />
           </button>
         </div>
       )}
+      {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
     </div>
   );
 }
@@ -559,7 +660,19 @@ function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
 }
 
 /** The rarely needed things: a new chart, opening a file, and the other views of the chart. */
-function MoreMenu({ writingCount, onNew, onOpen, onView }: { writingCount: number; onNew: () => void; onOpen: () => void; onView: (t: Tab) => void }) {
+function MoreMenu({
+  writingCount,
+  onNew,
+  onOpen,
+  onView,
+  onAI,
+}: {
+  writingCount: number;
+  onNew: () => void;
+  onOpen: () => void;
+  onView: (t: Tab) => void;
+  onAI: () => void;
+}) {
   const { open, setOpen, ref } = usePopup();
   const item = (label: string, note: string, action: () => void, opts: { divided?: boolean; count?: number } = {}) => (
     <button
@@ -581,7 +694,7 @@ function MoreMenu({ writingCount, onNew, onOpen, onView }: { writingCount: numbe
   );
   return (
     <div className="menu" ref={ref}>
-      <button type="button" className="ghost icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More: new chart, open a file, other views" onClick={() => setOpen(!open)}>
+      <button type="button" className="ghost icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More: new chart, open a file, other views, AI settings" onClick={() => setOpen(!open)}>
         <Icon name="more" size={18} />
         {writingCount > 0 && <span className="dot-badge" aria-hidden />}
       </button>
@@ -590,6 +703,7 @@ function MoreMenu({ writingCount, onNew, onOpen, onView }: { writingCount: numbe
           {item('New chart', 'Start an empty chart. Undo brings this one back.', onNew)}
           {item('Open a file…', 'A .md made here, a Mermaid .mmd file, or a .json chart.', onOpen)}
           {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
+          {item('AI settings…', 'Your OpenAI key for Prepare, and the notation check.', onAI, { divided: true })}
         </div>
       )}
     </div>

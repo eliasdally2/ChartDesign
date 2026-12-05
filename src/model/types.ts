@@ -206,6 +206,8 @@ export interface Chart {
   categories?: Category[];
   /** What terms stand for and their other names, by the term as written (matched ignoring capitals and spaces). */
   terms?: Record<string, TermInfo>;
+  /** The user's notes on the chart's subject: the text Prepare reads to make the list and the terms. */
+  notes?: string;
 }
 
 /** What a term stands for, and other names for the same thing. */

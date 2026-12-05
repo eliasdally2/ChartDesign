@@ -63,14 +63,21 @@ setting, and fewer buttons. No change to exports: saving the chart is enough.
   replaces the list, the chart name and the terms. Undo brings everything back.
 - The prompts gain a formatting rule (subscripts, superscripts, Greek
   letters: H₁, CO₂, Ca²⁺, β). Text typed by hand is checked by a small
-  request a moment after typing stops, only texts not checked before, and
-  fixed in place with an undoable notice. It can be switched off.
+  request a moment after typing stops: only texts that could hold notation
+  (a number, a charge sign, a caret, a Greek letter's name), each once where
+  it stands, and not the field being typed in. An answer that changes more
+  than notation is not used. The fix is made in place with a notice that
+  can undo it; a text put back by hand is left alone. It can be switched
+  off in the AI settings.
+- Prepare hands no old terms to the AI: the terms are the answer's alone,
+  and the typed list of terms goes. The notes, settings and categories stay.
 - New chart: empty notes, no terms.
 
 ## Shell
 
 Top bar: name, undo, redo, Prepare, Save (the download menu), ⋯ (New, Open,
-Writing check, Type as lines, Mermaid code, AI key). Left tabs: List, Terms,
+Writing check, Type as lines, Mermaid code, AI settings: the key, the
+notation check, the test of the AI's answers). Left tabs: List, Terms,
 Style (chart look and categories). The AI, Build and Lines tabs and the start
 screen go; their engines stay.
 
@@ -87,6 +94,6 @@ screen go; their engines stay.
 - [x] A: colour and hidden arrows (model, layout, scene, Mermaid, tests)
 - [x] B: outline model and operations (`src/model/outline.ts`, tests)
 - [x] C: List tab and new shell
-- [ ] D: Prepare, terms replaced, formatting check
+- [x] D: Prepare, terms replaced, formatting check
 - [ ] E: boxes beside a box
 - [ ] F: e2e, README, Pages build, live check, review
