@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
-import { addArrow, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
+import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import type { Chart } from './types';
 import { randomFull } from '../test/randomCharts';
 
@@ -217,10 +217,13 @@ describe('building over an existing chart', () => {
     const arrow = base.arrows.find((a) => a.to === uptake.id)!;
     base = addSideBox(base, arrow.id, 'Muscle and fat').chart;
     base = updateArrow(base, arrow.id, { line: { dash: 'dashed', width: 2.6 } });
+    const cat = addCategory(base, 'Physiology');
+    base = setBoxCategory(cat.chart, uptake.id, cat.id);
 
     const next = build('insulin → glucose uptake\nInsulin → (inhibit) Liver\nGlucose uptake → Blood glucose falls', {}, base).chart!;
     const box = next.rows[1].boxes.find((b) => b.id === uptake.id)!;
-    expect(box).toMatchObject({ style: { bold: true }, text: 'glucose uptake' });
+    expect(box).toMatchObject({ style: { bold: true }, text: 'glucose uptake', category: cat.id });
+    expect(next.categories).toEqual(base.categories);
     // "(stimulate: GLUT4)" taken off the line: a plain arrow again, same id, line style and label box.
     expect(next.arrows.find((a) => a.id === arrow.id)).toMatchObject({ kind: 'default', label: '', line: { dash: 'dashed', width: 2.6 } });
     expect(next.sideBoxes).toHaveLength(1);

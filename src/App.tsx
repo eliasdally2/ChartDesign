@@ -21,6 +21,7 @@ import { EditorPanel } from './ui/EditorPanel';
 import { useChartHistory } from './ui/history';
 import { MermaidPanel } from './ui/MermaidPanel';
 import { NaturalLanguagePanel } from './ui/NaturalLanguagePanel';
+import { CategoriesPanel } from './ui/CategoriesPanel';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TextListPanel } from './ui/TextListPanel';
 import { parseTextList } from './model/textList';
@@ -92,7 +93,7 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusBox, setFocusBox] = useState<string | null>(null);
-  const [tab, setTab] = useState<'rows' | 'nl' | 'texts' | 'mermaid'>('rows');
+  const [tab, setTab] = useState<'rows' | 'nl' | 'cats' | 'texts' | 'mermaid'>('rows');
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
   const [busy, setBusy] = useState<string | null>(null);
@@ -356,6 +357,10 @@ export default function App() {
             <button type="button" role="tab" aria-selected={tab === 'nl'} className={tab === 'nl' ? 'on' : ''} onClick={() => setTab('nl')}>
               Natural language
             </button>
+            <button type="button" role="tab" aria-selected={tab === 'cats'} className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>
+              Categories
+              {(chart.categories?.length ?? 0) > 0 && <span className="tab-count">{chart.categories!.length}</span>}
+            </button>
             <button type="button" role="tab" aria-selected={tab === 'texts'} className={tab === 'texts' ? 'on' : ''} onClick={() => setTab('texts')}>
               Text list
               {textCount > 0 && <span className="tab-count">{textCount}</span>}
@@ -376,6 +381,8 @@ export default function App() {
               />
             ) : tab === 'nl' ? (
               <NaturalLanguagePanel chart={chart} apply={apply} />
+            ) : tab === 'cats' ? (
+              <CategoriesPanel chart={chart} apply={apply} />
             ) : tab === 'texts' ? (
               <TextListPanel chart={chart} apply={apply} />
             ) : (

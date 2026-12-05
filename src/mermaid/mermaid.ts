@@ -59,6 +59,8 @@ function styleProps(s: Partial<BoxStyle>): string[] {
   return p;
 }
 
+const catClass = (id: string) => `cat_${id.replace(/[^\w-]/g, '_')}`;
+
 export function arrowLabelText(a: Arrow): string {
   const label = a.label.trim();
   if (a.kind === 'default') return label;
@@ -95,8 +97,14 @@ export function toMermaid(chart: Chart): string {
     // The Natural language tab's lines, rows and directions set by hand.
     out.push(`%% cd:nl ${JSON.stringify(c.nl)}`);
   }
-
   const allBoxes: Box[] = [...c.rows.flatMap((r) => r.boxes), ...sides];
+  const cats = c.categories ?? [];
+  const members = (id: string) => allBoxes.filter((b) => b.category === id).map((b) => b.id);
+  if (cats.length) {
+    // Categories: id, name, colour and their boxes.
+    out.push(`%% cd:cat ${JSON.stringify(cats.map((k) => [k.id, k.name, k.color, members(k.id)]))}`);
+  }
+
   const shapeOf = (b: Box) => (b.style.shape ?? c.settings.boxStyle.shape) === 'rounded';
   for (const b of allBoxes) {
     const text = escapeMermaidText(b.text);
@@ -117,6 +125,11 @@ export function toMermaid(chart: Chart): string {
     const { shape: _shape, ...rest } = b.style;
     const props = styleProps(rest);
     if (props.length) out.push(`    style ${b.id} ${props.join(',')}`);
+  }
+  // Each category's colour as a class, so plain Mermaid colours the boxes too.
+  for (const k of cats) {
+    out.push(`    classDef ${catClass(k.id)} fill:${k.color}`);
+    if (members(k.id).length) out.push(`    class ${members(k.id).join(',')} ${catClass(k.id)}`);
   }
   c.arrows.forEach((a, i) => {
     const color = ARROW_COLORS[a.kind];
@@ -387,14 +400,22 @@ export function fromMermaid(src: string): ImportResult {
   let metaSide: Record<string, [string, string, ArrowKind?]> = {};
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
   let metaNL: NaturalText | undefined;
+  let metaCat: [string, string, string, string[]][] = [];
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
       else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
       else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
       else if (m[1] === 'nl') metaNL = readNaturalText(JSON.parse(m[2]));
+      else if (m[1] === 'cat') {
+        const v: unknown = JSON.parse(m[2]);
+        metaCat = (Array.isArray(v) ? v : []).filter(
+          (k): k is [string, string, string, string[]] =>
+            Array.isArray(k) && typeof k[0] === 'string' && typeof k[1] === 'string' && typeof k[2] === 'string' && Array.isArray(k[3]),
+        );
+      }
       else metaSide = JSON.parse(m[2]) ?? {};
     } catch {
       warnings.push('Some ChartDesign settings in the file could not be read and were skipped.');
@@ -563,15 +584,20 @@ export function fromMermaid(src: string): ImportResult {
     ...(meta.settings ?? {}),
     boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...(classDefs.get('default') ?? {}), shape },
   };
+  // A category's class only carries its colour, which the category gives anyway.
+  const catClasses = new Set(metaCat.map((k) => catClass(k[0])));
+  const categoryOf = new Map<string, string>();
+  for (const [id, , , ids] of metaCat) for (const b of ids) if (typeof b === 'string' && !categoryOf.has(b)) categoryOf.set(b, id);
   const toBox = (n: RawNode): Box => {
     const style: Partial<BoxStyle> = {};
-    for (const cls of n.classes) Object.assign(style, classDefs.get(cls) ?? {});
+    for (const cls of n.classes) if (!catClasses.has(cls)) Object.assign(style, classDefs.get(cls) ?? {});
     Object.assign(style, n.style);
     if (n.shape && n.shape !== settings.boxStyle.shape) style.shape = n.shape;
     for (const k of Object.keys(style) as (keyof BoxStyle)[]) {
       if (style[k] === settings.boxStyle[k]) delete style[k];
     }
-    return { id: n.id, text: n.text ?? n.id, style };
+    const category = categoryOf.get(n.id);
+    return { id: n.id, text: n.text ?? n.id, style, ...(category ? { category } : {}) };
   };
   const boxes = new Map<string, Box>();
   for (const n of nodes.values()) boxes.set(n.id, toBox(n));
@@ -650,6 +676,7 @@ export function fromMermaid(src: string): ImportResult {
     ...(sideBoxes.length ? { sideBoxes } : {}),
     ...(typeof meta.texts === 'string' && meta.texts.trim() ? { textList: meta.texts } : {}),
     ...(metaNL ? { nl: metaNL } : {}),
+    ...(metaCat.length ? { categories: metaCat.map(([id, name, color]) => ({ id, name, color })) } : {}),
   });
   return { chart, warnings };
 }

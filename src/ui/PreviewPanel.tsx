@@ -10,6 +10,7 @@ import {
   removeBox,
   removeJoin,
   resetBoxStyle,
+  setBoxCategory,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
@@ -111,6 +112,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   };
 
   const lines = scene.groups.find((g) => g.key === 'lines');
+  const legend = scene.groups.find((g) => g.key === 'legend');
   const labelGroups = scene.groups.filter((g) => g.ref?.type === 'arrow');
   const joinGroups = scene.groups.filter((g) => g.ref?.type === 'join');
   const boxGroups = scene.groups.filter((g) => g.ref?.type === 'box');
@@ -149,6 +151,11 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             >
               <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" onClick={deselect} />
               {lines && <g>{lines.prims.map(renderPrim)}</g>}
+              {legend && (
+                <g className="legend" pointerEvents="none">
+                  {legend.prims.map(renderPrim)}
+                </g>
+              )}
               {(selArrow ?? selJoin) && (
                 <polyline
                   className="sel-arrow"
@@ -440,7 +447,8 @@ function Inspector({
   }
 
   if (box) {
-    const s = resolveBoxStyle(box, chart.settings);
+    const s = resolveBoxStyle(box, chart.settings, chart.categories);
+    const cat = chart.categories?.find((k) => k.id === box.category);
     const set = (patch: Partial<BoxStyle>) => apply((c) => updateBoxStyle(c, box.id, patch));
     const custom = Object.keys(box.style).length > 0;
     return (
@@ -463,7 +471,14 @@ function Inspector({
           </button>
         </div>
         <ColorField label="Text" value={s.textColor} onChange={(textColor) => set({ textColor })} />
-        <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />
+        {cat ? (
+          <span className="color-field" title={`The box takes the colour of its category, “${cat.name || 'Unnamed category'}”`}>
+            <span className="color-swatch" style={{ background: cat.color }} />
+            <span className="color-label">Fill: category</span>
+          </span>
+        ) : (
+          <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />
+        )}
         <ColorField label="Border" value={s.stroke} onChange={(stroke) => set({ stroke })} />
         <label className="select-field" title="Border thickness">
           <span className="field-label">Line</span>
@@ -483,6 +498,23 @@ function Inspector({
             □ Square
           </button>
         </div>
+        {(chart.categories?.length ?? 0) > 0 && (
+          <label className="select-field" title="The main part of the chart this box belongs to">
+            <span className="field-label">Category</span>
+            <select
+              aria-label="Category of the box"
+              value={cat?.id ?? ''}
+              onChange={(e) => apply((c) => setBoxCategory(setBoxCategory(c, box.id, null), box.id, e.target.value || null))}
+            >
+              <option value="">None</option>
+              {chart.categories!.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.name.trim() || 'Unnamed category'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <span className="spacer" />
         <TextPicker items={items} used={used} what="box text" onPick={(t) => apply((c) => updateBoxText(c, box.id, t))} />
         <button type="button" className="ghost small" onClick={() => setEditing(box.id)} title="Edit the text here (or double-tap the box)">

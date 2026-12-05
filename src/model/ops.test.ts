@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { indexChart, normalize } from './graph';
 import {
   addArrow,
+  addCategory,
   addSideBox,
   addUpArrow,
   availableHigherBoxes,
@@ -9,14 +10,18 @@ import {
   insertRowAbove,
   removeArrow,
   removeBox,
+  removeCategory,
   removeJoin,
   removeRow,
+  sampleChart,
+  setBoxCategory,
   updateArrow,
   updateBoxText,
   updateJoin,
   updateSideBoxKind,
+  usedCategories,
 } from './ops';
-import type { Chart } from './types';
+import { CATEGORY_COLORS, resolveBoxStyle, type Chart } from './types';
 
 /** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`. */
 function mk(rows: string[][], arrows: [string, string][]): Chart {
@@ -163,5 +168,41 @@ describe('label boxes', () => {
     const next = removeRow(c, 2);
     const arrow = next.arrows.find((a) => a.id === next.sideBoxes![0].arrowId)!;
     expect([arrow.from, arrow.to]).toEqual(['B', 'D']);
+  });
+});
+
+describe('categories', () => {
+  it('adds categories with the next free colour, one category per box', () => {
+    let c = sampleChart();
+    const a = addCategory(c, 'Physiology');
+    const b = addCategory(a.chart, 'Pharmacology');
+    c = b.chart;
+    expect(c.categories!.map((k) => k.color)).toEqual([CATEGORY_COLORS[0].color, CATEGORY_COLORS[1].color]);
+    const [x, y] = c.rows.flatMap((r) => r.boxes).map((bx) => bx.id);
+    c = setBoxCategory(c, x, a.id);
+    // Already in Physiology: it cannot also go into Pharmacology.
+    expect(setBoxCategory(c, x, b.id)).toBe(c);
+    c = setBoxCategory(c, y, b.id);
+    const box = (id: string) => c.rows.flatMap((r) => r.boxes).find((bx) => bx.id === id)!;
+    expect(resolveBoxStyle(box(x), c.settings, c.categories).fill).toBe(CATEGORY_COLORS[0].color);
+    // Out of its category, then into the other one.
+    c = setBoxCategory(setBoxCategory(c, x, null), x, b.id);
+    expect(box(x).category).toBe(b.id);
+    // Removing a category frees its boxes; a freed colour is used again.
+    c = removeCategory(c, b.id);
+    expect(box(x).category).toBeUndefined();
+    expect(addCategory(c, 'New').chart.categories!.at(-1)!.color).toBe(CATEGORY_COLORS[1].color);
+    expect(usedCategories(c)).toEqual([]);
+  });
+
+  it('puts label boxes in categories too', () => {
+    let c = sampleChart();
+    const s = addSideBox(c, c.arrows[0].id, 'Note');
+    const k = addCategory(s.chart, 'Notes');
+    c = setBoxCategory(k.chart, s.boxId, k.id);
+    expect(c.sideBoxes![0]).toMatchObject({ category: k.id, arrowId: c.arrows[0].id });
+    c = setBoxCategory(c, s.boxId, null);
+    expect(c.sideBoxes![0].category).toBeUndefined();
+    expect(c.sideBoxes![0].arrowId).toBe(c.arrows[0].id);
   });
 });

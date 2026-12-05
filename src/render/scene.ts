@@ -136,6 +136,29 @@ export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
     if (j.label) groups.push({ key: `join-${j.boxId}`, ref: { type: 'join', id: j.boxId }, prims: labelPrims(j.label) });
   }
 
+  if (layout.legend) {
+    const lg = layout.legend;
+    const prims: Prim[] = [];
+    for (const it of lg.items) {
+      prims.push({
+        tag: 'rect',
+        attrs: { x: r2(it.x), y: r2(it.y), width: it.size, height: it.size, rx: 3, ry: 3, fill: it.color, stroke: lg.stroke, 'stroke-width': 1 },
+      });
+      prims.push({
+        tag: 'text',
+        attrs: {
+          x: r2(it.textX),
+          y: r2(it.textTop + baselineOffset(lg.fontSize)),
+          'font-family': fontFamily,
+          'font-size': lg.fontSize,
+          fill: '#333333',
+        },
+        text: it.name,
+      });
+    }
+    groups.push({ key: 'legend', prims });
+  }
+
   for (const b of layout.boxes) {
     const s = b.style;
     const prims: Prim[] = [

@@ -3,6 +3,7 @@ import { indexChart, joinOf, normalize } from '../model/graph';
 import {
   addArrow,
   addBoxToRow,
+  addCategory,
   addChildBox,
   addSideBox,
   addUpArrow,
@@ -12,6 +13,7 @@ import {
   removeBox,
   removeRow,
   sampleChart,
+  setBoxCategory,
   updateArrow,
   updateBoxText,
   updateJoin,
@@ -741,5 +743,35 @@ describe('arrow ends and line styles', () => {
     // Setting the normal look again removes the style.
     const plain = updateArrow(both, 'A>B', { line: { width: 1.6 } });
     expect(plain.arrows.find((a) => a.id === 'A>B')!.line).toBeUndefined();
+  });
+});
+
+describe('categories', () => {
+  it('fills boxes with their category colour and adds a legend below the chart', () => {
+    let c = sampleChart();
+    const a = addCategory(c, 'Physiology');
+    const b = addCategory(a.chart, 'A category with a much longer name than the others');
+    const unused = addCategory(b.chart, 'Unused');
+    c = unused.chart;
+    const ids = c.rows.flatMap((r) => r.boxes).map((x) => x.id);
+    c = setBoxCategory(c, ids[0], a.id);
+    c = setBoxCategory(c, ids[1], b.id);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(L.boxes.find((x) => x.id === ids[0])!.style.fill).toBe(c.categories![0].color);
+    expect(L.boxes.find((x) => x.id === ids[2])!.style.fill).toBe('#ffffff');
+    const lg = L.legend!;
+    // Only categories with boxes, below everything, inside the canvas.
+    expect(lg.items.map((i) => i.name)).toEqual(['Physiology', 'A category with a much longer name than the others']);
+    const bottom = Math.max(...L.boxes.map((x) => x.y + x.height));
+    expect(lg.y).toBeGreaterThan(bottom);
+    expect(lg.y + lg.height).toBeLessThanOrEqual(L.height);
+    expect(lg.x + lg.width).toBeLessThanOrEqual(L.width);
+    const prims = buildScene(L).groups.find((g) => g.key === 'legend')!.prims;
+    expect(prims.filter((p) => p.tag === 'text').map((p) => p.text)).toEqual(lg.items.map((i) => i.name));
+    // No categories in use: no legend, and the same size as before.
+    const none = lay(sampleChart());
+    expect(none.legend).toBeUndefined();
+    expect(lay(unused.chart).height).toBe(none.height);
   });
 });

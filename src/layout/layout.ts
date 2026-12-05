@@ -74,6 +74,12 @@ export const METRICS = {
   loopInPad: 22,
   /** Clearance between loop lanes and the rest of a gap. */
   loopLanePad: 8,
+  /** Space between the chart and its legend of categories. */
+  legendGap: 18,
+  /** Space between one legend entry and the next. */
+  legendItemGap: 18,
+  /** Space between a legend swatch and its name. */
+  legendSwatchGap: 6,
 };
 
 export interface Pt {
@@ -199,9 +205,36 @@ export function headSize(shape: 'arrow' | 'bar', width: number) {
   return { len: M.arrowLen + extra * 1.6, half: M.arrowHalfWidth + extra, stroke: 0.6 };
 }
 
+/** One category in the legend: a swatch of its colour and its name. */
+export interface LegendItem {
+  categoryId: string;
+  name: string;
+  color: string;
+  /** The swatch. */
+  x: number;
+  y: number;
+  size: number;
+  textX: number;
+  textTop: number;
+}
+
+export interface LaidLegend {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  lineHeight: number;
+  /** Border colour of the swatches (the boxes' border colour). */
+  stroke: string;
+  items: LegendItem[];
+}
+
 export interface Layout {
   width: number;
   height: number;
+  /** The categories used in the chart, below it; absent when there are none. */
+  legend?: LaidLegend;
   /** Row boxes, then label boxes. */
   boxes: LaidBox[];
   arrows: LaidArrow[];
@@ -361,7 +394,7 @@ function measureUnit(a: Arrow, sb: SideBox | undefined, chart: Chart, measure: M
   let reach = width > 0 ? M.labelOffset + width : 0;
   let sideBox: SideInfo | undefined;
   if (sb) {
-    const style = resolveBoxStyle(sb, settings);
+    const style = resolveBoxStyle(sb, settings, chart.categories);
     const font: FontSpec = { size: style.fontSize, bold: style.bold, italic: style.italic };
     const textW = Math.max(M.sideMinBoxWidth - 2 * M.padX, balancedWidth(sb.text, settings.maxLabelWidth, font, measure));
     const blines = wrapText(sb.text, textW + 0.01, font, measure);
@@ -387,7 +420,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const boxStyle = new Map<string, BoxStyle>();
   chart.rows.forEach((row, r) => {
     const fonts = row.boxes.map((b) => {
-      const style = resolveBoxStyle(b, settings);
+      const style = resolveBoxStyle(b, settings, chart.categories);
       boxStyle.set(b.id, style);
       return { size: style.fontSize, bold: style.bold, italic: style.italic } as FontSpec;
     });
@@ -911,10 +944,80 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const heads = headsOf([...arrows, ...pointers], recolour);
   const segments = [...unionSegments(arrows, recolour, heads), ...unionSegments(pointers, [], heads)];
 
-  const width = Math.ceil(maxX - minX + 2 * M.margin);
+  let width = Math.ceil(maxX - minX + 2 * M.margin);
+
+  /* ---------- 12. legend: the categories in use, below the chart ---------- */
+  const legend = layoutLegend(chart, measure, width, height);
+  if (legend) {
+    height = legend.y + legend.height + M.margin;
+    width = Math.max(width, Math.ceil(legend.x + legend.width + M.margin));
+  }
   return {
-    layout: { width, height: Math.ceil(height), boxes, arrows, pointers, joins, segments, heads, stroke: M.stroke },
+    layout: {
+      width,
+      height: Math.ceil(height),
+      ...(legend ? { legend } : {}),
+      boxes,
+      arrows,
+      pointers,
+      joins,
+      segments,
+      heads,
+      stroke: M.stroke,
+    },
     units,
+  };
+}
+
+/**
+ * The legend: one swatch and name per category that has boxes, left to
+ * right, wrapping at the chart's width. `bottom` is where the chart ends,
+ * its margin included.
+ */
+function layoutLegend(chart: Chart, measure: Measure, chartWidth: number, bottom: number): LaidLegend | undefined {
+  const used = new Set([...chart.rows.flatMap((r) => r.boxes), ...(chart.sideBoxes ?? [])].map((b) => b.category));
+  const cats = (chart.categories ?? []).filter((c) => used.has(c.id));
+  if (!cats.length) return undefined;
+  const font: FontSpec = { size: chart.settings.labelFontSize, bold: false, italic: false };
+  const lh = font.size * LINE_HEIGHT;
+  const size = Math.round(font.size * 1.1);
+  const rowH = Math.max(size, lh);
+  const maxW = Math.max(220, chartWidth - 2 * M.margin);
+  const x0 = M.margin;
+  const y0 = bottom - M.margin + M.legendGap;
+  const items: LegendItem[] = [];
+  let x = x0;
+  let y = y0;
+  let right = x0;
+  for (const c of cats) {
+    const name = c.name.trim() || 'Unnamed category';
+    const w = size + M.legendSwatchGap + measure(name, font);
+    if (x > x0 && x + w > x0 + maxW) {
+      x = x0;
+      y += rowH + 6;
+    }
+    items.push({
+      categoryId: c.id,
+      name,
+      color: c.color,
+      x,
+      y: y + (rowH - size) / 2,
+      size,
+      textX: x + size + M.legendSwatchGap,
+      textTop: y + (rowH - lh) / 2,
+    });
+    right = Math.max(right, x + w);
+    x += w + M.legendItemGap;
+  }
+  return {
+    x: x0,
+    y: y0,
+    width: right - x0,
+    height: y + rowH - y0,
+    fontSize: font.size,
+    lineHeight: lh,
+    stroke: chart.settings.boxStyle.stroke,
+    items,
   };
 }
 

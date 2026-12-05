@@ -1,11 +1,13 @@
 import { indexChart, joinOf, normalize, orderedParents } from './graph';
 import {
+  CATEGORY_COLORS,
   cleanLine,
   DEFAULT_SETTINGS,
   type Arrow,
   type ArrowKind,
   type Box,
   type BoxStyle,
+  type Category,
   type Chart,
   type ChartSettings,
   type JoinLabel,
@@ -299,7 +301,8 @@ export function updateDefaultBoxStyle(chart: Chart, patch: Partial<BoxStyle>): C
 
 function mapBox(chart: Chart, boxId: string, fn: (b: Box) => Box): Chart {
   if (isSideBox(chart, boxId)) {
-    return { ...chart, sideBoxes: chart.sideBoxes!.map((s) => (s.id === boxId ? { ...s, ...fn(s) } : s)) };
+    // `fn` keeps what it does not change (the arrow and type included), and may drop a field.
+    return { ...chart, sideBoxes: chart.sideBoxes!.map((s) => (s.id === boxId ? (fn(s) as SideBox) : s)) };
   }
   return {
     ...chart,
@@ -466,4 +469,63 @@ export function addSideBox(chart: Chart, arrowId: string, text = ''): { chart: C
 export function updateSideBoxKind(chart: Chart, boxId: string, kind: ArrowKind): Chart {
   if (!isSideBox(chart, boxId)) return chart;
   return { ...chart, sideBoxes: chart.sideBoxes!.map((s) => (s.id === boxId ? { ...s, kind } : s)) };
+}
+
+/* ---------- categories ---------- */
+
+/** Adds a category with the first preset colour no other category uses. */
+export function addCategory(chart: Chart, name = ''): { chart: Chart; id: string } {
+  const cats = chart.categories ?? [];
+  let n = 1;
+  while (cats.some((c) => c.id === `c${n}`)) n++;
+  const used = new Set(cats.map((c) => c.color));
+  const color = (CATEGORY_COLORS.find((p) => !used.has(p.color)) ?? CATEGORY_COLORS[cats.length % CATEGORY_COLORS.length]).color;
+  const cat: Category = { id: `c${n}`, name, color };
+  return { chart: { ...chart, categories: [...cats, cat] }, id: cat.id };
+}
+
+export function updateCategory(chart: Chart, id: string, patch: Partial<Pick<Category, 'name' | 'color'>>): Chart {
+  if (!chart.categories?.some((c) => c.id === id)) return chart;
+  return { ...chart, categories: chart.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)) };
+}
+
+/** Removes a category; its boxes go back to their own colour. */
+export function removeCategory(chart: Chart, id: string): Chart {
+  const categories = (chart.categories ?? []).filter((c) => c.id !== id);
+  const clear = <B extends Box>(b: B): B => {
+    if (b.category !== id) return b;
+    const { category: _gone, ...rest } = b;
+    return rest as B;
+  };
+  return {
+    ...chart,
+    rows: chart.rows.map((r) => ({ ...r, boxes: r.boxes.map(clear) })),
+    ...(chart.sideBoxes ? { sideBoxes: chart.sideBoxes.map(clear) } : {}),
+    ...(categories.length ? { categories } : { categories: undefined }),
+  };
+}
+
+/**
+ * Puts a box in a category, or takes it out (null). A box is in one category
+ * at most: one already in another category is left as it is.
+ */
+export function setBoxCategory(chart: Chart, boxId: string, id: string | null): Chart {
+  const box = findBox(chart, boxId);
+  if (!box) return chart;
+  if (id === null) {
+    if (!box.category) return chart;
+    return mapBox(chart, boxId, (b) => {
+      const { category: _gone, ...rest } = b;
+      return rest;
+    });
+  }
+  if (!chart.categories?.some((c) => c.id === id)) return chart;
+  if (box.category && box.category !== id && chart.categories.some((c) => c.id === box.category)) return chart;
+  return mapBox(chart, boxId, (b) => ({ ...b, category: id }));
+}
+
+/** Categories with at least one box, in the order they were made (what the legend shows). */
+export function usedCategories(chart: Chart): Category[] {
+  const used = new Set([...chart.rows.flatMap((r) => r.boxes), ...(chart.sideBoxes ?? [])].map((b) => b.category));
+  return (chart.categories ?? []).filter((c) => used.has(c.id));
 }

@@ -53,6 +53,7 @@ function textByVariant(layout: Layout): Map<Variant, string> {
   const used = new Map<Variant, string>();
   const add = (v: Variant, t: string) => used.set(v, (used.get(v) ?? '') + t);
   for (const a of [...layout.arrows, ...layout.joins]) if (a.label?.lines.length) add('Regular', a.label.lines.join(''));
+  for (const it of layout.legend?.items ?? []) add('Regular', it.name);
   for (const b of layout.boxes) {
     const t = b.lines.join('');
     if (t) add(variantOf(b.style.bold, b.style.italic), t);

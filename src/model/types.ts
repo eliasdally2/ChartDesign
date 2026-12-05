@@ -35,7 +35,30 @@ export interface Box {
    * this box run together. Kept only while arrows really join there.
    */
   join?: JoinLabel;
+  /** The category (main part of the chart) the box belongs to, by id: it takes the category's colour. */
+  category?: string;
 }
+
+/** A main part of the chart, such as "Physiology": its boxes share a background colour. */
+export interface Category {
+  id: string;
+  name: string;
+  /** Background colour of its boxes. */
+  color: string;
+}
+
+/** Light background colours for categories, in the order new categories take them. */
+export const CATEGORY_COLORS: { name: string; color: string }[] = [
+  { name: 'Blue', color: '#dbeafe' },
+  { name: 'Green', color: '#dcfce7' },
+  { name: 'Yellow', color: '#fef9c3' },
+  { name: 'Orange', color: '#ffedd5' },
+  { name: 'Red', color: '#fee2e2' },
+  { name: 'Purple', color: '#ede9fe' },
+  { name: 'Pink', color: '#fce7f3' },
+  { name: 'Teal', color: '#ccfbf1' },
+  { name: 'Grey', color: '#e5e7eb' },
+];
 
 export interface JoinLabel {
   label: string;
@@ -165,6 +188,8 @@ export interface Chart {
   sideBoxes?: SideBox[];
   /** The lines of the Natural language tab, once used. */
   nl?: NaturalText;
+  /** Main parts of the chart; each box is in at most one. */
+  categories?: Category[];
 }
 
 export const ARROW_COLORS: Record<ArrowKind, string> = {
@@ -197,6 +222,9 @@ export const DEFAULT_SETTINGS: ChartSettings = {
   maxLabelWidth: 150,
 };
 
-export function resolveBoxStyle(box: Box, settings: ChartSettings): BoxStyle {
-  return { ...settings.boxStyle, ...box.style };
+/** A box's look: the chart's default, its own changes, then its category's colour. */
+export function resolveBoxStyle(box: Box, settings: ChartSettings, categories?: Category[]): BoxStyle {
+  const style = { ...settings.boxStyle, ...box.style };
+  const cat = box.category ? categories?.find((c) => c.id === box.category) : undefined;
+  return cat ? { ...style, fill: cat.color } : style;
 }

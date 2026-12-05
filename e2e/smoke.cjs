@@ -365,6 +365,32 @@ const check = (ok, msg) => {
   y = await rowY();
   check(y.Stress > y.Hypothalamus && (await dirText('Stress', 'Hypothalamus')).startsWith('↑'), 'natural language: a new box goes below, arrow up');
 
+  // Categories: a name, a colour and its boxes; a legend under the chart.
+  const fills = () =>
+    page.evaluate(() =>
+      Object.fromEntries([...document.querySelectorAll('.chart-svg [data-box]')].map((g) => [g.textContent.trim(), g.querySelector('rect').getAttribute('fill')])),
+    );
+  await page.getByRole('tab', { name: /Categories/ }).click();
+  await page.getByLabel('New category name').fill('Physiology');
+  await page.getByRole('button', { name: 'Add category' }).click();
+  const phys = page.getByRole('region', { name: 'Category Physiology' });
+  await phys.getByRole('checkbox', { name: 'Hypothalamus' }).check();
+  await phys.getByRole('checkbox', { name: 'Pituitary' }).check();
+  let f = await fills();
+  check(f.Hypothalamus === '#dbeafe' && f.Pituitary === '#dbeafe' && f.Stress === '#ffffff', 'categories: ticked boxes take the colour');
+  check((await page.locator('.chart-svg text', { hasText: 'Physiology' }).count()) === 1, 'categories: legend under the chart');
+  await page.getByLabel('New category name').fill('Stressors');
+  await page.keyboard.press('Enter');
+  const str = page.getByRole('region', { name: 'Category Stressors' });
+  check(await str.getByRole('checkbox', { name: /Hypothalamus/ }).isDisabled(), 'categories: a box in one category cannot join another');
+  await str.getByRole('radio', { name: 'Purple' }).click();
+  await str.getByRole('checkbox', { name: 'Stress' }).check();
+  f = await fills();
+  check(f.Stress === '#ede9fe', 'categories: colour picked from the presets');
+  await page.getByRole('tab', { name: 'Mermaid code' }).click();
+  check((await page.getByLabel('Generated Mermaid code').inputValue()).includes('%% cd:cat'), 'categories: kept in the Mermaid code');
+  await page.screenshot({ path: path.join(OUT, 'categories.png') });
+
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

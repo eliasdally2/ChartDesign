@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMarkdown, mermaidFromMarkdown } from '../export/markdown';
 import {
+  addCategory,
   addChildBox,
   addSideBox,
   addUpArrow,
@@ -11,6 +12,8 @@ import {
   updateBoxText,
   updateDefaultBoxStyle,
   updateJoin,
+  setBoxCategory,
+  updateCategory,
   updateSideBoxKind,
 } from '../model/ops';
 import { buildFromNL, nlInSync, pairKey } from '../model/nl';
@@ -19,11 +22,12 @@ import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from '
 
 const strip = (c: Chart) => ({
   name: c.name,
-  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join }))),
+  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category }))),
+  categories: c.categories,
   arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
-    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}` };
+    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}`, category: s.category };
   }),
   settings: c.settings,
 });
@@ -142,6 +146,28 @@ describe('mermaid', () => {
     expect(line('B')).toEqual({ dash: 'dashed' });
     expect(line('C')).toEqual({ width: 2.6 });
     expect(line('D')).toEqual({ dash: 'dotted' });
+  });
+
+  it('round-trips categories, and colours their boxes in plain Mermaid', () => {
+    let c = sampleChart();
+    let r = addCategory(c, 'Physiology');
+    c = r.chart;
+    const phys = r.id;
+    r = addCategory(c, 'Drugs "and" more');
+    c = updateCategory(r.chart, r.id, { color: '#fee2e2' });
+    const ids = c.rows.flatMap((x) => x.boxes).map((b) => b.id);
+    c = setBoxCategory(c, ids[0], phys);
+    c = setBoxCategory(c, ids[1], phys);
+    c = setBoxCategory(c, ids[2], r.id);
+    c = updateBoxStyle(c, ids[1], { fill: '#ffffaa', bold: true });
+    const side = addSideBox(c, c.arrows[0].id, 'Note');
+    c = setBoxCategory(side.chart, side.boxId, phys);
+    const code = toMermaid(c);
+    expect(code).toContain('classDef cat_c1 fill:#dbeafe');
+    expect(code).toMatch(/class [\w,]+ cat_c2/);
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
   });
 
   it('escapes and unescapes text', () => {
