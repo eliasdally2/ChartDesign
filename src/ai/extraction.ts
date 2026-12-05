@@ -1,5 +1,5 @@
 /**
- * What Claude returns for a paragraph: the key words to show as boxes, and
+ * What the model returns for a paragraph: the key words to show as boxes, and
  * the cause → effect connections between them, each with a type and an
  * optional arrow label. This file holds the answer's shape (the JSON schema
  * sent with the request), the checks run on every answer, and the step from

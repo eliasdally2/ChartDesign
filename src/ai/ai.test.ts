@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildFromNL, nlInSync } from '../model/nl';
 import { emptyChart, sampleChart } from '../model/ops';
 import { AI_MODEL, AIError, extractChart } from './client';
-import { applyExtraction, checkExtraction, extractionLines, type Extraction } from './extraction';
+import { applyExtraction, checkExtraction, EXTRACTION_SCHEMA, extractionLines, type Extraction } from './extraction';
 import { FIXTURES } from './fixtures';
 import { GOOD_ANSWERS, POOR_HPA_ANSWER } from './samples';
 import { scoreExtraction } from './score';
@@ -20,44 +20,58 @@ function sse(events: Record<string, unknown>[]): string {
   return events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
 }
 
+interface AnswerOpts {
+  /** How the response ends. */
+  status?: 'completed' | 'incomplete' | 'failed';
+  incomplete?: 'max_output_tokens' | 'content_filter';
+  /** The model declines instead of answering. */
+  refusal?: string;
+  model?: string;
+}
+
+/** The final response object, as the API sends it in the last event. */
+function finalResponse(json: string, opts: AnswerOpts = {}): Record<string, unknown> {
+  const content = opts.refusal ? [{ type: 'refusal', refusal: opts.refusal }] : [{ type: 'output_text', text: json, annotations: [] }];
+  return {
+    id: 'resp_test',
+    object: 'response',
+    created_at: 1_790_000_000,
+    model: opts.model ?? AI_MODEL,
+    status: opts.status ?? 'completed',
+    error: opts.status === 'failed' ? { code: 'server_error', message: 'The model had a problem.' } : null,
+    incomplete_details: opts.incomplete ? { reason: opts.incomplete } : null,
+    output: [
+      { type: 'reasoning', id: 'rs_test', summary: [] },
+      { type: 'message', id: 'msg_test', role: 'assistant', status: opts.status ?? 'completed', content },
+    ],
+    usage: { input_tokens: 1200, output_tokens: 850, total_tokens: 2050 },
+  };
+}
+
 /** The events of a streamed answer whose text is `json`, sent in pieces. */
-function answerEvents(json: string, opts: { stop?: string; model?: string; fallback?: boolean } = {}): Record<string, unknown>[] {
-  const model = opts.model ?? AI_MODEL;
+function answerEvents(json: string, opts: AnswerOpts = {}): Record<string, unknown>[] {
+  let n = 0;
   const ev: Record<string, unknown>[] = [
-    {
-      type: 'message_start',
-      message: {
-        id: 'msg_test',
-        type: 'message',
-        role: 'assistant',
-        model,
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: { input_tokens: 1200, output_tokens: 1 },
-      },
-    },
-    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
-    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } },
-    { type: 'content_block_stop', index: 0 },
+    { type: 'response.created', sequence_number: n++, response: { ...finalResponse('', opts), status: 'in_progress', output: [], usage: null } },
+    { type: 'response.in_progress', sequence_number: n++, response: { ...finalResponse('', opts), status: 'in_progress', output: [], usage: null } },
   ];
-  let i = 1;
-  if (opts.fallback) {
-    ev.push(
-      { type: 'content_block_start', index: i, content_block: { type: 'fallback', from: { model: AI_MODEL }, to: { model } } },
-      { type: 'content_block_stop', index: i },
-    );
-    i++;
+  if (opts.refusal) {
+    ev.push({ type: 'response.refusal.delta', sequence_number: n++, item_id: 'msg_test', output_index: 1, content_index: 0, delta: opts.refusal });
+  } else {
+    for (let k = 0; k < json.length; k += 37) {
+      ev.push({
+        type: 'response.output_text.delta',
+        sequence_number: n++,
+        item_id: 'msg_test',
+        output_index: 1,
+        content_index: 0,
+        delta: json.slice(k, k + 37),
+        logprobs: [],
+      });
+    }
   }
-  ev.push({ type: 'content_block_start', index: i, content_block: { type: 'text', text: '' } });
-  for (let k = 0; k < json.length; k += 37) {
-    ev.push({ type: 'content_block_delta', index: i, delta: { type: 'text_delta', text: json.slice(k, k + 37) } });
-  }
-  ev.push(
-    { type: 'content_block_stop', index: i },
-    { type: 'message_delta', delta: { stop_reason: opts.stop ?? 'end_turn', stop_sequence: null }, usage: { output_tokens: 850 } },
-    { type: 'message_stop' },
-  );
+  const status = opts.status ?? 'completed';
+  ev.push({ type: `response.${status}`, sequence_number: n++, response: finalResponse(json, opts) });
   return ev;
 }
 
@@ -76,8 +90,8 @@ function fakeApi(reply: (sent: Sent) => Response): { fetch: typeof fetch; sent: 
 const streamed = (events: Record<string, unknown>[]) =>
   new Response(sse(events), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 
-const apiError = (status: number, type: string, message: string) =>
-  new Response(JSON.stringify({ type: 'error', error: { type, message } }), {
+const apiError = (status: number, code: string | null, message: string, type = 'invalid_request_error') =>
+  new Response(JSON.stringify({ error: { message, type, param: null, code } }), {
     status,
     headers: { 'content-type': 'application/json', 'retry-after-ms': '1' },
   });
@@ -87,50 +101,51 @@ const PARAGRAPH = FIXTURES.find((f) => f.id === 'hpa')!.paragraph;
 /* ---------- the request and the answer ---------- */
 
 describe('extractChart: the request sent to the API', () => {
-  it('asks Claude Opus 5.5 for JSON in the chart shape, from the browser, with a fallback', async () => {
+  it('asks GPT-6.2 Sol for JSON in the chart shape, from the browser, keeping nothing', async () => {
     const api = fakeApi(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa))));
-    await extractChart(PARAGRAPH, { apiKey: ' sk-ant-test ', fetch: api.fetch });
+    await extractChart(PARAGRAPH, { apiKey: ' sk-proj-test ', fetch: api.fetch });
     expect(api.sent).toHaveLength(1);
     const s = api.sent[0];
-    expect(s.url).toBe('https://api.anthropic.com/v1/messages');
-    // This SDK sends the API key as a bearer token; the API reads it as the key.
-    expect(s.headers.authorization).toBe('Bearer sk-ant-test');
-    expect(s.headers['anthropic-dangerous-direct-browser-access']).toBe('true');
-    expect(s.headers['anthropic-beta']).toContain('server-side-fallback-2026-07-01');
-    expect(s.body.model).toBe('claude-opus-5-5');
+    expect(s.url).toBe('https://api.openai.com/v1/responses');
+    expect(s.headers.authorization).toBe('Bearer sk-proj-test');
+    expect(s.body.model).toBe('gpt-6.2-sol');
     expect(s.body.stream).toBe(true);
-    expect(s.body.fallbacks).toBe('default');
-    expect(s.body.max_tokens).toBe(16000);
-    expect(s.body).not.toHaveProperty('thinking');
-    const oc = s.body.output_config as { effort: string; format: { type: string; schema: Record<string, unknown> } };
-    expect(oc.effort).toBe('medium');
-    expect(oc.format.type).toBe('json_schema');
-    expect(oc.format.schema.required).toEqual(['title', 'boxes', 'connections']);
-    expect(String(s.body.system)).toMatch(/cause-and-effect flowchart/);
-    const msgs = s.body.messages as { role: string; content: string }[];
-    expect(msgs).toHaveLength(1);
-    expect(msgs[0].role).toBe('user');
-    expect(msgs[0].content).toContain('<paragraph>\nStress activates the hypothalamus');
+    expect(s.body.store).toBe(false);
+    expect(s.body.max_output_tokens).toBe(16000);
+    expect(s.body.reasoning).toEqual({ effort: 'medium' });
+    const format = (s.body.text as { format: { type: string; name: string; strict: boolean; schema: Record<string, unknown> } }).format;
+    expect(format.type).toBe('json_schema');
+    expect(format.name).toBe('flowchart');
+    expect(format.strict).toBe(true);
+    expect(format.schema.required).toEqual(['title', 'boxes', 'connections']);
+    expect(String(s.body.instructions)).toMatch(/cause-and-effect flowchart/);
+    expect(String(s.body.input)).toContain('<paragraph>\nStress activates the hypothalamus');
+  });
+
+  it('sends a schema that strict mode accepts: every field required, no others allowed', () => {
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as Record<string, unknown>;
+      if (n.type === 'object') {
+        expect(n.additionalProperties).toBe(false);
+        expect([...(n.required as string[])].sort()).toEqual(Object.keys(n.properties as object).sort());
+      }
+      Object.values(n).forEach(walk);
+    };
+    walk(EXTRACTION_SCHEMA);
   });
 
   it('reads the answer streamed in pieces, checked, with the model and token use', async () => {
-    const api = fakeApi(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa))));
+    const api = fakeApi(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa), { model: 'gpt-6.2-sol-2026-11-12' })));
     const progress: string[] = [];
     const res = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: api.fetch, onProgress: (p) => progress.push(`${p.phase}:${p.connections}`) });
     expect(res.extraction).toEqual(GOOD_ANSWERS.hpa);
     expect(res.problems).toEqual([]);
-    expect(res.model).toBe('claude-opus-5-5');
+    expect(res.model).toBe('gpt-6.2-sol-2026-11-12');
     expect(res.inputTokens).toBe(1200);
     expect(res.outputTokens).toBe(850);
     expect(progress[0]).toBe('thinking:0');
     expect(progress.at(-1)).toBe('writing:8');
-  });
-
-  it('reads an answer that another model finished after a fallback', async () => {
-    const api = fakeApi(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.insulin), { fallback: true, model: 'claude-opus-5' })));
-    const res = await extractChart('Insulin…', { apiKey: 'k', fetch: api.fetch });
-    expect(res.extraction).toEqual(GOOD_ANSWERS.insulin);
-    expect(res.model).toBe('claude-opus-5');
   });
 
   it('says what went wrong in plain words', async () => {
@@ -143,28 +158,45 @@ describe('extractChart: the request sent to the API', () => {
       }
       return null;
     };
-    expect(await run(() => apiError(401, 'authentication_error', 'invalid x-api-key'))).toEqual([
+    expect(await run(() => apiError(401, 'invalid_api_key', 'Incorrect API key provided: sk-xx.'))).toEqual([
       'key',
       expect.stringContaining('API key was not accepted'),
     ]);
-    expect((await run(() => apiError(429, 'rate_limit_error', 'slow down')))![0]).toBe('limit');
-    expect((await run(() => apiError(529, 'overloaded_error', 'Overloaded')))![0]).toBe('busy');
-    expect(await run(() => apiError(400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.'))).toEqual([
+    expect(await run(() => apiError(429, 'insufficient_quota', 'You exceeded your current quota.', 'insufficient_quota'))).toEqual([
       'credit',
       expect.stringContaining('no credit left'),
     ]);
-    expect(await run(() => streamed(answerEvents('', { stop: 'refusal' })))).toEqual(['refusal', expect.stringContaining('declined')]);
-    expect((await run(() => streamed(answerEvents('{"title":"x","boxes":[', { stop: 'max_tokens' }))))![0]).toBe('too-long');
+    expect((await run(() => apiError(429, 'rate_limit_exceeded', 'Rate limit reached', 'requests')))![0]).toBe('limit');
+    expect((await run(() => apiError(500, 'server_error', 'The server had an error', 'server_error')))![0]).toBe('busy');
+    expect(await run(() => apiError(404, 'model_not_found', 'The model `gpt-6.2-sol` does not exist or you do not have access to it.'))).toEqual([
+      'other',
+      expect.stringContaining('does not exist or you do not have access'),
+    ]);
+    expect(await run(() => apiError(400, null, 'Invalid schema for response_format.'))).toEqual(['other', 'The request was refused: Invalid schema for response_format.']);
+    expect(await run(() => streamed(answerEvents('', { refusal: 'I can’t help with that.' })))).toEqual(['refusal', expect.stringContaining('declined')]);
+    expect((await run(() => streamed(answerEvents('{"title":"x","boxes":[', { status: 'incomplete', incomplete: 'max_output_tokens' }))))![0]).toBe('too-long');
+    expect((await run(() => streamed(answerEvents('{"title":"x"', { status: 'incomplete', incomplete: 'content_filter' }))))![0]).toBe('refusal');
+    expect((await run(() => streamed(answerEvents('', { status: 'failed' }))))).toEqual(['busy', expect.stringContaining('The model had a problem')]);
     expect((await run(() => streamed(answerEvents('not json'))))![0]).toBe('bad-answer');
     expect((await run(() => streamed(answerEvents('{"title":"x","boxes":[],"connections":[]}'))))![0]).toBe('bad-answer');
-    const offline = (() => Promise.reject(new TypeError('Load failed'))) as unknown as () => Response;
-    expect((await run(offline))![0]).toBe('network');
+    // An error in the middle of the stream.
+    const midway = [
+      ...answerEvents(JSON.stringify(GOOD_ANSWERS.hpa)).slice(0, 4),
+      { type: 'error', sequence_number: 9, code: 'server_error', message: 'Something broke', param: null },
+    ];
+    expect((await run(() => streamed(midway)))![0]).toBe('busy');
+    // A stream that ends with no final response.
+    expect((await run(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa)).slice(0, -1))))![0]).toBe('busy');
+    // In a browser, OpenAI's error answers can't be read (they carry no CORS
+    // header), so a wrong key looks like a failed connection.
+    const blocked = (() => Promise.reject(new TypeError('Load failed'))) as unknown as () => Response;
+    expect(await run(blocked)).toEqual(['network', expect.stringMatching(/API key is copied in full and that the account has credit/)]);
   });
 
   it('checks the text and the key before sending anything', async () => {
     const api = fakeApi(() => streamed(answerEvents('{}')));
     await expect(extractChart('   ', { apiKey: 'k', fetch: api.fetch })).rejects.toThrow('Write or paste a paragraph first.');
-    await expect(extractChart('Text', { apiKey: ' ', fetch: api.fetch })).rejects.toThrow('Add your Anthropic API key first.');
+    await expect(extractChart('Text', { apiKey: ' ', fetch: api.fetch })).rejects.toThrow('Add your OpenAI API key first.');
     await expect(extractChart('x'.repeat(20001), { apiKey: 'k', fetch: api.fetch })).rejects.toThrow(/split it into parts/);
     expect(api.sent).toHaveLength(0);
   });
@@ -387,8 +419,7 @@ describe('runSelfTest', () => {
   /** Answers each fixture paragraph with its saved answer; the stress one with `hpa`. */
   const byParagraph = (hpa: Extraction) =>
     fakeApi((s) => {
-      const content = (s.body.messages as { content: string }[])[0].content;
-      const f = FIXTURES.find((x) => content.includes(x.paragraph))!;
+      const f = FIXTURES.find((x) => String(s.body.input).includes(x.paragraph))!;
       return streamed(answerEvents(JSON.stringify(f.id === 'hpa' ? hpa : GOOD_ANSWERS[f.id])));
     });
 
@@ -409,7 +440,7 @@ describe('runSelfTest', () => {
     const poor = await runSelfTest({ apiKey: 'k', fetch: byParagraph(POOR_HPA_ANSWER).fetch });
     expect(poor.map((r) => r.score!.pass)).toEqual([false, true, true, true]);
     expect(selfTestReport(poor)).toContain('✗ Leaves out aldosterone (not in the text) — found “Aldosterone”');
-    const down = await runSelfTest({ apiKey: 'k', fetch: fakeApi(() => apiError(401, 'authentication_error', 'invalid x-api-key')).fetch });
+    const down = await runSelfTest({ apiKey: 'k', fetch: fakeApi(() => apiError(401, 'invalid_api_key', 'Incorrect API key provided.')).fetch });
     expect(down.every((r) => r.state === 'failed' && /not accepted/.test(r.error!))).toBe(true);
   });
 });
@@ -417,9 +448,9 @@ describe('runSelfTest', () => {
 describe('cost of a request', () => {
   it('uses the list price and rounds for display', async () => {
     const { requestCost, formatCost } = await import('./model');
-    expect(requestCost(1_000_000, 0)).toBe(4);
-    expect(requestCost(0, 1_000_000)).toBe(20);
-    expect(formatCost(requestCost(1300, 1900))).toBe('$0.04');
+    expect(requestCost(1_000_000, 0)).toBe(2);
+    expect(requestCost(0, 1_000_000)).toBe(10);
+    expect(formatCost(requestCost(1300, 2500))).toBe('$0.03');
     expect(formatCost(0.004)).toBe('under $0.01');
   });
 });

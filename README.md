@@ -2,7 +2,7 @@
 
 A web app for building simple medical flowcharts without writing Mermaid by hand.
 
-Paste a paragraph of your notes and **Claude** picks out the causes and effects and draws them, or build the chart yourself **row by row** or **as lines of text** on the left. On the right, the chart is **drawn live**, and you can restyle and retype it there. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
+Paste a paragraph of your notes and the **AI** (OpenAI's GPT-6.2 Sol) picks out the causes and effects and draws them, or build the chart yourself **row by row** or **as lines of text** on the left. On the right, the chart is **drawn live**, and you can restyle and retype it there. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
 
 ![Builder on the left, live chart on the right](media/screenshot.png)
 
@@ -10,7 +10,7 @@ Paste a paragraph of your notes and **Claude** picks out the causes and effects 
 
 **https://eliasdally2.github.io/ChartDesign/**
 
-It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device, except the paragraphs you send to Claude from the AI tab.
+It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device, except the paragraphs you send to OpenAI from the AI tab.
 
 The site is served by GitHub Pages from the `docs/` folder. To turn it on once: on GitHub, open the repository's **Settings → Pages**. Under *Build and deployment*, set *Source* to **Deploy from a branch**, pick the branch that holds this code and the **/docs** folder, then **Save**. The address above is live a minute or two later.
 
@@ -52,7 +52,7 @@ The editor on the left has five tabs: **AI**, **Build**, **Lines**, **Categories
 
 ### AI: a chart from your notes
 
-Paste a paragraph and tap **Make chart**. Claude (the Claude Opus 5.5 model) reads it and finds:
+Paste a paragraph and tap **Make chart**. OpenAI's GPT-6.2 Sol model reads it and finds:
 
 - the **key steps** as boxes: short (a few words), in the paragraph's own terms, one box per thing;
 - each **cause → effect** connection, including feedback back up the chain: **stimulates** becomes a green ⊕ arrow, **inhibits** (suppresses, blocks, negative feedback…) a red ⊖ arrow, and anything else a black arrow;
@@ -62,9 +62,9 @@ Paste a paragraph and tap **Make chart**. Claude (the Claude Opus 5.5 model) rea
 It keeps to what the paragraph says: no steps from outside the text, and side remarks (history, dates) left out. While it works, the tab shows what it is doing and how long it has taken; **Stop** cancels. The chart appears on the right, in **Build** and as **Lines**, all editable as if you had made it by hand. Causes sit above their effects, and feedback arrows run around the outside. The tab lists every connection found and anything it had to tidy in the answer (a repeated box, an arrow to itself…), with **Edit in Build**, **Edit as lines** and **Undo**.
 
 - **Make chart** replaces the chart on the right; **Add to chart** adds to it, and a box with the same text as one already there becomes that box, so you can build a chart a paragraph at a time.
-- **Your API key.** The AI tab uses your own Anthropic API key. Make one at [platform.claude.com](https://platform.claude.com/settings/keys) (*Settings → API keys*; the account needs some credit), paste it in and tap **Save key**. It is kept in this browser on this device only and sent only to Anthropic's API (`api.anthropic.com`), straight from the page: there is no server in between. **Forget key** removes it.
-- **Cost.** Each chart is one request, charged to your Anthropic account at the model's list price ($4 per million tokens read, $20 per million written). A paragraph usually costs a few US cents; the tab shows the cost of each request after it.
-- If Claude Opus 5.5 can't answer a request, the API's **automatic fallback** answers it with another model, and the tab says which.
+- **Your API key.** The AI tab uses your own OpenAI API key. Make one at [platform.openai.com](https://platform.openai.com/api-keys) (*API keys → Create new secret key*), add some credit to the account (*Settings → Billing*), then paste the key in and tap **Save key**. It is kept in this browser on this device only and sent only to OpenAI's API (`api.openai.com`), straight from the page: there is no server in between. **Forget key** removes it. (A key saved by the earlier, Claude-based version of the AI tab is removed, not sent to OpenAI.)
+- **Cost.** Each chart is one request, charged to your OpenAI credit at the model's list price ($2 per million tokens read, $10 per million written, thinking included). A paragraph usually costs a few US cents; the tab shows the cost of each request after it.
+- **When it fails.** OpenAI does not let a web page see why it turned a request away, so in the browser a wrong key, an account with no credit and a lost connection all show the same message: check the key, the credit and the connection. The request asks OpenAI not to store the response (`store: false`).
 - **Check the AI's answers** sends four test paragraphs (stress hormones, blood pressure, insulin, inflammation) and scores each answer against what that chart must show: every key step is a box, each cause leads to its effect with the right sign (through at most one box in between), the hormones that should be named are named, and nothing from outside the text is added. Each answer can be opened as a chart, and **Copy report** copies the results. It costs about as much as four charts.
 
 ### Build: the structure, box by box
@@ -169,7 +169,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 
 ```
 src/
-  ai/         the request to Claude, checking the answer, turning it into lines, test paragraphs and scoring
+  ai/         the request to OpenAI, checking the answer, turning it into lines, test paragraphs and scoring
   model/      chart data, edit operations, row ordering (graph.ts), natural language lines (nl.ts)
   layout/     the layout engine (layout.ts) and text wrapping (text.ts)
   render/     layout → drawing primitives → SVG; shared by preview and exports
@@ -184,7 +184,7 @@ src/
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
 - **Arrows that skip rows** sit outside the chart in their own lanes: each gap between rows has room at the top for those leaving the row above and at the bottom for those entering the row below, so their lines never run through labels.
 - **Lines.** Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built, which is how the tab notices a change made elsewhere. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
-- **AI.** The page calls the Messages API with the Anthropic TypeScript SDK, straight from the browser with the user's key (the API allows this from a page that asks for it). The request streams, which keeps Safari from dropping a long wait, and asks for **structured output**: JSON that must match a schema of boxes (id, text), connections (cause, effect, type, label) and a title, so the answer always parses. The answer is then checked and tidied (`checkExtraction`): boxes with the same text are merged, connections to unknown boxes or to themselves and repeats are dropped, labels that only repeat the type are cleared. Its connections are written as Lines-tab lines, causes before effects and feedback last (a depth-first pass marks the arrows that close a loop), and built like typed lines, so the chart has causes above effects and keeps the look of boxes and arrows already in it. The test paragraphs (`src/ai/fixtures.ts`) list the boxes, cause → effect paths with their sign, names and left-out steps each answer must have; `src/ai/score.ts` checks an answer against them.
+- **AI.** The page calls OpenAI's Responses API with the OpenAI TypeScript SDK, straight from the browser with the user's key. The request streams, which keeps Safari from dropping a long wait, uses medium reasoning effort, and asks for **structured output** in strict mode: JSON that must match a schema of boxes (id, text), connections (cause, effect, type, label) and a title, so the answer always parses. The answer is then checked and tidied (`checkExtraction`): boxes with the same text are merged, connections to unknown boxes or to themselves and repeats are dropped, labels that only repeat the type are cleared. Its connections are written as Lines-tab lines, causes before effects and feedback last (a depth-first pass marks the arrows that close a loop), and built like typed lines, so the chart has causes above effects and keeps the look of boxes and arrows already in it. The test paragraphs (`src/ai/fixtures.ts`) list the boxes, cause → effect paths with their sign, names and left-out steps each answer must have; `src/ai/score.ts` checks an answer against them.
 - **Writing check.** Rules run on each piece of text and return the stretch to change and its replacement, so a fix never touches anything else; a fix is skipped if the text changed since it was found. Word lists (`src/model/words.ts`) hold everyday words, a medical vocabulary, frequent misspellings and terms whose capitals are correct. A long word in neither list that is one edit (a wrong, missing, extra or swapped letter) from exactly one medical term, with the same first and last letter, is offered that term. When fixing a box or label that the Lines name, the same text is changed in the lines, and kept only if the lines still build the same chart.
 - **Fonts.** Everything uses Liberation Sans (SIL Open Font License, see `public/fonts/`), which has the same letter widths as Arial. Text is measured in the browser with that font, so wrapping is exact.
 
@@ -198,10 +198,10 @@ npm run e2e:ipad   # touch and layout checks at iPad sizes (Chromium standing in
 npm run e2e:ai     # the AI tab, with the API played by the test (saved answers; no key needed)
 ```
 
-The unit tests check the request the app sends and how it reads the answer, against a stand-in for the API that streams saved answers: a good answer for each test paragraph must pass every check, and a poor one (a step from outside the text, feedback drawn as stimulating, a missing box) must fail the right ones. To check Claude's real answers, run the live test with your own key (it makes four requests, a few cents in all):
+The unit tests check the request the app sends and how it reads the answer, against a stand-in for the API that streams saved answers: a good answer for each test paragraph must pass every check, and a poor one (a step from outside the text, feedback drawn as stimulating, a missing box) must fail the right ones. To check the model's real answers, run the live test with your own key (it makes four requests, a few cents in all):
 
 ```bash
-ANTHROPIC_API_KEY=sk-ant-... npm run test:ai
+OPENAI_API_KEY=sk-... npm run test:ai
 ```
 
 It sends the four test paragraphs and passes when every answer has all its boxes and cause → effect paths and passes at least 90% of all its checks. The AI tab's **Check the AI's answers** runs the same test on the iPad.

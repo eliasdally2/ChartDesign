@@ -129,7 +129,7 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
             </span>
           )}
           <span className="spacer" />
-          <button type="button" className="ghost small" title="Let Claude write the lines from a paragraph" onClick={onAI}>
+          <button type="button" className="ghost small" title="Let the AI write the lines from a paragraph" onClick={onAI}>
             <Icon name="sparkle" /> Write them from a paragraph
           </button>
         </header>

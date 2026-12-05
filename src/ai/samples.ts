@@ -1,5 +1,5 @@
 /**
- * Answers in the shape Claude returns, for the fixture paragraphs: a good one
+ * Answers in the shape the model returns, for the fixture paragraphs: a good one
  * for each, and a poor one that the scoring must catch. The unit tests use
  * them, and the end-to-end test serves them in place of the API.
  */

@@ -56,8 +56,10 @@ export function useStored(key: string): [string, (v: string) => void] {
   return [value, (v: string) => writeStored(key, v)];
 }
 
-/** The user's Anthropic API key, kept in this browser only. */
-export const API_KEY_STORE = 'chartdesign.ai.key';
+/** The user's OpenAI API key, kept in this browser only. */
+export const API_KEY_STORE = 'chartdesign.openai.key';
+/** Keys saved by earlier versions (an Anthropic key), removed on first use. */
+export const OLD_KEY_STORES = ['chartdesign.ai.key'];
 /** The paragraph last written in the AI tab. */
 export const PARAGRAPH_STORE = 'chartdesign.ai.paragraph';
 /** The tab open on the left. */

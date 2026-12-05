@@ -1,8 +1,8 @@
 /**
- * The live test: real requests to Claude, with the fixture paragraphs, scored
+ * The live test: real requests to OpenAI, with the fixture paragraphs, scored
  * against what each chart must show. It runs only with an API key:
  *
- *   ANTHROPIC_API_KEY=sk-ant-… npm run test:ai
+ *   OPENAI_API_KEY=sk-… npm run test:ai
  *
  * (Behind an HTTPS proxy, add NODE_USE_ENV_PROXY=1.) Each run costs a few
  * cents. Answers vary a little from run to run, so the test asks for every
@@ -12,13 +12,13 @@ import { describe, expect, it } from 'vitest';
 import { FIXTURES } from './fixtures';
 import { runSelfTest, selfTestReport } from './selftest';
 
-const KEY = process.env.ANTHROPIC_API_KEY ?? '';
+const KEY = process.env.OPENAI_API_KEY ?? '';
 
-describe.skipIf(!KEY)('live: Claude’s answers for the test paragraphs', () => {
+describe.skipIf(!KEY)('live: the model’s answers for the test paragraphs', () => {
   it(
     'match what each chart must show',
     async () => {
-      const runs = await runSelfTest({ apiKey: KEY, ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) });
+      const runs = await runSelfTest({ apiKey: KEY, ...(process.env.OPENAI_BASE_URL ? { baseURL: process.env.OPENAI_BASE_URL } : {}) });
       console.log(`\n${selfTestReport(runs)}\n`);
       for (const r of runs) {
         expect(r.error, r.fixture.title).toBeUndefined();

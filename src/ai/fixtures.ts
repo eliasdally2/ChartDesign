@@ -1,7 +1,7 @@
 /**
  * Paragraphs with what a good chart of each must show. The live test (npm run
- * test:ai) and the app's own “Test the AI” send them to Claude and score the
- * answers; the unit tests score saved answers.
+ * test:ai) and the app’s own “Check the AI’s answers” send them to the model
+ * and score the answers; the unit tests score saved answers.
  */
 import type { Expectation } from './score';
 

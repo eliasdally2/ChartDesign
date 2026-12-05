@@ -1,6 +1,6 @@
 /**
- * Sends the fixture paragraphs to Claude and scores each answer against what
- * it should show. Used by the app's “Test the AI” and by `npm run test:ai`.
+ * Sends the fixture paragraphs to the model and scores each answer against what
+ * it should show. Used by the app’s “Check the AI’s answers” and by `npm run test:ai`.
  */
 import { extractChart, type ExtractOptions, type ExtractResult } from './client';
 import { FIXTURES } from './fixtures';

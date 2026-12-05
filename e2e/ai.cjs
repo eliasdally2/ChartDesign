@@ -1,6 +1,6 @@
 /**
- * End-to-end test of the AI tab, with the Anthropic API played by this script:
- * requests to api.anthropic.com are answered with the saved good answers in
+ * End-to-end test of the AI tab, with the OpenAI API played by this script:
+ * requests to api.openai.com are answered with the saved good answers in
  * src/ai/samples.ts, streamed the way the API streams them. No key or credit
  * is needed, and nothing leaves the machine.
  *
@@ -24,36 +24,42 @@ const check = (ok, msg) => {
   if (!ok) failures++;
 };
 
-const KEY = 'sk-ant-api03-e2e-test-key-0000';
-const BAD_KEY = 'sk-ant-api03-e2e-wrong-key-9999';
+const KEY = 'sk-proj-e2e-test-key-0000';
+const BAD_KEY = 'sk-proj-e2e-wrong-key-9999';
+const MODEL = 'gpt-6.2-sol';
 
-/** The API's stream for an answer: a thinking block, then the JSON in small text pieces. */
+/** The response object the API sends at the start and at the end of an answer. */
+function response(status, json) {
+  return {
+    id: 'resp_e2e',
+    object: 'response',
+    created_at: 1790000000,
+    model: MODEL,
+    status,
+    error: null,
+    incomplete_details: null,
+    output:
+      status === 'completed'
+        ? [
+            { type: 'reasoning', id: 'rs_e2e', summary: [] },
+            { type: 'message', id: 'msg_e2e', role: 'assistant', status, content: [{ type: 'output_text', text: json, annotations: [] }] },
+          ]
+        : [],
+    usage: status === 'completed' ? { input_tokens: 1300, output_tokens: 2500, total_tokens: 3800 } : null,
+  };
+}
+
+/** The API's stream for an answer: the JSON in small text pieces, then the finished response. */
 function answerStream(json) {
+  let n = 0;
   const ev = [
-    {
-      type: 'message_start',
-      message: {
-        id: 'msg_e2e',
-        type: 'message',
-        role: 'assistant',
-        model: 'claude-opus-5-5',
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: { input_tokens: 1300, output_tokens: 1 },
-      },
-    },
-    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
-    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } },
-    { type: 'content_block_stop', index: 0 },
-    { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+    { type: 'response.created', sequence_number: n++, response: response('in_progress', '') },
+    { type: 'response.in_progress', sequence_number: n++, response: response('in_progress', '') },
   ];
-  for (let k = 0; k < json.length; k += 40) ev.push({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: json.slice(k, k + 40) } });
-  ev.push(
-    { type: 'content_block_stop', index: 1 },
-    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1900 } },
-    { type: 'message_stop' },
-  );
+  for (let k = 0; k < json.length; k += 40) {
+    ev.push({ type: 'response.output_text.delta', sequence_number: n++, item_id: 'msg_e2e', output_index: 1, content_index: 0, delta: json.slice(k, k + 40), logprobs: [] });
+  }
+  ev.push({ type: 'response.completed', sequence_number: n++, response: response('completed', json) });
   return ev.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
 }
 
@@ -81,21 +87,19 @@ const CORS = {
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
 
   const sent = [];
-  await page.route('https://api.anthropic.com/**', async (route) => {
+  await page.route('https://api.openai.com/**', async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const body = JSON.parse(req.postData() || '{}');
     const headers = req.headers();
     sent.push({ url: req.url(), headers, body });
-    const auth = headers.authorization || headers['x-api-key'] || '';
-    if (auth.includes(BAD_KEY)) {
-      return route.fulfill({
-        status: 401,
-        headers: { ...CORS, 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
-      });
+    if ((headers.authorization || '').includes(BAD_KEY)) {
+      // OpenAI answers a wrong key with a 401 that has no CORS header, so a
+      // browser cannot read it and the request fails as if the connection had.
+      // (Playwright would make a fulfilled 401 readable, so fail it here.)
+      return route.abort('failed');
     }
-    const paragraph = String(body.messages?.[0]?.content ?? '');
+    const paragraph = String(body.input ?? '');
     if (paragraph.includes('Slow paragraph')) {
       await new Promise((r) => setTimeout(r, 4000));
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: answerStream('{}') }).catch(() => {});
@@ -107,14 +111,19 @@ const CORS = {
   });
 
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
+  // A key saved by the Claude version of the app.
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('chartdesign.ai.key', 'sk-ant-api03-old-key');
+  });
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
   const boxes = () => page.locator('.chart-svg [data-box]').count();
 
   // A first visit opens on the AI tab, asking for a key.
   check((await page.getByRole('tab', { name: 'AI' }).getAttribute('aria-selected')) === 'true', 'opens on the AI tab');
-  check(await page.getByRole('region', { name: 'Connect to Claude' }).isVisible(), 'asks to connect to Claude first');
+  check(await page.getByRole('region', { name: 'Connect to OpenAI' }).isVisible(), 'asks to connect to OpenAI first');
+  check((await page.evaluate(() => localStorage.getItem('chartdesign.ai.key'))) === null, 'an old Anthropic key is removed, not used');
   check(await page.getByRole('button', { name: 'Make chart' }).isDisabled(), 'Make chart waits for a key');
 
   // New: the start screen offers the ways to begin.
@@ -127,13 +136,18 @@ const CORS = {
   await page.getByRole('button', { name: 'New' }).click();
   await page.getByRole('region', { name: 'Start a chart' }).getByRole('button', { name: /From your notes/ }).click();
   check((await page.getByRole('tab', { name: 'AI' }).getAttribute('aria-selected')) === 'true', 'start screen: From your notes opens the AI tab');
-  check(await page.getByLabel('Anthropic API key').evaluate((el) => el === document.activeElement), 'the key field takes focus');
+  check(await page.getByLabel('OpenAI API key').evaluate((el) => el === document.activeElement), 'the key field takes focus');
+
+  // An Anthropic key pasted by mistake is pointed out.
+  await page.getByLabel('OpenAI API key').fill('sk-ant-api03-something');
+  check((await page.locator('.ai-key .error').innerText()).includes('This is an Anthropic (Claude) key'), 'an Anthropic key is pointed out');
 
   // Save the key.
-  await page.getByLabel('Anthropic API key').fill(KEY);
+  await page.getByLabel('OpenAI API key').fill(KEY);
+  check((await page.locator('.ai-key .error').count()) === 0, 'an OpenAI key gets no warning');
   await page.getByRole('button', { name: 'Save key' }).click();
   check((await page.locator('.ai-key-line').innerText()).includes('…0000'), 'key saved and shown shortened');
-  check((await page.evaluate(() => localStorage.getItem('chartdesign.ai.key'))) === KEY, 'key kept in this browser');
+  check((await page.evaluate(() => localStorage.getItem('chartdesign.openai.key'))) === KEY, 'key kept in this browser');
 
   // Make a chart from the example paragraph.
   await page.getByRole('button', { name: 'Try an example' }).click();
@@ -149,17 +163,18 @@ const CORS = {
   check((await page.locator('.chart-svg circle[stroke="#1a7f37"]').count()) >= 4, 'preview: stimulating arrows drawn green with ⊕');
   check((await page.getByLabel('Chart name (used as the file name)').inputValue()) === 'Stress and cortisol', 'chart named from the answer');
   check((await page.locator('.ai-links li').count()) === 8, 'result lists the 8 connections');
-  check((await page.locator('.ai-meta').innerText()).includes('Claude Opus 5.5'), 'result names the model');
+  const meta = await page.locator('.ai-meta').innerText();
+  check(meta.includes('GPT-6.2 Sol') && meta.includes('about $0.03'), `result names the model and the cost (${meta})`);
   await page.screenshot({ path: path.join(OUT, 'ai-result.png') });
 
   // What was sent.
   const req = sent[sent.length - 1];
-  check(req.url === 'https://api.anthropic.com/v1/messages', 'request goes to the Messages API');
-  check((req.headers.authorization || '').includes(KEY) || req.headers['x-api-key'] === KEY, 'request carries the saved key');
-  check(req.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'request marked as from a browser');
-  check(req.body.model === 'claude-opus-5-5' && req.body.stream === true, 'request: model and streaming');
-  check(req.body.output_config?.format?.type === 'json_schema', 'request: structured output');
-  check(String(req.body.messages[0].content).includes('Stress activates the hypothalamus'), 'request: the paragraph');
+  check(req.url === 'https://api.openai.com/v1/responses', 'request goes to the Responses API');
+  check(req.headers.authorization === `Bearer ${KEY}`, 'request carries the saved key');
+  check(req.body.model === MODEL && req.body.stream === true, 'request: model and streaming');
+  check(req.body.text?.format?.type === 'json_schema' && req.body.text.format.strict === true, 'request: structured output, strict');
+  check(req.body.store === false, 'request: nothing stored at OpenAI');
+  check(String(req.body.input).includes('Stress activates the hypothalamus'), 'request: the paragraph');
 
   // Edit the answer in Build: it is an ordinary chart.
   await page.getByRole('button', { name: 'Edit in Build' }).click();
@@ -196,14 +211,16 @@ const CORS = {
 
   // A key the API refuses.
   await page.getByRole('button', { name: 'Change', exact: true }).click();
-  await page.getByLabel('Anthropic API key').fill(BAD_KEY);
+  await page.getByLabel('OpenAI API key').fill(BAD_KEY);
   await page.getByRole('button', { name: 'Save key' }).click();
   await page.getByLabel('Paragraph to make a chart from').fill(FIXTURES[0].paragraph);
   await page.getByRole('button', { name: 'Make chart' }).click();
-  await page.locator('.ai-status.failed').waitFor();
-  check((await page.locator('.ai-status.failed').innerText()).includes('The API key was not accepted'), 'a refused key is explained');
+  await page.locator('.ai-status.failed').waitFor({ timeout: 20000 });
+  const refused = await page.locator('.ai-status.failed').innerText();
+  check(refused.includes('Check that the API key is copied in full and that the account has credit'), `a refused key points at the key and credit (${refused})`);
+  check((await boxes()) === 7, 'a refused request changes nothing');
   await page.locator('.ai-status.failed').getByRole('button', { name: 'Change key' }).click();
-  await page.getByLabel('Anthropic API key').fill(KEY);
+  await page.getByLabel('OpenAI API key').fill(KEY);
   await page.getByRole('button', { name: 'Save key' }).click();
 
   // The answer check, with the four test paragraphs.
@@ -222,8 +239,8 @@ const CORS = {
 
   // Forget the key.
   await page.getByRole('button', { name: 'Forget key' }).click();
-  check((await page.evaluate(() => localStorage.getItem('chartdesign.ai.key'))) === null, 'Forget key removes it');
-  check(await page.getByRole('region', { name: 'Connect to Claude' }).isVisible(), 'asks for a key again');
+  check((await page.evaluate(() => localStorage.getItem('chartdesign.openai.key'))) === null, 'Forget key removes it');
+  check(await page.getByRole('region', { name: 'Connect to OpenAI' }).isVisible(), 'asks for a key again');
 
   // Full width.
   await page.getByRole('button', { name: 'Full width' }).click();

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { AIErrorCode, ExtractResult, Progress } from '../ai/client';
 import { applyExtraction, isBlankChart, orderedConnections, type Applied, type Extraction, type LinkType } from '../ai/extraction';
 import { FIXTURES } from '../ai/fixtures';
-import { AI_MODEL, AI_MODEL_NAME, formatCost, requestCost } from '../ai/model';
+import { AI_MODEL_NAME, AI_PROVIDER, formatCost, requestCost } from '../ai/model';
 import type { FixtureRun } from '../ai/selftest';
 import type { Chart } from '../model/types';
 import { Icon } from './controls';
 import type { Apply } from './history';
-import { API_KEY_STORE, PARAGRAPH_STORE, useStored } from './stored';
+import { API_KEY_STORE, OLD_KEY_STORES, PARAGRAPH_STORE, useStored, writeStored } from './stored';
 
 type Mode = 'replace' | 'add';
 
@@ -18,7 +18,7 @@ type Run =
   | { state: 'failed'; mode: Mode; message: string; code: AIErrorCode };
 
 const EXAMPLE = FIXTURES[0].paragraph;
-const KEYS_URL = 'https://platform.claude.com/settings/keys';
+const KEYS_URL = 'https://platform.openai.com/api-keys';
 /** The client refuses longer text with a message saying so. */
 const MAX_CHARS = 20000;
 
@@ -37,7 +37,7 @@ interface Props {
 }
 
 /**
- * The AI tab: a paragraph in, a chart out. Claude finds the boxes and the
+ * The AI tab: a paragraph in, a chart out. OpenAI's model finds the boxes and the
  * cause → effect connections; they go into the chart through its lines, so
  * they can be changed in Build, in Lines, or on the chart like anything else.
  */
@@ -60,6 +60,9 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, [running]);
+
+  // A key saved for the earlier AI provider is not sent anywhere else.
+  useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
 
   // A new key: an error about the old one no longer applies.
   useEffect(() => {
@@ -119,7 +122,7 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
           <span className="row-title">Chart from your notes</span>
         </header>
         <p className="hint">
-          Paste a paragraph from your notes. Claude picks out the key steps as boxes and joins each cause to its effect:
+          Paste a paragraph from your notes. The AI ({AI_PROVIDER}’s {AI_MODEL_NAME}) picks out the key steps as boxes and joins each cause to its effect:
           green ⊕ when it stimulates, red ⊖ when it inhibits, with a label where the text says how. The chart appears on
           the right and in the Build tab, ready to edit.
         </p>
@@ -178,7 +181,7 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
           )}
         </div>
         {keyMissing ? (
-          <p className="hint">Connect to Claude above to start.</p>
+          <p className="hint">Connect to {AI_PROVIDER} above to start.</p>
         ) : (
           !blank &&
           run.state === 'idle' && (
@@ -209,17 +212,15 @@ export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onF
           <div className={`ai-status ${run.code === 'aborted' ? '' : 'failed'}`} role={run.code === 'aborted' ? 'status' : 'alert'}>
             <span className="ai-status-text">{run.message}</span>
             <span className="spacer" />
-            {run.code === 'key' ? (
+            {(run.code === 'key' || run.code === 'network') && (
               <button type="button" className="small" onClick={() => setKeyOpen(true)}>
                 <Icon name="key" /> Change key
               </button>
-            ) : (
-              run.code !== 'refusal' &&
-              run.code !== 'credit' && (
-                <button type="button" className="small" onClick={() => go(run.mode)}>
-                  Try again
-                </button>
-              )
+            )}
+            {run.code !== 'key' && run.code !== 'refusal' && (
+              <button type="button" className="small" onClick={() => go(run.mode)}>
+                Try again
+              </button>
             )}
           </div>
         )}
@@ -294,7 +295,6 @@ function Result({
   const textOf = new Map(ex.boxes.map((b) => [b.id, b.text]));
   const linked = new Set(ex.connections.flatMap((c) => [c.cause, c.effect]));
   const alone = ex.boxes.filter((b) => !linked.has(b.id));
-  const fellBack = result.model !== AI_MODEL;
   return (
     <div className="ai-result" role="status">
       <div className="ai-result-head">
@@ -342,10 +342,7 @@ function Result({
         )}
       </div>
       <p className="hint ai-meta">
-        {fellBack
-          ? `Answered by ${result.model}: ${AI_MODEL_NAME} could not answer, so the API’s automatic fallback did`
-          : `${AI_MODEL_NAME}`}{' '}
-        · {Math.round(run.seconds)} s{!fellBack && ` · about ${formatCost(requestCost(result.inputTokens, result.outputTokens))}`}
+        {AI_MODEL_NAME} · {Math.round(run.seconds)} s · about {formatCost(requestCost(result.inputTokens, result.outputTokens))}
       </p>
     </div>
   );
@@ -375,19 +372,20 @@ function KeyForm({
     onDone();
   };
   return (
-    <section className="panel-section ai-key" aria-label={apiKey ? 'Change the API key' : 'Connect to Claude'}>
+    <section className="panel-section ai-key" aria-label={apiKey ? 'Change the API key' : `Connect to ${AI_PROVIDER}`}>
       <header className="row-head">
         <Icon name="key" />
-        <span className="row-title">{apiKey ? 'Change the API key' : 'Connect to Claude'}</span>
+        <span className="row-title">{apiKey ? 'Change the API key' : `Connect to ${AI_PROVIDER}`}</span>
       </header>
       <ol className="ai-steps">
         <li>
           Sign in at{' '}
           <a href={KEYS_URL} target="_blank" rel="noreferrer">
-            platform.claude.com
+            platform.openai.com
           </a>{' '}
-          and make an API key (Settings → API keys). The account needs some credit.
+          and make an API key (API keys → Create new secret key).
         </li>
+        <li>The account needs credit: add some under Settings → Billing. Each chart costs a few US cents.</li>
         <li>Paste the key here and save it.</li>
       </ol>
       {/* Not a <form>: Safari offers to save a password when a form with a password field is sent. */}
@@ -396,8 +394,8 @@ function KeyForm({
           ref={inputRef}
           type="password"
           value={draft}
-          placeholder="sk-ant-…"
-          aria-label="Anthropic API key"
+          placeholder="sk-…"
+          aria-label="OpenAI API key"
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
@@ -421,14 +419,23 @@ function KeyForm({
           </button>
         )}
       </div>
-      {clean && !clean.startsWith('sk-ant-') && <p className="error">Anthropic API keys start with “sk-ant-”. Check that it is copied in full.</p>}
+      {clean && <KeyWarning keyText={clean} />}
       <p className="hint">
-        The key is kept in this browser on this device, and is sent only to Anthropic’s API (api.anthropic.com) when you
-        make a chart. A chart costs a few US cents from your Anthropic account; the cost of each one is shown after it.
-        On a shared device, use Forget key when you are done.
+        The key is kept in this browser on this device, and is sent only to OpenAI’s API (api.openai.com) when you make
+        a chart. The cost of each chart is shown after it, and is taken from your OpenAI credit. On a shared device, use
+        Forget key when you are done.
       </p>
     </section>
   );
+}
+
+/** A word when a pasted key does not look like an OpenAI key. */
+function KeyWarning({ keyText }: { keyText: string }) {
+  if (keyText.startsWith('sk-ant-')) {
+    return <p className="error">This is an Anthropic (Claude) key. The AI tab now uses OpenAI: make a key at platform.openai.com.</p>;
+  }
+  if (!keyText.startsWith('sk-')) return <p className="error">OpenAI API keys start with “sk-”. Check that it is copied in full.</p>;
+  return null;
 }
 
 type SelfTestModule = typeof import('../ai/selftest');
