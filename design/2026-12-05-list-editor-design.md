@@ -37,10 +37,16 @@ setting, and fewer buttons. No change to exports: saving the chart is enough.
   rows under the box the arrow starts at: "↩ Hypothalamus", same popover.
 - "No arrow" keeps the box where it is: the arrow is kept but hidden
   (`Arrow.hidden`), written to Mermaid as `~~~`.
-- One bar for the selected item: level up, level down, move up, move down,
-  add left, add right, link, more (box look, category, joined-line label,
-  label boxes), delete. Enter adds an item below; Backspace on an empty item
-  removes it; Tab / Shift+Tab change level on a keyboard.
+- One bar for the selected item, above the list so the iPad keyboard never
+  covers it: level up, level down, up, down, below, under, link, look (text,
+  colours, border, category of the box), delete. Enter adds an item below,
+  and on an empty item takes it a level up; Backspace on an empty item removes
+  it; Tab / Shift+Tab change level on a keyboard.
+- Typing is read when an item is left: "+ " or "- " at the start is the
+  arrow's type, "(label)" its label, and "A -> B" makes B an item under A.
+- A label too long to sit beside its item drops to the line below it. Note
+  boxes beside a label, and the joined line's label, are in the arrow's
+  settings.
 - Level down: the item hangs under the item above it at its level, one row
   lower, with everything under it. Level up: it becomes the next item after
   its parent, one row higher. Delete: the items under it move up to its parent.
@@ -80,7 +86,7 @@ screen go; their engines stay.
 
 - [x] A: colour and hidden arrows (model, layout, scene, Mermaid, tests)
 - [x] B: outline model and operations (`src/model/outline.ts`, tests)
-- [ ] C: List tab and new shell
+- [x] C: List tab and new shell
 - [ ] D: Prepare, terms replaced, formatting check
 - [ ] E: boxes beside a box
 - [ ] F: e2e, README, Pages build, live check, review

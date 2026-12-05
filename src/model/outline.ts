@@ -8,6 +8,7 @@
  * boxes before it, so the list always reads like the chart: one level, one row.
  */
 import { buildForest, indexChart, normalize, type ChartIndex } from './graph';
+import { readModifier } from './nl';
 import { addArrow, addChildBox, addUpArrow, moveBox, nextId, removeBox, updateArrow, updateBoxText } from './ops';
 import type { Arrow, ArrowKind, Box, Chart, LineStyle, Row } from './types';
 
@@ -316,6 +317,81 @@ export function linkTargets(chart: Chart, id: string): { box: Box; depth: number
       const there = c.chart.arrows.some((a) => a.from === from && a.to === to && !!a.up === up);
       return { box: it.box, depth: it.depth, ok: !sameRow && !there, ...(sameRow ? { why: 'same level' } : there ? { why: 'already joined' } : {}) };
     });
+}
+
+/* ---------- typing ---------- */
+
+/** What one typed item says: its text, and its arrow's type and label where it gives them. */
+export interface TypedPart {
+  text: string;
+  kind?: ArrowKind;
+  label?: string;
+}
+
+const RIGHT_ARROW = /\s*(?:-->|->|—>|–>|=>|→|⟶|➔|➜|➝|➞|⇒|⟹)\s*/;
+const SIGN = /^([+⊕]|[-−–⊖])\s+(?=\S)/;
+const BRACKET = /^\(((?:[^()]|\([^()]*\))*)\)\s*(?=\S)/;
+
+const segments = (raw: string) => raw.split(RIGHT_ARROW).map((s) => s.trim()).filter(Boolean);
+
+function readPart(seg: string): TypedPart {
+  const out: TypedPart = { text: seg };
+  let text = seg;
+  const sign = SIGN.exec(text);
+  if (sign) {
+    out.kind = /[+⊕]/.test(sign[1]) ? 'positive' : 'negative';
+    text = text.slice(sign[0].length);
+  }
+  const br = BRACKET.exec(text);
+  const inner = br?.[1].trim();
+  if (br && inner) {
+    const mod = readModifier(inner, false);
+    if (mod?.kind && !out.kind) out.kind = mod.kind;
+    const label = mod ? mod.label : inner;
+    if (label) out.label = label;
+    text = text.slice(br[0].length);
+  }
+  out.text = text.trim();
+  return out;
+}
+
+/**
+ * Reads what was typed into an item. "+ " or "- " at the start is the arrow's
+ * type, brackets at the start its label ("(via ACTH) Cortisol") or type
+ * ("(inhibit: feedback) CRH"), and each arrow starts an item under the one
+ * before it ("Stress -> CRH -> Cortisol").
+ */
+export function readTyped(raw: string): TypedPart[] {
+  const segs = segments(raw);
+  return segs.length ? segs.map(readPart) : [{ text: raw.trim() }];
+}
+
+const said = (p: TypedPart) => p.kind !== undefined || p.label !== undefined;
+const lookOf = (p: TypedPart): ArrowLook => ({ ...(p.kind ? { kind: p.kind } : {}), ...(p.label !== undefined ? { label: p.label } : {}) });
+
+/**
+ * Takes what was typed into an item into the chart: its text, its arrow's
+ * type and label, and the items after an arrow under it. Returns the last
+ * item it made. A top item has no arrow to set, so its text stays as typed.
+ */
+export function commitTyped(input: Chart, id: string, raw?: string): { chart: Chart; boxId: string } {
+  const c = context(input);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it) return { chart: input, boxId: id };
+  const typed = raw ?? it.box.text;
+  const [first, ...rest] = readTyped(typed);
+  const head = said(first) && !it.parent ? { text: segments(typed)[0] } : first;
+  if (!rest.length && !said(head) && head.text === it.box.text) return { chart: input, boxId: id };
+  let chart = updateBoxText(c.chart, id, head.text);
+  if (said(head)) chart = setOwnArrow(chart, id, { ...(it.arrow?.hidden ? { dir: it.arrow.up ? ('up' as const) : ('down' as const) } : {}), ...lookOf(head) });
+  let boxId = id;
+  for (const p of rest) {
+    const res = addChildItem(chart, boxId, p.text);
+    chart = res.chart;
+    boxId = res.boxId;
+    if (said(p)) chart = setOwnArrow(chart, boxId, lookOf(p));
+  }
+  return { chart, boxId };
 }
 
 /* ---------- text ---------- */

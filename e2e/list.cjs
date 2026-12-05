@@ -1,0 +1,236 @@
+/**
+ * End-to-end test of the list editor: drives the real app in Chromium.
+ *
+ *   npm run build && npx vite preview --port 4173 &
+ *   node e2e/list.cjs            # APP_URL and OUT_DIR can be overridden
+ *
+ * Needs Playwright with a Chromium browser available to `require('playwright')`.
+ */
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const URL = process.env.APP_URL || 'http://localhost:4173/';
+const OUT = process.env.OUT_DIR || path.join(__dirname, '..', 'test-results');
+fs.mkdirSync(OUT, { recursive: true });
+
+let failures = 0;
+const check = (ok, msg) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`);
+  if (!ok) failures++;
+};
+const same = (got, want, msg) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
+};
+
+/** The list as lines: two spaces a level, the text, the label in brackets, links as "~ to". */
+const list = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.list .li')].flatMap((li) => {
+      const pad = '  '.repeat(Number(li.style.getPropertyValue('--d')));
+      const row = li.querySelector('.li-row:not(.link)');
+      const label = row.querySelector('.li-label');
+      const own = `${pad}${row.querySelector('.li-text').value}${label && label.value ? ` (${label.value})` : ''}`;
+      const links = [...li.querySelectorAll('.li-row.link')].map((l) => `${pad}  ~ ${l.querySelector('.li-link').textContent.replace('also to', '').trim()}`);
+      return [own, ...links];
+    }),
+  );
+/** The `n` lines of the list after the line `line`. */
+const under = async (page, line, n) => {
+  const l = await list(page);
+  const i = l.indexOf(line);
+  return i < 0 ? [`no line “${line}”`] : l.slice(i + 1, i + 1 + n);
+};
+const field = (page, text) => page.locator(`textarea[aria-label^="Item ${text},"]`);
+const tool = (page, name) => page.locator('.list-bar .tool', { hasText: new RegExp(`^${name}$`) });
+const boxes = (page) => page.locator('.chart-svg [data-box]').count();
+const arrows = (page) => page.locator('.chart-svg polyline.hit').count();
+const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
+const menu = async (page, name) => {
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: new RegExp(name) }).click();
+};
+
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+  await page.goto(URL);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+  check((await boxes(page)) === 5, 'the sample chart shows 5 boxes');
+  same(
+    await list(page),
+    [
+      'High blood glucose',
+      '  Pancreatic β-cells release insulin',
+      '    Glucose uptake into muscle and fat (GLUT4 translocation)',
+      '      Blood glucose falls',
+      '    Hepatic glucose output (gluconeogenesis)',
+      '      ~ Blood glucose falls',
+    ],
+    'the sample chart reads as a list, with the second arrow into a box as a link',
+  );
+
+  /* ---- a new chart, typed ---- */
+  await menu(page, 'New chart');
+  same(await list(page), [''], 'a new chart is one empty item');
+  check(await page.locator('.li-text').first().evaluate((el) => el === document.activeElement), 'and the cursor is in it');
+  check(await page.locator('.list-tips').isVisible(), 'with a few tips under it');
+  await page.keyboard.type('Stress');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('CRH');
+  same(await list(page), ['Stress', 'CRH'], 'Enter adds an item at the same level');
+  check((await arrows(page)) === 0, 'two top items have no arrow');
+  await page.keyboard.press('Tab');
+  same(await list(page), ['Stress', '  CRH'], 'Tab puts the item under the one above');
+  check((await arrows(page)) === 1, 'and draws an arrow to it');
+  check(await field(page, 'CRH').evaluate((el) => el === document.activeElement), 'the cursor stays in the item');
+
+  /* ---- smart typing ---- */
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('+ (via SNS) Adrenaline');
+  await page.keyboard.press('Enter');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', '  '], '“+ (label) text” sets the arrow’s type and label');
+  check(await page.locator('.li-row.tint', { has: field(page, 'Adrenaline') }).count() === 1, 'the item takes the arrow’s colour');
+  await page.keyboard.press('Enter');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', ''], 'Enter on an empty item takes it a level up');
+  await page.keyboard.type('Renin -> Angiotensin');
+  await page.keyboard.press('Enter');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin', '  '], '“A -> B” makes a box under a box');
+  await page.keyboard.press('Backspace');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'Backspace removes an empty item');
+  check(await field(page, 'Angiotensin').evaluate((el) => el === document.activeElement), 'and the cursor goes to the item before');
+
+  /* ---- label beside the item ---- */
+  await page.locator('.li-row', { has: field(page, 'CRH') }).locator('.li-label').fill('releases');
+  check((await page.locator('.chart-svg text', { hasText: 'releases' }).count()) > 0, 'a label typed beside an item shows on the chart');
+
+  /* ---- the arrow's settings ---- */
+  const crhRow = page.locator('.li-row', { has: field(page, 'CRH') });
+  await crhRow.locator('.li-arrow').click();
+  const card = page.locator('.arrow-card');
+  check(await card.isVisible(), 'the round button opens the arrow’s settings');
+  await card.getByRole('radio', { name: 'Inhibits' }).click();
+  await page.waitForTimeout(450);
+  let a = (await stored(page)).arrows.find((x) => x.label === 'releases');
+  check(a.kind === 'negative', 'Inhibits sets the type');
+  check(await crhRow.evaluate((el) => el.classList.contains('tint') && el.style.getPropertyValue('--c') === '#d1242f'), 'and the item turns red');
+  await card.getByRole('radio', { name: 'Blue' }).click();
+  await card.getByRole('radio', { name: 'Dashed line' }).click();
+  await card.getByRole('button', { name: 'Thick' }).click();
+  await page.waitForTimeout(450);
+  a = (await stored(page)).arrows.find((x) => x.label === 'releases');
+  same([a.color, a.line], ['#1f6feb', { dash: 'dashed', width: 2.6 }], 'colour, dashes and thickness are the arrow’s own');
+  check(await crhRow.evaluate((el) => el.classList.contains('dashed') && el.classList.contains('thick') && el.style.getPropertyValue('--c') === '#1f6feb'), 'and the item shows them');
+  check(await page.locator('.chart-svg [stroke="#1f6feb"]').count() > 0, 'the chart draws the arrow in blue');
+  await card.getByRole('radio', { name: 'Up' }).click();
+  await page.waitForTimeout(450);
+  check((await stored(page)).arrows.find((x) => x.label === 'releases').up === true, 'Up turns the arrow round');
+  const before = await arrows(page);
+  await card.getByRole('radio', { name: 'No arrow' }).click();
+  check((await arrows(page)) === before - 1, 'No arrow draws no line');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'and the box keeps its place');
+  await card.getByRole('radio', { name: 'Down' }).click();
+  check((await arrows(page)) === before, 'Down draws it again');
+  await card.getByRole('button', { name: 'Done' }).click();
+  check((await card.count()) === 0, 'Done closes the settings');
+
+  /* ---- the bar ---- */
+  await field(page, 'Renin').click();
+  await tool(page, 'Level down').click();
+  same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', '  Renin', '    Angiotensin'], 'Level down takes the item and what is under it');
+  check(await field(page, 'Renin').evaluate((el) => el === document.activeElement), 'typing can go on after a tap on the bar');
+  await tool(page, 'Up').click();
+  same(await list(page), ['Stress', '  CRH (releases)', '  Renin', '    Angiotensin', '  Adrenaline (via SNS)'], 'Up moves it before the item above at its level');
+  await tool(page, 'Level up').click();
+  same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'Level up puts it after the box it was under');
+  await tool(page, 'Under').click();
+  await page.keyboard.type('Aldosterone');
+  same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin', '  Aldosterone'], 'Under adds an item with an arrow from the selected one');
+
+  /* ---- another arrow from a box ---- */
+  await field(page, 'Aldosterone').click();
+  await tool(page, 'Link').click();
+  check(await page.locator('.list-banner').isVisible(), 'Link asks for the box the arrow goes to');
+  check(await page.getByRole('button', { name: 'No arrow can go to “Angiotensin”' }).isDisabled(), 'a box on the same level cannot be picked');
+  await page.getByRole('button', { name: 'Arrow to “Stress”' }).click();
+  same(await under(page, '  Aldosterone', 1), ['    ~ Stress'], 'the new arrow is listed under the box it starts at');
+  check(await page.locator('.arrow-card').isVisible(), 'and its settings open');
+  await page.locator('.li-row.link .li-label').fill('feedback');
+  check((await page.locator('.chart-svg text', { hasText: 'feedback' }).count()) > 0, 'a link has a label of its own');
+  await tool(page, 'Link').click();
+  await page.locator('.chart-svg [data-box]', { hasText: 'Angiotensin' }).click();
+  check(await page.locator('.toast').isVisible(), 'a box on the same level tapped on the chart is refused, with a note');
+  await page.keyboard.press('Escape');
+  check((await page.locator('.list-banner').count()) === 0, 'Escape stops drawing the arrow');
+  await tool(page, 'Link').click();
+  await page.locator('.chart-svg [data-box]', { hasText: 'Renin' }).click();
+  same(await under(page, '  Aldosterone', 2), ['    ~ Stress', '    ~ Renin'], 'a box tapped on the chart is where the arrow goes');
+  await page.locator('.arrow-card').getByRole('button', { name: /Remove this arrow/ }).click();
+  same(await under(page, '  Aldosterone', 2), ['    ~ Stress', '  Angiotensin'], 'a link can be removed again');
+
+  /* ---- chart and list select each other ---- */
+  await page.locator('.chart-svg [data-box]').nth(1).click();
+  const picked = await page.locator('.li.sel .li-row:not(.link) .li-text').inputValue();
+  check(!!picked, `a box tapped on the chart is selected in the list (${picked})`);
+  await page.locator('.chart-svg polyline.hit').first().click({ force: true });
+  check(await page.locator('.arrow-card').isVisible(), 'an arrow tapped on the chart opens its settings in the list');
+
+  /* ---- the look of a box ---- */
+  await field(page, 'Stress').click();
+  await tool(page, 'Look').click();
+  await page.locator('.look-panel').getByRole('button', { name: 'Bold' }).click();
+  await page.waitForTimeout(450);
+  check((await stored(page)).rows[0].boxes[0].style.bold === true, 'Look changes the selected box');
+  await page.locator('.look-panel').getByRole('button', { name: 'Done' }).click();
+
+  /* ---- delete and undo ---- */
+  await field(page, 'Renin').click();
+  await tool(page, 'Delete').click();
+  check(!(await list(page)).includes('Renin'), 'Delete removes the item');
+  check((await list(page)).includes('Angiotensin'), 'and what was under it moves up a level');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  check((await list(page)).includes('Renin') && (await list(page)).includes('  Angiotensin'), 'Undo brings it back');
+
+  /* ---- pasted lines ---- */
+  await menu(page, 'New chart');
+  await page.locator('.li-text').first().evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Hypothalamus\n  - Pituitary\n    - Adrenal cortex\n  - Feedback');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Adrenal cortex', '  Feedback'], 'pasted indented lines become items');
+  check((await arrows(page)) === 3, 'with their arrows');
+
+  /* ---- tabs and the menu ---- */
+  await page.getByRole('tab', { name: 'Terms' }).click();
+  check(await page.locator('.terms-panel').isVisible(), 'the Terms tab opens');
+  await page.getByRole('tab', { name: 'Style' }).click();
+  check(await page.locator('.style-panel').isVisible(), 'the Style tab opens');
+  for (const [name, sel] of [
+    ['Check the writing', '.writing-panel'],
+    ['Type as lines', '.nl-panel'],
+    ['Mermaid code', '.mermaid-panel'],
+  ]) {
+    await menu(page, name);
+    check(await page.locator(sel).isVisible(), `${name} opens from the menu`);
+  }
+  await page.locator('.view-head').getByRole('button', { name: 'List' }).click();
+  check(await page.locator('.list').isVisible(), 'and the way back leads to the list');
+
+  await page.screenshot({ path: path.join(OUT, 'list.png') });
+  same(errors, [], 'no errors in the console');
+  await browser.close();
+  console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+  process.exit(failures ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

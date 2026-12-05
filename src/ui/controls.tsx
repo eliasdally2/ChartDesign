@@ -1,15 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  ARROW_COLORS,
-  ARROW_PRESETS,
-  LINE_WIDTH,
-  LINE_WIDTHS,
-  presetOf,
-  type ArrowKind,
-  type Box,
-  type LineDash,
-  type LineStyle,
-} from '../model/types';
+import { ARROW_COLORS, type ArrowKind, type Box, type LineDash } from '../model/types';
 
 /** A box, an arrow, or the joined line into a box (by the box's id). */
 export type Selection = { type: 'box'; id: string } | { type: 'arrow'; id: string } | { type: 'join'; id: string } | null;
@@ -25,7 +15,7 @@ export function KindPicker({
   label?: string;
 }) {
   const opts: { kind: ArrowKind; label: ReactNode; title: string }[] = [
-    { kind: 'default', label: <ArrowGlyph color={ARROW_COLORS.default} />, title: 'Black arrow' },
+    { kind: 'default', label: <DownArrow color={ARROW_COLORS.default} />, title: 'Black arrow' },
     { kind: 'positive', label: <span style={{ color: ARROW_COLORS.positive }}>⊕</span>, title: 'Green arrow with ⊕' },
     { kind: 'negative', label: <span style={{ color: ARROW_COLORS.negative }}>⊖</span>, title: 'Red inhibiting arrow with ⊖, ending in a flat bar' },
   ];
@@ -49,91 +39,6 @@ export function KindPicker({
   );
 }
 
-/**
- * An arrow's look: a ready-made preset (type and line together), or the line
- * on its own, solid, dashed or dotted, and how thick.
- */
-export function LineStylePicker({
-  kind,
-  line,
-  onPreset,
-  onLine,
-}: {
-  kind: ArrowKind;
-  line: LineStyle | undefined;
-  onPreset: (kind: ArrowKind, line: LineStyle) => void;
-  onLine: (line: LineStyle) => void;
-}) {
-  const preset = presetOf(kind, line);
-  const dash = line?.dash;
-  const width = line?.width ?? LINE_WIDTH;
-  const dashes: { dash: LineDash | undefined; title: string; da?: string }[] = [
-    { dash: undefined, title: 'Solid line' },
-    { dash: 'dashed', title: 'Dashed line', da: '4 2.5' },
-    { dash: 'dotted', title: 'Dotted line', da: '0.1 3' },
-  ];
-  return (
-    <div className="line-style">
-      <label className="select-field" title="Ready-made arrow looks">
-        <span className="field-label">Style</span>
-        <select
-          aria-label="Arrow style preset"
-          value={preset?.id ?? ''}
-          onChange={(e) => {
-            const p = ARROW_PRESETS.find((x) => x.id === e.target.value);
-            if (p) onPreset(p.kind, p.line);
-          }}
-        >
-          {!preset && <option value="">Custom</option>}
-          {ARROW_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="seg" role="radiogroup" aria-label="Line pattern">
-        {dashes.map((d) => (
-          <button
-            key={d.title}
-            type="button"
-            role="radio"
-            aria-checked={dash === d.dash}
-            className={dash === d.dash ? 'on' : ''}
-            title={d.title}
-            aria-label={d.title}
-            onClick={() => onLine({ ...line, dash: d.dash })}
-          >
-            <svg width="22" height="10" viewBox="0 0 22 10" aria-hidden>
-              <line
-                x1="2"
-                y1="5"
-                x2="20"
-                y2="5"
-                stroke={ARROW_COLORS[kind]}
-                strokeWidth="2"
-                strokeDasharray={d.da}
-                strokeLinecap={d.dash === 'dotted' ? 'round' : 'butt'}
-              />
-            </svg>
-          </button>
-        ))}
-      </div>
-      <label className="select-field" title="How thick the line is">
-        <span className="field-label">Width</span>
-        <select aria-label="Line thickness" value={String(width)} onChange={(e) => onLine({ ...line, width: Number(e.target.value) })}>
-          {!LINE_WIDTHS.some((w) => Math.abs(w.width - width) < 0.01) && <option value={String(width)}>{width}px</option>}
-          {LINE_WIDTHS.map((w) => (
-            <option key={w.width} value={String(w.width)}>
-              {w.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
-  );
-}
-
 /** A label box's column out from its label: nearer (−) or further out (+). */
 export function LevelStepper({ level, min, onShift }: { level: number; min: number; onShift: (delta: number) => void }) {
   return (
@@ -152,55 +57,65 @@ export function LevelStepper({ level, min, onShift }: { level: number; min: numb
   );
 }
 
-/**
- * Down or up. `words` name the two ways as seen from where the switch sits.
- */
-export function DirectionPicker({
-  up,
-  onChange,
-  words = ['Down', 'Up'],
-  twoWay = false,
-}: {
-  up: boolean;
-  onChange: (up: boolean) => void;
-  words?: [string, string];
-  /** Another arrow joins the same two boxes the other way, so this one cannot turn round. */
-  twoWay?: boolean;
-}) {
-  const locked = 'Another arrow already joins these two boxes the other way';
-  return (
-    <div className="seg dir-seg" role="radiogroup" aria-label="Arrow direction">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={!up}
-        className={up ? '' : 'on'}
-        title={twoWay && up ? locked : 'Points down, from the higher box to the lower one'}
-        disabled={twoWay && up}
-        onClick={() => onChange(false)}
-      >
-        ↓ {words[0]}
-      </button>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={up}
-        className={up ? 'on' : ''}
-        title={twoWay && !up ? locked : 'Points up, from the lower box to the higher one'}
-        disabled={twoWay && !up}
-        onClick={() => onChange(true)}
-      >
-        ↑ {words[1]}
-      </button>
-    </div>
-  );
-}
-
-function ArrowGlyph({ color }: { color: string }) {
+function DownArrow({ color }: { color: string }) {
   return (
     <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden>
       <line x1="5" y1="0" x2="5" y2="9" stroke={color} strokeWidth="1.6" />
       <path d="M1 8 L5 14 L9 8 Z" fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * An arrow as a small picture: which way it points, its colour, its line, a
+ * flat end for one that inhibits and a + or − for its type. "none" is a box
+ * with no arrow.
+ */
+export function ArrowMark({
+  dir,
+  kind = 'default',
+  color = ARROW_COLORS.default,
+  dash,
+  thick,
+  size = 22,
+}: {
+  dir: 'down' | 'up' | 'left' | 'right' | 'none';
+  kind?: ArrowKind;
+  color?: string;
+  dash?: LineDash;
+  thick?: boolean;
+  size?: number;
+}) {
+  if (dir === 'none') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden>
+        <circle cx="11" cy="11" r="6.5" fill="none" stroke="#9aa3ad" strokeWidth="1.6" strokeDasharray="2.6 2.2" />
+        <line x1="6.4" y1="15.6" x2="15.6" y2="6.4" stroke="#9aa3ad" strokeWidth="1.6" />
+      </svg>
+    );
+  }
+  const turn = { down: 0, up: 180, left: 90, right: -90 }[dir];
+  return (
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden>
+      <g transform={`rotate(${turn} 11 11)`} stroke={color} fill={color}>
+        <line
+          x1="11"
+          y1="2.5"
+          x2="11"
+          y2={kind === 'negative' ? 17.5 : 13}
+          strokeWidth={thick ? 3.2 : 1.9}
+          strokeDasharray={dash === 'dashed' ? '3.4 2.2' : dash === 'dotted' ? '0.1 3.3' : undefined}
+          strokeLinecap={dash === 'dotted' ? 'round' : 'butt'}
+        />
+        {kind === 'negative' ? (
+          <line x1="5.5" y1="18.6" x2="16.5" y2="18.6" strokeWidth="2.6" strokeLinecap="round" />
+        ) : (
+          <path d="M6.5 12.5 L11 19.5 L15.5 12.5 Z" stroke="none" />
+        )}
+      </g>
+      {kind !== 'default' && (
+        <path d={kind === 'positive' ? 'M15.6 4.2h5M18.1 1.7v5' : 'M15.6 4.2h5'} stroke={color} strokeWidth="1.7" strokeLinecap="round" fill="none" />
+      )}
     </svg>
   );
 }
@@ -229,45 +144,6 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
       <span className="color-swatch" style={{ background: value }} />
       <span className="color-label">{label}</span>
       <input type="color" value={toHex6(value)} onChange={(e) => onChange(e.target.value)} />
-    </label>
-  );
-}
-
-/**
- * A small list button that opens the chart's terms as a dropdown (the phone
- * or tablet's own picker on touch screens). Nothing shows while there are none.
- */
-export function TextPicker({
-  items,
-  used,
-  what,
-  onPick,
-}: {
-  items: string[];
-  used: Set<string>;
-  /** What is being picked, e.g. "box text" or "label". */
-  what: string;
-  onPick: (text: string) => void;
-}) {
-  if (!items.length) return null;
-  return (
-    <label className="text-picker" title={`Pick the ${what} from your terms`}>
-      <Icon name="list" />
-      <select
-        value=""
-        aria-label={`Pick the ${what} from your terms`}
-        onChange={(e) => {
-          if (e.target.value !== '') onPick(items[Number(e.target.value)]);
-        }}
-      >
-        <option value="">Pick the {what} from your terms…</option>
-        {items.map((t, i) => (
-          <option key={i} value={i}>
-            {used.has(t) ? '✓ ' : ''}
-            {t}
-          </option>
-        ))}
-      </select>
     </label>
   );
 }
@@ -308,7 +184,15 @@ export type IconName =
   | 'stop'
   | 'copy'
   | 'code'
-  | 'chevron';
+  | 'chevron'
+  | 'outdent'
+  | 'indent'
+  | 'up'
+  | 'down'
+  | 'link'
+  | 'look'
+  | 'box-left'
+  | 'box-right';
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const p = {
@@ -381,5 +265,21 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return <svg {...p}><path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4" /></svg>;
     case 'chevron':
       return <svg {...p}><path d="M4 6l4 4 4-4" /></svg>;
+    case 'outdent':
+      return <svg {...p}><path d="M2 3h12M8 6.5h6M8 9.5h6M2 13h12M5.5 5.8 3 8l2.5 2.2" /></svg>;
+    case 'indent':
+      return <svg {...p}><path d="M2 3h12M8 6.5h6M8 9.5h6M2 13h12M3 5.8 5.5 8 3 10.2" /></svg>;
+    case 'up':
+      return <svg {...p}><path d="M8 13V3M4 7l4-4 4 4" /></svg>;
+    case 'down':
+      return <svg {...p}><path d="M8 3v10M4 9l4 4 4-4" /></svg>;
+    case 'link':
+      return <svg {...p}><rect x="1.5" y="9.5" width="5" height="4" rx="1" /><rect x="9.5" y="2.5" width="5" height="4" rx="1" /><path d="M4 9.5V7.5a3 3 0 0 1 3-3h2.5" /><path d="M8 2.8 9.7 4.5 8 6.2" /></svg>;
+    case 'look':
+      return <svg {...p}><path d="M2.5 4.5h5.5M12.5 4.5h1M2.5 11.5h1M8 11.5h5.5" /><circle cx="10.2" cy="4.5" r="1.8" /><circle cx="5.8" cy="11.5" r="1.8" /></svg>;
+    case 'box-left':
+      return <svg {...p}><rect x="1.5" y="5" width="5" height="6" rx="1" strokeDasharray="2 1.5" /><rect x="9.5" y="5" width="5" height="6" rx="1" /><path d="M9.5 8H7M8.2 6.8 7 8l1.2 1.2" /></svg>;
+    case 'box-right':
+      return <svg {...p}><rect x="1.5" y="5" width="5" height="6" rx="1" /><rect x="9.5" y="5" width="5" height="6" rx="1" strokeDasharray="2 1.5" /><path d="M6.5 8H9M7.8 6.8 9 8 7.8 9.2" /></svg>;
   }
 }

@@ -93,7 +93,7 @@ function leadingPhrase(seg: string): { mod: Modifier; rest: string } | null {
   return null;
 }
 
-interface Modifier {
+export interface Modifier {
   kind?: ArrowKind;
   label?: string;
 }
@@ -104,7 +104,7 @@ interface Modifier {
  * `kindOnly`, only a type word counts (used before an arrow, where box text
  * often ends in brackets).
  */
-function readModifier(inner: string, kindOnly: boolean): Modifier | null {
+export function readModifier(inner: string, kindOnly: boolean): Modifier | null {
   const m = /^\s*([^:,]*?)\s*(?:[:,]\s*([\s\S]*?))?\s*$/.exec(inner);
   if (!m) return null;
   const word = m[1].toLowerCase();

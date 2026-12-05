@@ -1,30 +1,10 @@
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Layout } from '../layout/layout';
 import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
-import { indexChart, joinOf, otherEnd } from '../model/graph';
-import {
-  addSideBox,
-  applyStyleToAll,
-  findBox,
-  removeArrow,
-  removeBox,
-  removeJoin,
-  resetBoxStyle,
-  setBoxCategory,
-  shiftSideBoxLevel,
-  sideTree,
-  updateArrow,
-  updateBoxStyle,
-  updateBoxText,
-  updateDefaultBoxStyle,
-  updateJoin,
-  updateSettings,
-  updateSideBoxKind,
-} from '../model/ops';
-import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
+import { findBox, updateBoxText } from '../model/ops';
+import type { BoxStyle, Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
-import { termList } from '../model/terms';
-import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
+import { Icon, type Selection } from './controls';
 import type { Apply } from './history';
 import { TermSuggest } from './TermSuggest';
 
@@ -136,7 +116,6 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   // scroll with a finger on the chart does not change the selection.
   return (
     <div className="preview">
-      <Inspector chart={chart} apply={apply} selection={selection} select={select} setEditing={setEditing} />
       <div
         className="canvas-scroll"
         ref={scrollRef}
@@ -183,7 +162,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                     select({ type: 'arrow', id: a.id });
                   }}
                 >
-                  <title>Arrow: tap to change its type or label</title>
+                  <title>Arrow: tap to change it</title>
                 </polyline>
               ))}
               {layout.joins.map((j) => (
@@ -230,7 +209,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                       e.stopPropagation();
                       setEditing(null);
                       select({ type: 'arrow', id: a.id });
-                      if (isDoubleTap(`label:${a.id}`)) focusLabelInput();
+                      if (isDoubleTap(`label:${a.id}`)) focusLabelInput(a.id);
                     }}
                   >
                     <rect x={lb.x - 3} y={lb.y - 3} width={lb.width + 6} height={lb.height + 6} fill="transparent" />
@@ -317,8 +296,9 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   );
 }
 
-function focusLabelInput() {
-  const el = document.querySelector<HTMLInputElement>('.inspector .label-input');
+/** Puts the cursor in a label's field in the list: an arrow's by its id, or the joined line's. */
+function focusLabelInput(arrowId?: string) {
+  const el = document.querySelector<HTMLInputElement>(arrowId ? `[data-label-of="${arrowId}"]` : '.look-panel .label-input');
   el?.focus();
   el?.select();
 }
@@ -404,310 +384,5 @@ function InlineEditor(props: {
         style={{ left: (rect.x + rect.width / 2) * k, top: rect.y * k + height + 6 }}
       />
     </>
-  );
-}
-
-const FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32];
-
-function stepSize(cur: number, dir: 1 | -1) {
-  if (dir > 0) return FONT_SIZES.find((s) => s > cur) ?? cur;
-  return [...FONT_SIZES].reverse().find((s) => s < cur) ?? cur;
-}
-
-function SizeStepper({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
-  return (
-    <div className="stepper" title={label}>
-      <span className="field-label">{label}</span>
-      <button type="button" className="ghost icon" aria-label={`Smaller ${label.toLowerCase()}`} onClick={() => onChange(stepSize(value, -1))}>
-        −
-      </button>
-      <span className="stepper-value">{value}</span>
-      <button type="button" className="ghost icon" aria-label={`Larger ${label.toLowerCase()}`} onClick={() => onChange(stepSize(value, 1))}>
-        +
-      </button>
-    </div>
-  );
-}
-
-function Inspector({
-  chart,
-  apply,
-  selection,
-  select,
-  setEditing,
-}: {
-  chart: Chart;
-  apply: Apply;
-  selection: Selection;
-  select: (s: Selection) => void;
-  setEditing: (id: string | null) => void;
-}) {
-  const box = selection?.type === 'box' ? findBox(chart, selection.id) : undefined;
-  const sideBox = selection?.type === 'box' ? chart.sideBoxes?.find((sb) => sb.id === selection.id) : undefined;
-  const arrow = selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id) : undefined;
-  const terms = termList(chart);
-  const items = terms.map((t) => t.text);
-  const used = new Set(terms.filter((t) => t.used).map((t) => t.text));
-  const idx = indexChart(chart);
-
-  const join = selection?.type === 'join' ? joinOf(idx, selection.id) : null;
-  const joinBox = join ? idx.boxById.get(selection!.id) : undefined;
-  if (join && joinBox) {
-    const value = joinBox.join ?? { label: '', kind: 'default' as const };
-    const names = join.arrows.map((a) => boxCaption(idx.boxById.get(otherEnd(a, joinBox.id)), 18)).join(', ');
-    return (
-      <div className="inspector" aria-label="Joined line">
-        <span className="insp-title" title={`The arrows from ${names} run together into “${boxCaption(joinBox)}”`}>
-          Joined line
-        </span>
-        <KindPicker
-          value={value.kind}
-          label="Type of the joined line"
-          onChange={(kind) => apply((c) => updateJoin(c, joinBox.id, { kind }))}
-        />
-        <input
-          className="label-input wide"
-          value={value.label}
-          placeholder="Label of the joined line"
-          aria-label="Joined line label"
-          onChange={(e) => apply((c) => updateJoin(c, joinBox.id, { label: e.target.value }), `join:${joinBox.id}`)}
-        />
-        <TextPicker items={items} used={used} what="label" onPick={(t) => apply((c) => updateJoin(c, joinBox.id, { label: t }))} />
-        <span className="hint">
-          {join.arrows.length} arrows run together here: {names}
-        </span>
-        <span className="spacer" />
-        <button
-          type="button"
-          className="ghost small danger"
-          disabled={!joinBox.join}
-          onClick={() => apply((c) => removeJoin(c, joinBox.id))}
-          title="Clear the joined line's label and type"
-        >
-          <Icon name="trash" /> Clear
-        </button>
-      </div>
-    );
-  }
-
-  if (box) {
-    const s = resolveBoxStyle(box, chart.settings, chart.categories);
-    const sideNode = sideBox ? sideTree(chart, sideBox.arrowId).find((n) => n.box.id === sideBox.id) : undefined;
-    const cat = chart.categories?.find((k) => k.id === box.category);
-    const set = (patch: Partial<BoxStyle>) => apply((c) => updateBoxStyle(c, box.id, patch));
-    const custom = Object.keys(box.style).length > 0;
-    return (
-      <div className="inspector" aria-label="Box style">
-        <span className="insp-title">{sideBox ? 'Label box' : 'Box'}</span>
-        {sideBox && (
-          <KindPicker
-            value={sideBox.kind}
-            label="Type of the label box's arrow"
-            onChange={(kind) => apply((c) => updateSideBoxKind(c, sideBox.id, kind))}
-          />
-        )}
-        {sideNode && (
-          <LevelStepper level={sideNode.level} min={sideNode.min} onShift={(d) => apply((c) => shiftSideBoxLevel(c, sideNode.box.id, d))} />
-        )}
-        <SizeStepper label="Text" value={s.fontSize} onChange={(fontSize) => set({ fontSize })} />
-        <div className="seg">
-          <button type="button" className={s.bold ? 'on' : ''} aria-pressed={s.bold} title="Bold" aria-label="Bold" onClick={() => set({ bold: !s.bold })}>
-            <b>B</b>
-          </button>
-          <button type="button" className={s.italic ? 'on' : ''} aria-pressed={s.italic} title="Italic" aria-label="Italic" onClick={() => set({ italic: !s.italic })}>
-            <i>I</i>
-          </button>
-        </div>
-        <ColorField label="Text" value={s.textColor} onChange={(textColor) => set({ textColor })} />
-        {cat ? (
-          <span className="color-field" title={`The box takes the colour of its category, “${cat.name || 'Unnamed category'}”`}>
-            <span className="color-swatch" style={{ background: cat.color }} />
-            <span className="color-label">Fill: category</span>
-          </span>
-        ) : (
-          <ColorField label="Fill" value={s.fill} onChange={(fill) => set({ fill })} />
-        )}
-        <ColorField label="Border" value={s.stroke} onChange={(stroke) => set({ stroke })} />
-        <label className="select-field" title="Border thickness">
-          <span className="field-label">Line</span>
-          <select value={s.strokeWidth} onChange={(e) => set({ strokeWidth: Number(e.target.value) })}>
-            {[0, 0.75, 1, 1.5, 2, 3].map((w) => (
-              <option key={w} value={w}>
-                {w === 0 ? 'none' : `${w}px`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="seg" role="radiogroup" aria-label="Corners">
-          <button type="button" className={s.shape === 'rounded' ? 'on' : ''} title="Rounded corners" onClick={() => set({ shape: 'rounded' })}>
-            ▢ Round
-          </button>
-          <button type="button" className={s.shape === 'rect' ? 'on' : ''} title="Square corners" onClick={() => set({ shape: 'rect' })}>
-            □ Square
-          </button>
-        </div>
-        {(chart.categories?.length ?? 0) > 0 && (
-          <label className="select-field" title="The main part of the chart this box belongs to">
-            <span className="field-label">Category</span>
-            <select
-              aria-label="Category of the box"
-              value={cat?.id ?? ''}
-              onChange={(e) => apply((c) => setBoxCategory(setBoxCategory(c, box.id, null), box.id, e.target.value || null))}
-            >
-              <option value="">None</option>
-              {chart.categories!.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name.trim() || 'Unnamed category'}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <span className="spacer" />
-        <TextPicker items={items} used={used} what="box text" onPick={(t) => apply((c) => updateBoxText(c, box.id, t))} />
-        <button type="button" className="ghost small" onClick={() => setEditing(box.id)} title="Edit the text here (or double-tap the box)">
-          Edit text
-        </button>
-        <button type="button" className="ghost small" disabled={!custom} onClick={() => apply((c) => resetBoxStyle(c, box.id))} title="Back to the chart's default look">
-          Reset
-        </button>
-        <button type="button" className="ghost small" onClick={() => apply((c) => applyStyleToAll(c, box.id))} title="Give every box this look">
-          Use for all boxes
-        </button>
-        {sideBox && (
-          <button
-            type="button"
-            className="ghost small"
-            title="Another box, further out, with a short arrow pointing at this one"
-            onClick={() => {
-              const res = addSideBox(chart, sideBox.arrowId, '', sideBox.id);
-              apply(() => res.chart);
-              select({ type: 'box', id: res.boxId });
-              setEditing(res.boxId);
-            }}
-          >
-            <Icon name="plus" /> Box pointing here
-          </button>
-        )}
-        {sideBox && (
-          <button
-            type="button"
-            className="ghost small danger"
-            onClick={() => {
-              apply((c) => removeBox(c, box.id));
-              select(null);
-            }}
-          >
-            <Icon name="trash" /> Delete
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  if (arrow) {
-    const rowOf = (id: string) => chart.rows.findIndex((r) => r.boxes.some((b) => b.id === id));
-    const loop = !!arrow.up && rowOf(arrow.to) - rowOf(arrow.from) > 1;
-    const side = chart.sideBoxes?.find((sb) => sb.arrowId === arrow.id);
-    const head = arrow.up ? arrow.from : arrow.to;
-    const joined = !!joinOf(idx, head)?.arrows.some((a) => a.id === arrow.id);
-    return (
-      <div className="inspector" aria-label="Arrow">
-        <span className="insp-title">{loop ? 'Loop' : 'Arrow'}</span>
-        <DirectionPicker
-          up={!!arrow.up}
-          twoWay={chart.arrows.some((o) => o.id !== arrow.id && o.from === arrow.from && o.to === arrow.to)}
-          onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))}
-        />
-        <KindPicker value={arrow.kind} onChange={(kind) => apply((c) => updateArrow(c, arrow.id, { kind }))} />
-        <LineStylePicker
-          kind={arrow.kind}
-          line={arrow.line}
-          onPreset={(kind, line) => apply((c) => updateArrow(c, arrow.id, { kind, line }))}
-          onLine={(line) => apply((c) => updateArrow(c, arrow.id, { line }))}
-        />
-        <input
-          className="label-input wide"
-          value={arrow.label}
-          placeholder={joined ? 'This arrow only' : 'Label (optional)'}
-          aria-label="Arrow label"
-          onChange={(e) => apply((c) => updateArrow(c, arrow.id, { label: e.target.value }), `label:${arrow.id}`)}
-        />
-        <TextPicker items={items} used={used} what="label" onPick={(t) => apply((c) => updateArrow(c, arrow.id, { label: t }))} />
-        {joined && (
-          <button
-            type="button"
-            className="ghost small"
-            title="This arrow runs together with others into the box it points at; label that joined line"
-            onClick={() => select({ type: 'join', id: head })}
-          >
-            Joined line…
-          </button>
-        )}
-        <span className="spacer" />
-        {side && (
-          <button type="button" className="ghost small" title="Select the first box beside the label" onClick={() => select({ type: 'box', id: side.id })}>
-            Label box…
-          </button>
-        )}
-        <button
-          type="button"
-          className="ghost small"
-          title="A box beside the label, with a short arrow pointing at it"
-          onClick={() => {
-            const res = addSideBox(chart, arrow.id);
-            apply(() => res.chart);
-            select({ type: 'box', id: res.boxId });
-            setEditing(res.boxId);
-          }}
-        >
-          <Icon name="plus" /> Label box
-        </button>
-        <button
-          type="button"
-          className="ghost small danger"
-          onClick={() => {
-            apply((c) => removeArrow(c, arrow.id));
-            select(null);
-          }}
-        >
-          <Icon name="trash" /> Delete arrow
-        </button>
-      </div>
-    );
-  }
-
-  const st = chart.settings;
-  return (
-    <div className="inspector" aria-label="Chart settings">
-      <span className="insp-title">Whole chart</span>
-      <SizeStepper
-        label="Box text"
-        value={st.boxStyle.fontSize}
-        onChange={(fontSize) => apply((c) => updateDefaultBoxStyle(c, { fontSize }))}
-      />
-      <SizeStepper
-        label="Labels"
-        value={st.labelFontSize}
-        onChange={(labelFontSize) => apply((c) => updateSettings(c, { labelFontSize }))}
-      />
-      <label className="range-field" title="Text in a box wraps onto a new line past this width">
-        <span className="field-label">Wrap at</span>
-        <input
-          type="range"
-          min={90}
-          max={420}
-          step={10}
-          value={st.maxTextWidth}
-          onChange={(e) => apply((c) => updateSettings(c, { maxTextWidth: Number(e.target.value) }), 'wrap')}
-        />
-        <span className="stepper-value">{st.maxTextWidth}px</span>
-      </label>
-      <span className="spacer" />
-      <span className="hint">
-        <span className="for-mouse">Click a box or arrow to style it · double-click a box to edit its text</span>
-        <span className="for-touch">Tap a box or arrow to style it · double-tap a box to edit its text · pinch to zoom</span>
-      </span>
-    </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   canIndent,
   canOutdent,
   chartFromOutline,
+  commitTyped,
   indentItem,
   linkTargets,
   moveItem,
@@ -15,6 +16,7 @@ import {
   outline,
   parseOutlineText,
   pasteItems,
+  readTyped,
   removeItem,
   setOwnArrow,
 } from './outline';
@@ -266,5 +268,71 @@ describe('text to list', () => {
     const blank = addItemAfter(tree(), 'C', '');
     const filled = pasteItems(blank.chart, blank.boxId, parseOutlineText('X\n  Y'));
     expect(show(filled.chart)).toEqual(['A', '  ↓B', '    ↓D', '  ↓C', '  ↓X', '    ↓Y']);
+  });
+});
+
+describe('what a typed item says', () => {
+  it('leaves plain text as it is', () => {
+    expect(readTyped('Cortisol rises')).toEqual([{ text: 'Cortisol rises' }]);
+    expect(readTyped('  Low-dose (5 mg) aspirin ')).toEqual([{ text: 'Low-dose (5 mg) aspirin' }]);
+    expect(readTyped('-ve feedback')).toEqual([{ text: '-ve feedback' }]);
+    expect(readTyped('(optional)')).toEqual([{ text: '(optional)' }]);
+  });
+
+  it('reads + or - and a space at the start as the arrow’s type', () => {
+    expect(readTyped('+ Cortisol')).toEqual([{ text: 'Cortisol', kind: 'positive' }]);
+    expect(readTyped('- Insulin')).toEqual([{ text: 'Insulin', kind: 'negative' }]);
+    expect(readTyped('⊖ Insulin')).toEqual([{ text: 'Insulin', kind: 'negative' }]);
+  });
+
+  it('reads brackets at the start as the arrow’s label, or its type', () => {
+    expect(readTyped('(via ACTH) Cortisol')).toEqual([{ text: 'Cortisol', label: 'via ACTH' }]);
+    expect(readTyped('(inhibit: negative feedback) CRH')).toEqual([{ text: 'CRH', kind: 'negative', label: 'negative feedback' }]);
+    expect(readTyped('(stimulates) CRH')).toEqual([{ text: 'CRH', kind: 'positive' }]);
+    expect(readTyped('+ (via ACTH) Cortisol')).toEqual([{ text: 'Cortisol', kind: 'positive', label: 'via ACTH' }]);
+  });
+
+  it('splits at arrows into an item and the items under it', () => {
+    expect(readTyped('Stress -> + CRH → (via ACTH) Cortisol')).toEqual([
+      { text: 'Stress' },
+      { text: 'CRH', kind: 'positive' },
+      { text: 'Cortisol', label: 'via ACTH' },
+    ]);
+    expect(readTyped('Stress ->')).toEqual([{ text: 'Stress' }]);
+    expect(readTyped('->')).toEqual([{ text: '->' }]);
+  });
+});
+
+describe('taking what was typed into the chart', () => {
+  it('sets the item’s text and its arrow’s type and label', () => {
+    const c = commitTyped(tree(), 'B', '+ (via ACTH) Cortisol');
+    expect(show(c.chart)).toEqual(['A', '  ↓Cortisol (via ACTH)', '    ↓D', '  ↓C']);
+    expect(arrow(c.chart, 'A>B').kind).toBe('positive');
+    expect(c.boxId).toBe('B');
+  });
+
+  it('adds the items after an arrow under the item', () => {
+    const c = commitTyped(tree(), 'C', 'Stress -> - CRH -> Cortisol');
+    expect(show(c.chart)).toEqual(['A', '  ↓B', '    ↓D', '  ↓Stress', '    ↓CRH', '      ↓Cortisol']);
+    const crh = outline(c.chart).find((i) => i.box.text === 'CRH')!;
+    expect(crh.arrow!.kind).toBe('negative');
+    expect(outline(c.chart).find((i) => i.box.id === c.boxId)!.box.text).toBe('Cortisol');
+  });
+
+  it('leaves a top item’s text alone, as it has no arrow to set', () => {
+    const c = commitTyped(tree(), 'A', '+ Stress');
+    expect(show(c.chart)[0]).toBe('+ Stress');
+  });
+
+  it('shows a hidden arrow again when a type or label is typed', () => {
+    const hidden = setOwnArrow(tree(), 'B', { dir: 'none' });
+    const c = commitTyped(hidden, 'B', '- B');
+    expect(show(c.chart)[1]).toBe('  ↓B');
+    expect(arrow(c.chart, 'A>B').kind).toBe('negative');
+  });
+
+  it('changes nothing for plain text that is already the item’s', () => {
+    const t = tree();
+    expect(commitTyped(t, 'B', 'B').chart).toBe(t);
   });
 });

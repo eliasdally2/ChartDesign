@@ -14,38 +14,46 @@ import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
 import { fromMermaid } from './mermaid/mermaid';
 import { readNaturalText } from './model/nl';
 import { indexChart, joinOf, normalize } from './model/graph';
-import { emptyChart, findBox, removeArrow, removeBox, removeJoin, sampleChart } from './model/ops';
+import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sampleChart, updateBoxText } from './model/ops';
+import { addLink, linkTargets, removeItem } from './model/outline';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
-import { isBlankChart } from './ai/extraction';
-import { AIPanel } from './ui/AIPanel';
 import { Icon, type IconName, type Selection } from './ui/controls';
-import { EditorPanel } from './ui/EditorPanel';
 import { useChartHistory } from './ui/history';
+import { ListPanel } from './ui/ListPanel';
 import { MermaidPanel } from './ui/MermaidPanel';
 import { NaturalLanguagePanel } from './ui/NaturalLanguagePanel';
-import { CategoriesPanel } from './ui/CategoriesPanel';
+import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
 import { useWritingIgnore } from './ui/writingIgnore';
 import { checkChart } from './model/writing';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { StartScreen, type StartWay } from './ui/StartScreen';
 import { TAB_STORE, writeStored } from './ui/stored';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
-type Tab = 'ai' | 'rows' | 'nl' | 'cats' | 'writing' | 'texts' | 'mermaid';
-const TABS: Tab[] = ['ai', 'rows', 'nl', 'cats', 'writing', 'texts', 'mermaid'];
+/** The three tabs, and the views opened from the menu. */
+type Tab = 'list' | 'terms' | 'style' | 'lines' | 'writing' | 'mermaid';
+const TABS: Tab[] = ['list', 'terms', 'style', 'lines', 'writing', 'mermaid'];
+/** Tabs of earlier versions, and where what they held is now. */
+const OLD_TABS: Record<string, Tab> = { ai: 'list', rows: 'list', nl: 'lines', cats: 'style', texts: 'terms' };
 
 function loadTab(): Tab {
   try {
-    const t = localStorage.getItem(TAB_STORE) as Tab | null;
-    if (t && TABS.includes(t)) return t;
+    const t = localStorage.getItem(TAB_STORE) ?? '';
+    if (TABS.includes(t as Tab)) return t as Tab;
+    if (OLD_TABS[t]) return OLD_TABS[t];
   } catch {
     /* no storage */
   }
-  return 'ai';
+  return 'list';
+}
+
+/** A new chart: one empty box, no terms. */
+function blankChart(): Chart {
+  const c = emptyChart();
+  return updateBoxText(c, c.rows[0].boxes[0].id, '');
 }
 
 function loadSaved(): Chart {
@@ -119,16 +127,12 @@ export default function App() {
     setTabState(t);
     writeStored(TAB_STORE, t);
   }, []);
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
-  const [aiRunning, setAiRunning] = useState(false);
-  const [aiFocus, setAiFocus] = useState(0);
   /** The editor is hidden, so the chart has the whole width. */
   const [editorHidden, setEditorHidden] = useState(false);
-  const hiddenRef = useRef(editorHidden);
-  hiddenRef.current = editorHidden;
-  /** The start screen was closed for this empty chart. */
-  const [startClosed, setStartClosed] = useState(false);
+  /** The box an arrow is being drawn from, until the box it goes to is tapped. */
+  const [linking, setLinking] = useState<string | null>(null);
+  const linkingRef = useRef(linking);
+  linkingRef.current = linking;
   const { ignored: writingIgnored } = useWritingIgnore();
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
@@ -136,8 +140,13 @@ export default function App() {
   /** Narrow windows (iPad Split View, phones) stack the halves top and bottom. */
   const narrow = useMediaQuery('(max-width: 640px)');
 
+  const latest = useRef(chart);
+  latest.current = chart;
+
   // Drop a selection that no longer exists (after undo, delete, …).
   useEffect(() => {
+    if (editing && !findBox(chart, editing)) setEditing(null);
+    if (linking && !findBox(chart, linking)) setLinking(null);
     if (!selection) return;
     const exists =
       selection.type === 'box'
@@ -146,12 +155,9 @@ export default function App() {
           ? !!joinOf(indexChart(chart), selection.id)
           : chart.arrows.some((a) => a.id === selection.id);
     if (!exists) setSelection(null);
-    if (editing && !findBox(chart, editing)) setEditing(null);
-  }, [chart, selection, editing]);
+  }, [chart, selection, editing, linking]);
 
   // Autosave, also right away when the page is hidden (tab switch, app switch on iPad).
-  const latest = useRef(chart);
-  latest.current = chart;
   useEffect(() => {
     const t = setTimeout(() => saveChart(chart), 300);
     return () => clearTimeout(t);
@@ -190,12 +196,16 @@ export default function App() {
         redo();
         return;
       }
+      if (e.key === 'Escape' && linkingRef.current) {
+        setLinking(null);
+        return;
+      }
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable]');
       if (typing) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
         e.preventDefault();
-        if (selection.type === 'box') apply((c) => removeBox(c, selection.id));
+        if (selection.type === 'box') apply((c) => (isSideBox(c, selection.id) ? removeBox(c, selection.id) : removeItem(c, selection.id)));
         else if (selection.type === 'join') apply((c) => removeJoin(c, selection.id));
         else apply((c) => removeArrow(c, selection.id));
         setSelection(null);
@@ -211,13 +221,43 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo, apply, selection]);
 
-  const select = useCallback((s: Selection) => setSelection(s), []);
+  /** Draws the arrow being drawn to `target`, and opens its settings. */
+  const linkTo = useCallback(
+    (target: string) => {
+      const from = linkingRef.current;
+      const c = latest.current;
+      if (!from || target === from) return;
+      const t = linkTargets(c, from).find((x) => x.box.id === target);
+      if (!t?.ok) {
+        setToast({
+          kind: 'info',
+          text: t?.why === 'same level' ? 'Those two boxes are on the same level, so no arrow can run between them.' : 'An arrow already joins those two boxes that way.',
+        });
+        return;
+      }
+      const next = addLink(c, from, target);
+      const made = next.arrows.find((a) => !c.arrows.some((o) => o.id === a.id));
+      apply(() => next);
+      setLinking(null);
+      setSelection(made ? { type: 'arrow', id: made.id } : { type: 'box', id: from });
+    },
+    [apply],
+  );
+  // While an arrow is being drawn, a box tapped on the chart is where it goes.
+  const select = useCallback(
+    (s: Selection) => {
+      if (linkingRef.current && s?.type === 'box' && !isSideBox(latest.current, s.id)) linkTo(s.id);
+      else setSelection(s);
+    },
+    [linkTo],
+  );
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
     reset(next);
     setSelection(null);
     setEditing(null);
-    setTab('rows');
+    setLinking(null);
+    setTab('list');
     setToast(
       warnings.length
         ? { kind: 'info', text: `${what} opened with some changes:`, detail: warnings }
@@ -302,26 +342,17 @@ export default function App() {
   const writingCount = useMemo(() => checkChart(chart, writingIgnored).length, [chart, writingIgnored]);
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
-  const blank = useMemo(() => isBlankChart(chart), [chart]);
 
-  /** A way to start, picked on the start screen. */
-  const start = (way: StartWay) => {
-    if (way === 'open') {
-      fileInput.current?.click();
-      return;
-    }
-    setStartClosed(true);
+  const newChart = () => {
+    reset(blankChart());
+    setSelection(null);
+    setEditing(null);
+    setLinking(null);
+    setTab('list');
     setEditorHidden(false);
-    setTab(way);
-    if (way === 'ai') setAiFocus((n) => n + 1);
-    if (way === 'rows') {
-      const first = chart.rows[0]?.boxes[0];
-      if (first) {
-        setSelection({ type: 'box', id: first.id });
-        setFocusBox(first.id);
-      }
-    }
+    setFocusBox('n1');
   };
+  const extra = EXTRA_VIEWS.find((v) => v.id === tab);
 
   return (
     <div className="app">
@@ -349,29 +380,6 @@ export default function App() {
           <button type="button" className="ghost icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canRedo} onClick={redo}>
             <Icon name="redo" />
           </button>
-          <span className="divider" />
-          <button
-            type="button"
-            className="ghost"
-            title="Start a new, empty chart (Undo brings the current one back)"
-            onClick={() => {
-              // A new chart keeps the terms you added, so they can be set up first.
-              reset({ ...emptyChart(), textList: chart.textList, ...(chart.terms ? { terms: chart.terms } : {}) });
-              setSelection(null);
-              setEditing(null);
-              setStartClosed(false);
-            }}
-          >
-            <Icon name="new" /> <span className="btn-text">New</span>
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            title="Open a .md made here, a Mermaid .mmd file, or a .json chart"
-            onClick={() => fileInput.current?.click()}
-          >
-            <Icon name="open" /> <span className="btn-text">Open</span>
-          </button>
           <input
             ref={fileInput}
             type="file"
@@ -384,7 +392,17 @@ export default function App() {
               e.target.value = '';
             }}
           />
+          <span className="divider" />
           <DownloadMenu items={downloads} busy={busy} run={run} />
+          <MoreMenu
+            writingCount={writingCount}
+            onNew={newChart}
+            onOpen={() => fileInput.current?.click()}
+            onView={(t) => {
+              setEditorHidden(false);
+              setTab(t);
+            }}
+          />
         </div>
       </header>
 
@@ -408,43 +426,35 @@ export default function App() {
         onPointerLeave={() => (dragging.current = false)}
       >
         <div className="pane left" hidden={editorHidden}>
-          <TabBar
-            tab={tab}
-            setTab={setTab}
-            counts={{ cats: chart.categories?.length ?? 0, writing: writingCount }}
-            aiRunning={aiRunning}
-          />
-          {/* The AI tab stays open behind the others, so a request keeps going while you look elsewhere. */}
-          <div className="pane-body" hidden={tab !== 'ai'}>
-            <AIPanel
+          <TabBar tab={tab} setTab={setTab} />
+          {extra && (
+            <div className="view-head">
+              <button type="button" className="ghost small" onClick={() => setTab('list')}>
+                <Icon name="left" /> List
+              </button>
+              <b>{extra.label}</b>
+            </div>
+          )}
+          {tab === 'list' ? (
+            <ListPanel
               chart={chart}
               apply={apply}
-              undo={undo}
-              goTo={setTab}
-              focusRequest={aiFocus}
-              onRunning={setAiRunning}
-              onFinished={(text, error) => {
-                if (tabRef.current !== 'ai' || hiddenRef.current) setToast({ kind: error ? 'error' : 'info', text });
-              }}
+              selection={selection}
+              select={select}
+              focusBox={focusBox}
+              setFocusBox={setFocusBox}
+              linking={linking}
+              setLinking={setLinking}
+              onLinkTo={linkTo}
             />
-          </div>
-          {tab !== 'ai' && (
+          ) : (
             <div className="pane-body">
-              {tab === 'rows' ? (
-                <EditorPanel
-                  chart={chart}
-                  apply={apply}
-                  selection={selection}
-                  select={select}
-                  focusBox={focusBox}
-                  setFocusBox={setFocusBox}
-                />
-              ) : tab === 'nl' ? (
-                <NaturalLanguagePanel chart={chart} apply={apply} onAI={() => setTab('ai')} />
-              ) : tab === 'cats' ? (
-                <CategoriesPanel chart={chart} apply={apply} />
-              ) : tab === 'texts' ? (
+              {tab === 'terms' ? (
                 <TermsPanel chart={chart} apply={apply} />
+              ) : tab === 'style' ? (
+                <StylePanel chart={chart} apply={apply} />
+              ) : tab === 'lines' ? (
+                <NaturalLanguagePanel chart={chart} apply={apply} onAI={() => setTab('list')} />
               ) : tab === 'writing' ? (
                 <WritingPanel chart={chart} apply={apply} select={select} />
               ) : (
@@ -482,7 +492,6 @@ export default function App() {
             editorHidden={editorHidden}
             onToggleEditor={() => setEditorHidden(!editorHidden)}
           />
-          {blank && !startClosed && <StartScreen onPick={start} onClose={() => setStartClosed(true)} />}
         </div>
       </main>
 
@@ -526,97 +535,64 @@ function usePopup() {
 }
 
 const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
-  { id: 'ai', label: 'AI', icon: 'sparkle', title: 'Make a chart from a paragraph of your notes' },
-  { id: 'rows', label: 'Build', icon: 'build', title: 'Rows, boxes and arrows, one by one' },
-  { id: 'nl', label: 'Lines', icon: 'lines', title: 'Type the chart as lines, like “Stress → Cortisol”' },
-  { id: 'cats', label: 'Categories', icon: 'tag', title: 'Colour boxes by what part of the chart they belong to' },
-  { id: 'texts', label: 'Terms', icon: 'list', title: 'The chart’s words, what each stands for and other names for it' },
+  { id: 'list', label: 'List', icon: 'list', title: 'The chart as a list: an item under another gets an arrow from it' },
+  { id: 'terms', label: 'Terms', icon: 'tag', title: 'The chart’s words, what each stands for and other names for it' },
+  { id: 'style', label: 'Style', icon: 'look', title: 'Text sizes, and categories that colour the boxes' },
 ];
-const MORE_TABS: { id: Tab; label: string; icon: IconName; note: string }[] = [
-  { id: 'writing', label: 'Writing', icon: 'pen', note: 'Check the spelling and wording in the boxes and labels.' },
-  { id: 'mermaid', label: 'Mermaid code', icon: 'code', note: 'The chart as Mermaid code, to copy or to paste in.' },
+const EXTRA_VIEWS: { id: Tab; label: string; note: string }[] = [
+  { id: 'writing', label: 'Check the writing', note: 'Spelling and wording in the boxes and labels.' },
+  { id: 'lines', label: 'Type as lines', note: 'The chart as lines like “Stress → Cortisol”.' },
+  { id: 'mermaid', label: 'Mermaid code', note: 'The chart as Mermaid code, to copy or to paste in.' },
 ];
 
-function TabBar({
-  tab,
-  setTab,
-  counts,
-  aiRunning,
-}: {
-  tab: Tab;
-  setTab: (t: Tab) => void;
-  counts: Partial<Record<Tab, number>>;
-  aiRunning: boolean;
-}) {
-  const { open, setOpen, ref } = usePopup();
-  const more = MORE_TABS.find((t) => t.id === tab);
-  // The More button counts what its tabs count (the Writing check's slips), or the open one's.
-  const moreCount = more ? counts[more.id] : MORE_TABS.reduce((n, t) => n + (counts[t.id] ?? 0), 0);
+function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   return (
     <nav className="tabs" role="tablist" aria-label="Editor">
       {MAIN_TABS.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          aria-selected={tab === t.id}
-          className={tab === t.id ? 'on' : ''}
-          title={t.title}
-          onClick={() => setTab(t.id)}
-        >
-          <span className="tab-icon">
-            <Icon name={t.icon} size={18} />
-            {t.id === 'ai' && aiRunning && <span className="tab-busy" aria-hidden />}
-          </span>
-          <span className="tab-label">
-            {t.label}
-            {!!counts[t.id] && <span className="tab-count">{counts[t.id]}</span>}
-          </span>
+        <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} title={t.title} onClick={() => setTab(t.id)}>
+          <Icon name={t.icon} size={17} />
+          <span className="tab-label">{t.label}</span>
         </button>
       ))}
-      <div className="menu tab-more" ref={ref}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!!more}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          className={more ? 'on' : ''}
-          title="More: writing check, Mermaid code"
-          onClick={() => setOpen(!open)}
-        >
-          <span className="tab-icon">
-            <Icon name={more?.icon ?? 'more'} size={18} />
-          </span>
-          <span className="tab-label">
-            {more?.label ?? 'More'}
-            {!!moreCount && <span className="tab-count">{moreCount}</span>}
-          </span>
-        </button>
-        {open && (
-          <div className="menu-list right" role="menu">
-            {MORE_TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="menuitem"
-                className="menu-item"
-                onClick={() => {
-                  setOpen(false);
-                  setTab(t.id);
-                }}
-              >
-                <span className="menu-label">
-                  {t.label}
-                  {!!counts[t.id] && <span className="tab-count">{counts[t.id]}</span>}
-                </span>
-                <span className="menu-note">{t.note}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
     </nav>
+  );
+}
+
+/** The rarely needed things: a new chart, opening a file, and the other views of the chart. */
+function MoreMenu({ writingCount, onNew, onOpen, onView }: { writingCount: number; onNew: () => void; onOpen: () => void; onView: (t: Tab) => void }) {
+  const { open, setOpen, ref } = usePopup();
+  const item = (label: string, note: string, action: () => void, opts: { divided?: boolean; count?: number } = {}) => (
+    <button
+      key={label}
+      type="button"
+      role="menuitem"
+      className={`menu-item${opts.divided ? ' divided' : ''}`}
+      onClick={() => {
+        setOpen(false);
+        action();
+      }}
+    >
+      <span className="menu-label">
+        {label}
+        {!!opts.count && <span className="tab-count">{opts.count}</span>}
+      </span>
+      <span className="menu-note">{note}</span>
+    </button>
+  );
+  return (
+    <div className="menu" ref={ref}>
+      <button type="button" className="ghost icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More: new chart, open a file, other views" onClick={() => setOpen(!open)}>
+        <Icon name="more" size={18} />
+        {writingCount > 0 && <span className="dot-badge" aria-hidden />}
+      </button>
+      {open && (
+        <div className="menu-list" role="menu">
+          {item('New chart', 'Start an empty chart. Undo brings this one back.', onNew)}
+          {item('Open a file…', 'A .md made here, a Mermaid .mmd file, or a .json chart.', onOpen)}
+          {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -637,11 +613,12 @@ function DownloadMenu({
         className="primary"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={busy ? 'Preparing…' : 'Download'}
+        aria-label={busy ? 'Saving…' : 'Save'}
+        title="Save the chart as a file"
         onClick={() => setOpen(!open)}
         disabled={!!busy}
       >
-        <Icon name="download" /> <span className="btn-text">{busy ? 'Preparing…' : 'Download'}</span>
+        <Icon name="download" /> <span className="btn-text">{busy ? 'Saving…' : 'Save'}</span>
       </button>
       {open && (
         <div className="menu-list" role="menu">
