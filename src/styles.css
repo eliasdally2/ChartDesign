@@ -295,15 +295,12 @@ select {
 
 .tabs {
   display: flex;
-  gap: 2px;
+  /* Six tabs: on a narrow pane they wrap onto a second line rather than hide off the edge. */
+  flex-wrap: wrap;
+  gap: 0 2px;
   padding: 8px 14px 0;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
-  display: none;
 }
 .tabs button {
   flex: none;
