@@ -7,10 +7,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:pages": "tsc --noEmit && vite build --outDir docs --emptyOutDir && node -e \"require('fs').writeFileSync('docs/.nojekyll', '')\"",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "node e2e/smoke.cjs"
+    "e2e": "node e2e/smoke.cjs",
+    "e2e:ipad": "node e2e/ipad.cjs"
   },
   "dependencies": {
     "jspdf": "^4.2.1",

@@ -4,9 +4,29 @@ A web app for building simple medical flowcharts without writing Mermaid by hand
 
 You build the chart **row by row** on the left. On the right, the chart is **drawn live**, and you can restyle and retype it there. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
 
-![Builder on the left, live chart on the right](docs/screenshot.png)
+![Builder on the left, live chart on the right](media/screenshot.png)
 
-## Running it
+## Open it in a browser
+
+**https://eliasdally2.github.io/ChartDesign/**
+
+It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device.
+
+The site is served by GitHub Pages from the `docs/` folder. To turn it on once: on GitHub, open the repository's **Settings → Pages**. Under *Build and deployment*, set *Source* to **Deploy from a branch**, pick the branch that holds this code and the **/docs** folder, then **Save**. The address above is live a minute or two later.
+
+After changing the code, rebuild the site with `npm run build:pages` and commit `docs/`.
+
+### On iPad
+
+- **Tap** a box or an arrow to select it; **double-tap** a box to type its text right on the chart.
+- **Pinch** on the chart to zoom it.
+- Drag the line between the two halves to give either side more room. In a narrow Split View window the halves stack, with the editor above the chart.
+- **Download** saves to the *Downloads* folder in the Files app. Safari asks first. From Files, open the `.md` in your Markdown-to-PDF app.
+- **Open** reads a `.md` made here (or a Mermaid file) from Files.
+- *Share → Add to Home Screen* gives it an app icon.
+- The chart you are working on is kept in Safari's storage for this site. Safari can clear that storage for a site you haven't opened for a while (about a week), so keep the `.md` downloads: opening one brings the chart back, ready to edit.
+
+## Running it on your own computer
 
 You need [Node.js](https://nodejs.org) 20 or newer.
 
@@ -45,10 +65,10 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 ### Right half: the live chart
 
 - **Click a box** to change text size, bold or italic, text, fill and border colours, border thickness, and round or square corners. *Use for all boxes* makes that look the default for every box.
-- **Double-click a box** (or press Enter) to edit its text in place. Ctrl/⌘+Enter or Esc finishes.
+- **Double-click (double-tap) a box** (or press Enter) to edit its text in place. Ctrl/⌘+Enter, Esc, or clicking elsewhere finishes.
 - **Click an arrow or its label** to change its type or label, or to delete it.
 - With nothing selected, the toolbar sets chart-wide defaults: box text size, label size, and the width at which box text wraps.
-- Zoom with the buttons in the corner. Boxes cannot be moved.
+- Zoom with the buttons in the corner, by pinching (iPad, trackpad), or with Ctrl+scroll. Boxes cannot be moved.
 - Undo and redo: Ctrl/⌘+Z and Ctrl/⌘+Shift+Z. Delete or Backspace removes the selected box or arrow.
 
 ### Downloads
@@ -102,4 +122,5 @@ src/
 npm test           # unit tests, including randomized checks of the layout rules
 npm run build && npx vite preview --port 4173 &
 npm run e2e        # drives the real app in Chromium (needs Playwright installed)
+npm run e2e:ipad   # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 ```
