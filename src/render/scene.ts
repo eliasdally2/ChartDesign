@@ -3,7 +3,7 @@
  * export (SVG, PNG, PDF, Markdown) draw from the same primitives, so what you
  * see is exactly what you download.
  */
-import { METRICS, type LaidLabel, type Layout } from '../layout/layout';
+import { headSize, type LaidLabel, type Layout } from '../layout/layout';
 import { baselineOffset, FONT_STACK } from '../layout/text';
 
 export type Attrs = Record<string, string | number>;
@@ -33,33 +33,60 @@ export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
   const groups: SceneGroup[] = [];
 
   // Lines first, then arrowheads, so heads sit on top.
-  const lines: Prim[] = layout.segments.map((s) => ({
-    tag: 'line',
-    attrs: {
+  const lines: Prim[] = layout.segments.map((s) => {
+    const w = s.width ?? layout.stroke;
+    const attrs: Attrs = {
       x1: r2(s.x1),
       y1: r2(s.y1),
       x2: r2(s.x2),
       y2: r2(s.y2),
       stroke: s.color,
-      'stroke-width': layout.stroke,
+      'stroke-width': w,
       'stroke-linecap': 'square',
-    },
-  }));
-  const L = METRICS.arrowLen;
-  const W = METRICS.arrowHalfWidth;
+    };
+    if (s.dash === 'dashed') {
+      attrs['stroke-dasharray'] = `${r2(4 * w)} ${r2(2.6 * w)}`;
+      attrs['stroke-linecap'] = 'butt';
+    } else if (s.dash === 'dotted') {
+      attrs['stroke-dasharray'] = `0.01 ${r2(2.4 * w)}`;
+      attrs['stroke-linecap'] = 'round';
+    }
+    return { tag: 'line', attrs };
+  });
   for (const h of layout.heads) {
-    // Base of the head, behind the tip, along the way it points.
-    const [bx, by] = { down: [0, -L], up: [0, L], right: [-L, 0], left: [L, 0] }[h.dir];
-    const [wx, wy] = h.dir === 'down' || h.dir === 'up' ? [W, 0] : [0, W];
-    const p1 = `${r2(h.x + bx - wx)} ${r2(h.y + by - wy)}`;
-    const p2 = `${r2(h.x + bx + wx)} ${r2(h.y + by + wy)}`;
+    const { len, half, stroke } = headSize(h.shape, h.width);
+    // Unit vector the way the end points, and across it.
+    const [dx, dy] = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] }[h.dir];
+    const [ax, ay] = [dy, dx];
+    if (h.shape === 'bar') {
+      // A flat bar across the line, just short of the box: ⊣
+      const cx = h.x - dx * len;
+      const cy = h.y - dy * len;
+      lines.push({
+        tag: 'line',
+        attrs: {
+          x1: r2(cx - ax * half),
+          y1: r2(cy - ay * half),
+          x2: r2(cx + ax * half),
+          y2: r2(cy + ay * half),
+          stroke: h.color,
+          'stroke-width': r2(stroke),
+          'stroke-linecap': 'butt',
+        },
+      });
+      continue;
+    }
+    const bx = h.x - dx * len;
+    const by = h.y - dy * len;
+    const p1 = `${r2(bx - ax * half)} ${r2(by - ay * half)}`;
+    const p2 = `${r2(bx + ax * half)} ${r2(by + ay * half)}`;
     lines.push({
       tag: 'path',
       attrs: {
         d: `M ${p1} L ${r2(h.x)} ${r2(h.y)} L ${p2} Z`,
         fill: h.color,
         stroke: h.color,
-        'stroke-width': 0.6,
+        'stroke-width': stroke,
         'stroke-linejoin': 'miter',
       },
     });

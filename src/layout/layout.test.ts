@@ -20,6 +20,7 @@ import { ARROW_COLORS, type Arrow, type Chart } from '../model/types';
 import { randomDag, randomFull, randomTree } from '../test/randomCharts';
 import { computeLayout, METRICS, unionSegments, type Layout } from './layout';
 import { approxMeasure } from './text';
+import { buildScene } from '../render/scene';
 
 const lay = (c: Chart) => computeLayout(c, approxMeasure);
 
@@ -660,5 +661,85 @@ describe('row insertion and removal', () => {
   it('joins the rows around a removed row', () => {
     expect(edges(removeRow(chain(), 1))).toEqual(['A->C:positive:more']);
     expect(edges(removeBox(chain(), 'n2'))).toEqual(['A->C:positive:more']);
+  });
+});
+
+describe('arrow ends and line styles', () => {
+  const tipAt = (L: Layout, id: string) => L.arrows.find((a) => a.id === id)!.points.at(-1)!;
+  const headAt = (L: Layout, p: { x: number; y: number }) =>
+    L.heads.find((h) => Math.abs(h.x - p.x) < 1e-6 && Math.abs(h.y - p.y) < 1e-6)!;
+
+  it('ends an inhibiting (red) arrow in a flat bar, others in an arrowhead', () => {
+    let c = mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]);
+    c = updateArrow(c, 'A>B', { kind: 'negative' });
+    c = updateArrow(c, 'A>C', { kind: 'positive' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(headAt(L, tipAt(L, 'A>B'))).toMatchObject({ shape: 'bar', color: ARROW_COLORS.negative });
+    expect(headAt(L, tipAt(L, 'A>C'))).toMatchObject({ shape: 'arrow', color: ARROW_COLORS.positive });
+    // The red line runs up to the bar, closer to the box than an arrowhead's base.
+    const lineEnd = (id: string) => {
+      const tip = tipAt(L, id);
+      return Math.max(...L.segments.filter((s) => s.x1 === s.x2 && Math.abs(s.x1 - tip.x) < 1e-6).map((s) => Math.max(s.y1, s.y2)));
+    };
+    const B = tipAt(L, 'A>B');
+    expect(B.y - lineEnd('A>B')).toBeLessThan(METRICS.arrowLen / 2);
+    expect(tipAt(L, 'A>C').y - lineEnd('A>C')).toBeCloseTo(METRICS.arrowLen, 6);
+    // The bar is drawn across the line, short of the box.
+    const scene = buildScene(L);
+    const bar = scene.groups[0].prims.find(
+      (p) => p.tag === 'line' && p.attrs.y1 === p.attrs.y2 && p.attrs.stroke === ARROW_COLORS.negative && Number(p.attrs.x2) - Number(p.attrs.x1) > 10,
+    );
+    expect(bar).toBeDefined();
+    expect(Number(bar!.attrs.y1)).toBeLessThan(B.y);
+    // An upward red arrow and a red label box arrow end in bars too.
+    let u = updateArrow(c, 'A>B', { up: true });
+    u = addSideBox(u, 'A>C', 'Note').chart;
+    u = { ...u, sideBoxes: u.sideBoxes!.map((s) => ({ ...s, kind: 'negative' as const })) };
+    const U = lay(u);
+    expect(U.heads.find((h) => h.dir === 'up')!.shape).toBe('bar');
+    expect(headAt(U, U.pointers[0].points[1]).shape).toBe('bar');
+  });
+
+  it('shares one black arrowhead where red and green arrows meet, and a red joined line ends in a bar', () => {
+    let c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    c = updateArrow(c, 'A>C', { kind: 'negative' });
+    c = updateArrow(c, 'B>C', { kind: 'positive' });
+    const L = lay(c);
+    expect(L.heads).toHaveLength(1);
+    expect(L.heads[0]).toMatchObject({ shape: 'arrow', color: ARROW_COLORS.default });
+    const J = lay(updateJoin(c, 'C', { label: '', kind: 'negative' }));
+    expect(J.heads[0]).toMatchObject({ shape: 'bar', color: ARROW_COLORS.negative });
+  });
+
+  it('draws dashed, dotted and thick lines, and a shared stretch only when all agree', () => {
+    let c = mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]);
+    c = updateArrow(c, 'A>B', { line: { dash: 'dashed' } });
+    c = updateArrow(c, 'A>C', { line: { dash: 'dotted', width: 3.6 } });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const segsOf = (id: string) => {
+      const tip = tipAt(L, id);
+      return L.segments.filter((s) => s.x1 === s.x2 && Math.abs(s.x1 - tip.x) < 1e-6);
+    };
+    expect(segsOf('A>B').every((s) => s.dash === 'dashed' && s.width === undefined)).toBe(true);
+    expect(segsOf('A>C').every((s) => s.dash === 'dotted' && s.width === 3.6)).toBe(true);
+    // The stem out of A is shared by both: they differ, so it is plain.
+    const A = L.boxes.find((b) => b.id === 'A')!;
+    const stem = L.segments.find((s) => s.x1 === s.x2 && Math.abs(s.x1 - A.cx) < 1e-6 && Math.min(s.y1, s.y2) < A.y + A.height + 2)!;
+    expect(stem.dash).toBeUndefined();
+    expect(stem.width).toBeUndefined();
+    // The thick arrow's head is bigger.
+    expect(headAt(L, tipAt(L, 'A>C')).width).toBe(3.6);
+    const prims = buildScene(L).groups[0].prims;
+    expect(prims.some((p) => p.attrs['stroke-dasharray'] && p.attrs['stroke-linecap'] === 'round')).toBe(true);
+    expect(prims.some((p) => p.attrs['stroke-dasharray'] && p.attrs['stroke-linecap'] === 'butt')).toBe(true);
+    // Both dashed: the shared stem is dashed too.
+    const both = updateArrow(c, 'A>C', { line: { dash: 'dashed' } });
+    const B = lay(both);
+    expect(B.segments.every((s) => s.dash === 'dashed')).toBe(true);
+    // Setting the normal look again removes the style.
+    const plain = updateArrow(both, 'A>B', { line: { width: 1.6 } });
+    expect(plain.arrows.find((a) => a.id === 'A>B')!.line).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { indexChart, joinOf, normalize, orderedParents } from './graph';
 import {
+  cleanLine,
   DEFAULT_SETTINGS,
   type Arrow,
   type ArrowKind,
@@ -8,6 +9,7 @@ import {
   type Chart,
   type ChartSettings,
   type JoinLabel,
+  type LineStyle,
   type Row,
   type SideBox,
 } from './types';
@@ -371,10 +373,16 @@ export function addUpArrow(chart: Chart, lowerId: string, upperId: string, kind:
 export function updateArrow(
   chart: Chart,
   arrowId: string,
-  patch: Partial<Pick<Arrow, 'kind' | 'label' | 'from' | 'up'>>,
+  patch: Partial<Pick<Arrow, 'kind' | 'label' | 'from' | 'up' | 'line'>>,
 ): Chart {
   const arrow = chart.arrows.find((a) => a.id === arrowId);
   if (!arrow) return chart;
+  if ('line' in patch) {
+    const line = cleanLine(patch.line);
+    const { line: _drop, ...rest } = patch;
+    const base = { ...chart, arrows: chart.arrows.map((a) => (a.id === arrowId ? withLine(a, line) : a)) };
+    return Object.keys(rest).length ? updateArrow(base, arrowId, rest) : base;
+  }
   const structural = patch.from !== undefined || patch.up !== undefined;
   if (structural) {
     const from = patch.from ?? arrow.from;
@@ -393,6 +401,16 @@ export function updateArrow(
     }),
   };
   return structural ? normalize(next) : next;
+}
+
+function withLine(a: Arrow, line: LineStyle | undefined): Arrow {
+  const { line: _old, ...rest } = a;
+  return line ? { ...rest, line } : rest;
+}
+
+/** Sets an arrow's type and line style together (a preset). */
+export function applyArrowLook(chart: Chart, arrowId: string, kind: ArrowKind, line: LineStyle | undefined): Chart {
+  return updateArrow(chart, arrowId, { kind, line });
 }
 
 export function removeArrow(chart: Chart, arrowId: string): Chart {

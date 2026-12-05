@@ -22,7 +22,7 @@ import {
 } from '../model/ops';
 import { parseTextList, usedTexts } from '../model/textList';
 import type { Arrow, Box, Chart, SideBox } from '../model/types';
-import { boxCaption, DirectionPicker, Icon, KindPicker, TextPicker, type Selection } from './controls';
+import { boxCaption, DirectionPicker, Icon, KindPicker, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -429,6 +429,20 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
           what="label"
           onPick={(t) => {
             apply((c) => updateArrow(c, a.id, { label: t }));
+            selectArrow();
+          }}
+        />
+      </div>
+      <div className="arrow-line">
+        <LineStylePicker
+          kind={a.kind}
+          line={a.line}
+          onPreset={(kind, line) => {
+            apply((c) => updateArrow(c, a.id, { kind, line }));
+            selectArrow();
+          }}
+          onLine={(line) => {
+            apply((c) => updateArrow(c, a.id, { line }));
             selectArrow();
           }}
         />

@@ -20,7 +20,7 @@ import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from '
 const strip = (c: Chart) => ({
   name: c.name,
   rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join }))),
-  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up })),
+  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
     return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}` };
@@ -122,6 +122,26 @@ describe('mermaid', () => {
   a --> b
   linkStyle 1 stroke:red`);
     expect(chart.arrows.map((a) => [a.from, a.to, a.kind])).toEqual([['a', 'b', 'negative']]);
+  });
+
+  it('round-trips dashed, dotted and thick lines, and reads them from plain Mermaid', () => {
+    let c = sampleChart();
+    const [a, b, d] = c.arrows;
+    c = updateArrow(c, a.id, { line: { dash: 'dashed' } });
+    c = updateArrow(c, b.id, { line: { dash: 'dotted', width: 2.6 } });
+    c = updateArrow(c, d.id, { line: { width: 3.6 } });
+    const code = toMermaid(c);
+    expect(code).toContain('-.->');
+    expect(code).toContain('==>');
+    expect(code).toContain('stroke-dasharray:6 4');
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+    const plain = fromMermaid('flowchart TD\n  A -.-> B\n  A ==> C\n  B --> D\n  linkStyle 2 stroke-dasharray:2 3');
+    const line = (to: string) => plain.chart.arrows.find((x) => x.to === to)!.line;
+    expect(line('B')).toEqual({ dash: 'dashed' });
+    expect(line('C')).toEqual({ width: 2.6 });
+    expect(line('D')).toEqual({ dash: 'dotted' });
   });
 
   it('escapes and unescapes text', () => {

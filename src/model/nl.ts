@@ -412,6 +412,8 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
       label: e.label ?? '',
     };
     if (e.dir === 'up') arrow.up = true;
+    // Dashes and thickness are set in the chart, not in the lines.
+    if (was?.line) arrow.line = was.line;
     arrows.push(arrow);
   }
   const ids = new Set(arrows.map((a) => a.id));

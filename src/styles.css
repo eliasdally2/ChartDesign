@@ -1057,3 +1057,26 @@ code {
   padding: 1px 4px;
   border-radius: 4px;
 }
+
+/* ---------- arrow line style ---------- */
+
+.line-style {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.line-style .select-field {
+  min-width: 0;
+}
+.line-style .select-field select {
+  min-width: 0;
+  max-width: 230px;
+}
+.arrow-line .line-style {
+  flex: 1;
+}
+.line-style .seg button {
+  padding: 0 6px;
+}

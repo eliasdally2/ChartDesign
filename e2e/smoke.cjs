@@ -115,6 +115,27 @@ const check = (ok, msg) => {
   await page.keyboard.press('Control+Shift+z');
   check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) > 0, 'redo restores it');
 
+  // A red (inhibiting) arrow ends in a flat bar, not an arrowhead.
+  const redEnds = await page.evaluate(() => ({
+    bars: document.querySelectorAll('.chart-svg line[stroke="#d1242f"][stroke-linecap="butt"]').length,
+    heads: document.querySelectorAll('.chart-svg path[fill="#d1242f"]').length,
+  }));
+  check(redEnds.bars === 1 && redEnds.heads === 0, `a red arrow ends in a flat bar (${JSON.stringify(redEnds)})`);
+  // Line styles: a preset, then a dotted, heavy line.
+  await hit.dispatchEvent('click');
+  const insp = page.locator('.inspector');
+  await insp.getByLabel('Arrow style preset').selectOption({ label: '⊖ Weak / indirect inhibition (dashed)' });
+  check((await page.locator('.chart-svg line[stroke="#d1242f"][stroke-dasharray]').count()) > 0, 'line style: dashed red preset');
+  await insp.getByRole('radio', { name: 'Dotted line' }).click();
+  await insp.getByLabel('Line thickness').selectOption({ label: 'Heavy' });
+  check(
+    (await page.locator('.chart-svg line[stroke="#d1242f"][stroke-linecap="round"][stroke-width="3.6"]').count()) > 0,
+    'line style: dotted and heavy',
+  );
+  check((await insp.getByLabel('Arrow style preset').locator('option:checked').innerText()) === 'Custom', 'line style: shows Custom');
+  await insp.getByLabel('Arrow style preset').selectOption({ label: '⊖ Inhibits (red, flat end)' });
+  check((await page.locator('.chart-svg line[stroke-dasharray]').count()) === 0, 'line style: back to a plain red arrow');
+
   // Arrows pointing up, a feedback loop and a label box.
   await page.getByRole('button', { name: 'Add row' }).click();
   await page.keyboard.type('Response');

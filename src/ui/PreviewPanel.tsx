@@ -21,7 +21,7 @@ import {
 import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { parseTextList, usedTexts } from '../model/textList';
-import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, TextPicker, type Selection } from './controls';
+import { boxCaption, ColorField, DirectionPicker, Icon, KindPicker, LineStylePicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -521,6 +521,12 @@ function Inspector({
         <span className="insp-title">{loop ? 'Loop' : 'Arrow'}</span>
         <DirectionPicker up={!!arrow.up} onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))} />
         <KindPicker value={arrow.kind} onChange={(kind) => apply((c) => updateArrow(c, arrow.id, { kind }))} />
+        <LineStylePicker
+          kind={arrow.kind}
+          line={arrow.line}
+          onPreset={(kind, line) => apply((c) => updateArrow(c, arrow.id, { kind, line }))}
+          onLine={(line) => apply((c) => updateArrow(c, arrow.id, { line }))}
+        />
         <input
           className="label-input wide"
           value={arrow.label}

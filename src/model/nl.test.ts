@@ -160,12 +160,13 @@ describe('building over an existing chart', () => {
     base = updateBoxStyle(base, uptake.id, { bold: true });
     const arrow = base.arrows.find((a) => a.to === uptake.id)!;
     base = addSideBox(base, arrow.id, 'Muscle and fat').chart;
+    base = updateArrow(base, arrow.id, { line: { dash: 'dashed', width: 2.6 } });
 
     const next = build('insulin → glucose uptake\nInsulin → (inhibit) Liver\nGlucose uptake → Blood glucose falls', {}, base).chart!;
     const box = next.rows[1].boxes.find((b) => b.id === uptake.id)!;
     expect(box).toMatchObject({ style: { bold: true }, text: 'glucose uptake' });
-    // "(stimulate: GLUT4)" taken off the line: a plain arrow again, same id and label box.
-    expect(next.arrows.find((a) => a.id === arrow.id)).toMatchObject({ kind: 'default', label: '' });
+    // "(stimulate: GLUT4)" taken off the line: a plain arrow again, same id, line style and label box.
+    expect(next.arrows.find((a) => a.id === arrow.id)).toMatchObject({ kind: 'default', label: '', line: { dash: 'dashed', width: 2.6 } });
     expect(next.sideBoxes).toHaveLength(1);
     expect(arrows(next)).toContain('insulin ↓ Liver ⊖');
   });

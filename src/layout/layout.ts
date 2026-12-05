@@ -28,7 +28,10 @@ import {
   type ArrowKind,
   type BoxStyle,
   type Chart,
+  type LineDash,
+  type LineStyle,
   type SideBox,
+  LINE_WIDTH,
 } from '../model/types';
 import { balancedWidth, LINE_HEIGHT, wrapText, type FontSpec, type Measure } from './text';
 
@@ -44,7 +47,11 @@ export const METRICS = {
   symbolGap: 5,
   arrowLen: 9,
   arrowHalfWidth: 4.5,
-  stroke: 1.6,
+  /** Half the length of the flat bar that ends an inhibiting (red) arrow. */
+  barHalf: 7,
+  /** Space between that bar and the box. */
+  barGap: 1.2,
+  stroke: LINE_WIDTH,
   minRowGap: 56,
   s1Min: 18,
   s2Min: 28,
@@ -129,6 +136,8 @@ export interface LaidArrow {
   /** Skips rows, so it is drawn around the outside of the chart. */
   loop?: boolean;
   label?: LaidLabel;
+  /** Dashes and thickness, when not a plain line. */
+  line?: LineStyle;
 }
 
 /** The short arrow from a label box to its label. */
@@ -159,16 +168,35 @@ export interface LineSeg {
   x2: number;
   y2: number;
   color: string;
+  /** Dashed or dotted; solid when absent. */
+  dash?: LineDash;
+  /** Thickness, when not the normal one. */
+  width?: number;
 }
 
 export type HeadDir = 'down' | 'up' | 'left' | 'right';
 
 export interface ArrowHead {
-  /** The tip. */
+  /** The tip (where the line would touch the box). */
   x: number;
   y: number;
   dir: HeadDir;
   color: string;
+  /** An arrowhead, or the flat bar ⊣ that ends an inhibiting arrow. */
+  shape: 'arrow' | 'bar';
+  /** Thickness of the line it ends. */
+  width: number;
+}
+
+/** Size of an end: arrowheads and bars grow with the line's thickness. */
+export function headSize(shape: 'arrow' | 'bar', width: number) {
+  const extra = Math.max(0, width - LINE_WIDTH);
+  if (shape === 'bar') {
+    const stroke = Math.max(2.4, width + 0.8);
+    // The line stops at the middle of the bar.
+    return { len: M.barGap + stroke / 2, half: M.barHalf + extra, stroke };
+  }
+  return { len: M.arrowLen + extra * 1.6, half: M.arrowHalfWidth + extra, stroke: 0.6 };
 }
 
 export interface Layout {
@@ -771,6 +799,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
         ];
       }
       const laid: LaidArrow = { id: a.id, from: a.from, to: a.to, kind: a.kind, color: ARROW_COLORS[a.kind], points };
+      if (a.line) laid.line = a.line;
       if (a.up) {
         points.reverse();
         laid.up = true;
@@ -800,6 +829,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
         { x: head.cx, y: topOf(head) },
       ],
       ...(l.arrow.up ? { up: true } : {}),
+      ...(l.arrow.line ? { line: l.arrow.line } : {}),
       loop: true,
     });
   }
@@ -878,8 +908,8 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   /* ---------- 11. lines: draw shared stretches once ---------- */
   // A green or red joined line takes its colour, arrowhead included.
   const recolour = joins.filter((j) => j.kind !== 'default');
-  const segments = [...unionSegments(arrows, recolour), ...unionSegments(pointers)];
   const heads = headsOf([...arrows, ...pointers], recolour);
+  const segments = [...unionSegments(arrows, recolour, heads), ...unionSegments(pointers, [], heads)];
 
   const width = Math.ceil(maxX - minX + 2 * M.margin);
   return {
@@ -1051,51 +1081,63 @@ function centreMergeChildren(
 interface Path {
   kind: ArrowKind;
   points: Pt[];
+  line?: LineStyle;
 }
 
-/** A vertical stretch drawn in a colour of its own: `points` top or bottom first. */
+/** A vertical stretch drawn in a colour of its own: `points` top or bottom first, ending at the tip. */
 interface Recolour {
+  kind: ArrowKind;
   color: string;
   points: [Pt, Pt];
 }
+
+const styleKey = (line: LineStyle | undefined) => `${line?.dash ?? ''}|${line?.width ?? LINE_WIDTH}`;
+const near = (p: Pt, q: Pt) => Math.abs(p.x - q.x) < 0.01 && Math.abs(p.y - q.y) < 0.01;
 
 /**
  * Splits all arrow polylines into horizontal and vertical runs, overlays them,
  * and returns each stretch once. A stretch shared by arrows of different
  * kinds is drawn black; otherwise it takes its arrows' colour. A stretch
- * inside one of `recolour` takes that colour instead.
+ * inside one of `recolour` takes that colour instead. A shared stretch is
+ * dashed or thick only when every arrow on it is. Each line stops where the
+ * end (`heads`) at its tip starts.
  */
-export function unionSegments(paths: Path[], recolour: Recolour[] = []): LineSeg[] {
+export function unionSegments(paths: Path[], recolour: Recolour[] = [], heads: ArrowHead[] = []): LineSeg[] {
   interface Iv {
     a: number;
     b: number;
     kind: ArrowKind;
+    style: string;
   }
   const vert = new Map<string, { at: number; ivs: Iv[] }>();
   const horiz = new Map<string, { at: number; ivs: Iv[] }>();
-  const push = (map: typeof vert, at: number, a: number, b: number, kind: ArrowKind) => {
+  const push = (map: typeof vert, at: number, a: number, b: number, kind: ArrowKind, style: string) => {
     if (Math.abs(b - a) < 0.01) return;
     const key = at.toFixed(2);
     const e = map.get(key) ?? { at, ivs: [] };
-    e.ivs.push({ a: Math.min(a, b), b: Math.max(a, b), kind });
+    e.ivs.push({ a: Math.min(a, b), b: Math.max(a, b), kind, style });
     map.set(key, e);
   };
+  const lineOf = new Map<string, LineStyle | undefined>();
   for (const path of paths) {
     const pts = path.points.map((p) => ({ ...p }));
-    // Stop the line where the arrowhead starts.
+    // Stop the line where the arrowhead (or bar) starts.
     const tip = pts[pts.length - 1];
     const prev = pts[pts.length - 2];
     const len = Math.hypot(tip.x - prev.x, tip.y - prev.y);
     if (len > 0) {
-      const cut = Math.min(M.arrowLen, len);
+      const h = heads.find((e) => near(e, tip));
+      const cut = Math.min(h ? headSize(h.shape, h.width).len : M.arrowLen, len);
       tip.x -= ((tip.x - prev.x) / len) * cut;
       tip.y -= ((tip.y - prev.y) / len) * cut;
     }
+    const style = styleKey(path.line);
+    lineOf.set(style, path.line);
     for (let i = 0; i + 1 < pts.length; i++) {
       const p = pts[i];
       const q = pts[i + 1];
-      if (Math.abs(p.x - q.x) < 0.01) push(vert, p.x, p.y, q.y, path.kind);
-      else if (Math.abs(p.y - q.y) < 0.01) push(horiz, p.y, p.x, q.x, path.kind);
+      if (Math.abs(p.x - q.x) < 0.01) push(vert, p.x, p.y, q.y, path.kind, style);
+      else if (Math.abs(p.y - q.y) < 0.01) push(horiz, p.y, p.x, q.x, path.kind, style);
     }
   }
   const out: LineSeg[] = [];
@@ -1107,20 +1149,23 @@ export function unionSegments(paths: Path[], recolour: Recolour[] = []): LineSeg
             .map((r) => ({ a: Math.min(r.points[0].y, r.points[1].y), b: Math.max(r.points[0].y, r.points[1].y), color: r.color }))
         : [];
       const cuts = [...new Set([...ivs, ...own].flatMap((iv) => [iv.a, iv.b]))].sort((p, q) => p - q);
-      let cur: { a: number; b: number; color: string } | null = null;
+      let cur: { a: number; b: number; color: string; style: string } | null = null;
       const flush = () => {
         if (!cur) return;
-        out.push(
-          vertical
-            ? { x1: at, y1: cur.a, x2: at, y2: cur.b, color: cur.color }
-            : { x1: cur.a, y1: at, x2: cur.b, y2: at, color: cur.color },
-        );
+        const seg: LineSeg = vertical
+          ? { x1: at, y1: cur.a, x2: at, y2: cur.b, color: cur.color }
+          : { x1: cur.a, y1: at, x2: cur.b, y2: at, color: cur.color };
+        const line = lineOf.get(cur.style);
+        if (line?.dash) seg.dash = line.dash;
+        if (line?.width !== undefined && Math.abs(line.width - LINE_WIDTH) > 0.01) seg.width = line.width;
+        out.push(seg);
         cur = null;
       };
       for (let i = 0; i + 1 < cuts.length; i++) {
         const u = cuts[i];
         const v = cuts[i + 1];
-        const kinds = new Set(ivs.filter((iv) => iv.a <= u + 0.01 && iv.b >= v - 0.01).map((iv) => iv.kind));
+        const here = ivs.filter((iv) => iv.a <= u + 0.01 && iv.b >= v - 0.01);
+        const kinds = new Set(here.map((iv) => iv.kind));
         if (kinds.size === 0) {
           flush();
           continue;
@@ -1128,10 +1173,12 @@ export function unionSegments(paths: Path[], recolour: Recolour[] = []): LineSeg
         const color =
           own.find((o) => o.a <= u + 0.01 && o.b >= v - 0.01)?.color ??
           (kinds.size === 1 ? ARROW_COLORS[[...kinds][0]] : ARROW_COLORS.default);
-        if (cur && cur.color === color && Math.abs(cur.b - u) < 0.01) cur.b = v;
+        const styles = new Set(here.map((iv) => iv.style));
+        const style = styles.size === 1 ? [...styles][0] : styleKey(undefined);
+        if (cur && cur.color === color && cur.style === style && Math.abs(cur.b - u) < 0.01) cur.b = v;
         else {
           flush();
-          cur = { a: u, b: v, color };
+          cur = { a: u, b: v, color, style };
         }
       }
       flush();
@@ -1143,29 +1190,36 @@ export function unionSegments(paths: Path[], recolour: Recolour[] = []): LineSeg
 }
 
 /**
- * One arrowhead per tip, pointing the way the line's last stretch runs.
- * Arrows of different kinds meeting at one tip share a black head, unless the
- * tip ends a recoloured stretch.
+ * One end per tip, facing the way the line's last stretch runs: a flat bar
+ * when every arrow there inhibits (red), otherwise an arrowhead. Arrows of
+ * different kinds meeting at one tip share a black head, unless the tip ends
+ * a recoloured stretch, which sets the colour and the end.
  */
 export function headsOf(paths: Path[], recolour: Recolour[] = []): ArrowHead[] {
-  const map = new Map<string, { x: number; y: number; dir: HeadDir; kinds: Set<ArrowKind> }>();
+  const map = new Map<string, { x: number; y: number; dir: HeadDir; kinds: Set<ArrowKind>; widths: number[] }>();
   for (const p of paths) {
     const tip = p.points[p.points.length - 1];
     const prev = p.points[p.points.length - 2];
     const dir: HeadDir =
       Math.abs(tip.x - prev.x) < 0.01 ? (tip.y > prev.y ? 'down' : 'up') : tip.x > prev.x ? 'right' : 'left';
     const key = `${tip.x.toFixed(1)}|${tip.y.toFixed(1)}|${dir}`;
-    const e = map.get(key) ?? { x: tip.x, y: tip.y, dir, kinds: new Set<ArrowKind>() };
+    const e = map.get(key) ?? { x: tip.x, y: tip.y, dir, kinds: new Set<ArrowKind>(), widths: [] };
     e.kinds.add(p.kind);
+    e.widths.push(p.line?.width ?? LINE_WIDTH);
     map.set(key, e);
   }
-  const near = (p: Pt, q: Pt) => Math.abs(p.x - q.x) < 0.01 && Math.abs(p.y - q.y) < 0.01;
-  return [...map.values()].map((e) => ({
-    x: e.x,
-    y: e.y,
-    dir: e.dir,
-    color:
-      recolour.find((r) => near(r.points[1], e))?.color ??
-      (e.kinds.size === 1 ? ARROW_COLORS[[...e.kinds][0]] : ARROW_COLORS.default),
-  }));
+  return [...map.values()].map((e) => {
+    const re = recolour.find((r) => near(r.points[1], e));
+    const kind: ArrowKind = re ? re.kind : e.kinds.size === 1 ? [...e.kinds][0] : 'default';
+    // Arrows of mixed thickness share the normal one.
+    const width = e.widths.every((w) => Math.abs(w - e.widths[0]) < 0.01) ? e.widths[0] : LINE_WIDTH;
+    return {
+      x: e.x,
+      y: e.y,
+      dir: e.dir,
+      color: re?.color ?? ARROW_COLORS[kind],
+      shape: kind === 'negative' ? 'bar' : 'arrow',
+      width,
+    };
+  });
 }

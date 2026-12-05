@@ -17,13 +17,16 @@ import { normalize } from '../model/graph';
 import { readNaturalText } from '../model/nl';
 import {
   ARROW_COLORS,
+  cleanLine,
   DEFAULT_SETTINGS,
+  LINE_WIDTH,
   type Arrow,
   type ArrowKind,
   type Box,
   type BoxStyle,
   type Chart,
   type ChartSettings,
+  type LineStyle,
   type NaturalText,
   type SideBox,
 } from '../model/types';
@@ -101,9 +104,11 @@ export function toMermaid(chart: Chart): string {
   }
   c.arrows.forEach((a) => {
     const label = arrowLabelText(a);
-    // Written the way the arrow points.
+    // Written the way the arrow points: dashed and dotted lines as Mermaid's
+    // dotted link, thick ones as its thick link.
     const [tail, tip] = a.up ? [a.to, a.from] : [a.from, a.to];
-    out.push(label ? `    ${tail} -->|"${escapeMermaidText(label)}"| ${tip}` : `    ${tail} --> ${tip}`);
+    const link = a.line?.dash ? '-.->' : (a.line?.width ?? LINE_WIDTH) > 2 ? '==>' : '-->';
+    out.push(label ? `    ${tail} ${link}|"${escapeMermaidText(label)}"| ${tip}` : `    ${tail} ${link} ${tip}`);
   });
   for (const s of sides) out.push(`    ${arrowById.get(s.arrowId)!.from} ~~~ ${s.id}`);
 
@@ -115,7 +120,8 @@ export function toMermaid(chart: Chart): string {
   }
   c.arrows.forEach((a, i) => {
     const color = ARROW_COLORS[a.kind];
-    out.push(`    linkStyle ${i} stroke:${color},color:${color},stroke-width:1.6px`);
+    const dash = a.line?.dash === 'dashed' ? ',stroke-dasharray:6 4' : a.line?.dash === 'dotted' ? ',stroke-dasharray:1 4' : '';
+    out.push(`    linkStyle ${i} stroke:${color},color:${color},stroke-width:${a.line?.width ?? LINE_WIDTH}px${dash}`);
   });
   return out.join('\n') + '\n';
 }
@@ -170,6 +176,9 @@ interface RawEdge {
   label: string;
   /** Position among all arrows in the source (what linkStyle counts). */
   index: number;
+  /** Written as a dotted (`-.->`) or thick (`==>`) link. */
+  dotted?: boolean;
+  thick?: boolean;
 }
 
 /** Splits on commas that are not inside parentheses (so rgb(1,2,3) survives). */
@@ -322,7 +331,16 @@ function parseNode(cur: Cursor): { id: string; text?: string; shape?: 'rect' | '
 const LINK_RE = /^(<?)(-{2,}>|-{3,}|={2,}>|={3,}|-\.+->|-\.+-|--[xo]|==[xo]|~~~)/;
 const TEXT_LINK_RE = /^(--|==|-\.)\s*([^>\-=].*?)\s*(-{2,}>|-{3,}|={2,}>|={3,}|\.+->|\.+-)/;
 
-function parseLink(cur: Cursor): { label: string; invisible?: boolean } | null {
+interface Link {
+  label: string;
+  invisible?: boolean;
+  dotted?: boolean;
+  thick?: boolean;
+}
+
+const linkKind = (token: string) => ({ dotted: token.startsWith('-.') || token.startsWith('.'), thick: token.startsWith('=') });
+
+function parseLink(cur: Cursor): Link | null {
   cur.ws();
   const rest = cur.s.slice(cur.i);
   const edgeId = /^[\w-]+@(?=[-=.~<])/.exec(rest);
@@ -340,12 +358,12 @@ function parseLink(cur: Cursor): { label: string; invisible?: boolean } | null {
         cur.i = end + 1;
       }
     }
-    return { label: unescapeMermaidText(label.replace(/^"(.*)"$/s, '$1')), invisible: m[2] === '~~~' };
+    return { label: unescapeMermaidText(label.replace(/^"(.*)"$/s, '$1')), invisible: m[2] === '~~~', ...linkKind(m[2]) };
   }
   m = TEXT_LINK_RE.exec(body);
   if (m) {
     cur.i += skip + m[0].length;
-    return { label: unescapeMermaidText(m[2].trim().replace(/^"(.*)"$/s, '$1')) };
+    return { label: unescapeMermaidText(m[2].trim().replace(/^"(.*)"$/s, '$1')), ...linkKind(m[1]) };
   }
   return null;
 }
@@ -389,6 +407,8 @@ export function fromMermaid(src: string): ImportResult {
   let linkCount = 0;
   const classDefs = new Map<string, Partial<BoxStyle>>();
   const linkColors = new Map<number | 'default', string>();
+  /** Dashes and thickness set by `linkStyle` (null dash: set solid). */
+  const linkLines = new Map<number | 'default', { dash?: LineStyle['dash'] | null; width?: number }>();
   let sawHeader = false;
   let warnedSubgraph = false;
 
@@ -441,9 +461,14 @@ export function fromMermaid(src: string): ImportResult {
       }
       if ((m = /^linkStyle\s+([\d,\s]+|default)\s+(.*)$/.exec(stmt))) {
         const stroke = /(?:^|,)\s*stroke\s*:\s*([^,;]+)/.exec(m[2])?.[1];
-        if (stroke) {
-          if (m[1].trim() === 'default') linkColors.set('default', stroke);
-          else for (const n of m[1].split(',')) linkColors.set(Number(n.trim()), stroke);
+        const keys: (number | 'default')[] = m[1].trim() === 'default' ? ['default'] : m[1].split(',').map((n) => Number(n.trim()));
+        if (stroke) for (const k of keys) linkColors.set(k, stroke);
+        const width = parseFloat(/(?:^|,)\s*stroke-width\s*:\s*([^,;]+)/.exec(m[2])?.[1] ?? '');
+        const dashes = /(?:^|,)\s*stroke-dasharray\s*:\s*([^,;]+)/.exec(m[2])?.[1].trim();
+        if (Number.isFinite(width) || dashes) {
+          const first = dashes ? parseFloat(dashes) : NaN;
+          const dash = dashes === undefined ? undefined : !first || dashes === 'none' ? null : first <= 2 ? 'dotted' : 'dashed';
+          for (const k of keys) linkLines.set(k, { ...(dash !== undefined ? { dash } : {}), ...(Number.isFinite(width) ? { width } : {}) });
         }
         continue;
       }
@@ -488,7 +513,7 @@ export function fromMermaid(src: string): ImportResult {
         for (const f of left) {
           for (const t of right) {
             const index = linkCount++;
-            if (!link.invisible) edges.push({ from: f, to: t, label: link.label, index });
+            if (!link.invisible) edges.push({ from: f, to: t, label: link.label, index, dotted: link.dotted, thick: link.thick });
           }
         }
         left = right;
@@ -579,7 +604,12 @@ export function fromMermaid(src: string): ImportResult {
     } else {
       kind = colourKind(linkColors.get(e.index) ?? linkColors.get('default')) ?? 'default';
     }
-    arrows.push({ id: `e${arrows.length + 1}`, from, to, kind, label, ...(up ? { up: true } : {}) });
+    // The link's own look, then any linkStyle.
+    const set = linkLines.get(e.index) ?? linkLines.get('default');
+    const dash = set?.dash === undefined ? (e.dotted ? 'dashed' : undefined) : (set.dash ?? undefined);
+    const width = set?.width ?? (e.thick ? 2.6 : undefined);
+    const line = cleanLine({ dash, width });
+    arrows.push({ id: `e${arrows.length + 1}`, from, to, kind, label, ...(up ? { up: true } : {}), ...(line ? { line } : {}) });
   });
   if (dropped) {
     warnings.push(

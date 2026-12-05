@@ -1,5 +1,15 @@
 import type { ReactNode } from 'react';
-import { ARROW_COLORS, type ArrowKind, type Box } from '../model/types';
+import {
+  ARROW_COLORS,
+  ARROW_PRESETS,
+  LINE_WIDTH,
+  LINE_WIDTHS,
+  presetOf,
+  type ArrowKind,
+  type Box,
+  type LineDash,
+  type LineStyle,
+} from '../model/types';
 
 /** A box, an arrow, or the joined line into a box (by the box's id). */
 export type Selection = { type: 'box'; id: string } | { type: 'arrow'; id: string } | { type: 'join'; id: string } | null;
@@ -17,7 +27,7 @@ export function KindPicker({
   const opts: { kind: ArrowKind; label: ReactNode; title: string }[] = [
     { kind: 'default', label: <ArrowGlyph color={ARROW_COLORS.default} />, title: 'Black arrow' },
     { kind: 'positive', label: <span style={{ color: ARROW_COLORS.positive }}>⊕</span>, title: 'Green arrow with ⊕' },
-    { kind: 'negative', label: <span style={{ color: ARROW_COLORS.negative }}>⊖</span>, title: 'Red arrow with ⊖' },
+    { kind: 'negative', label: <span style={{ color: ARROW_COLORS.negative }}>⊖</span>, title: 'Red inhibiting arrow with ⊖, ending in a flat bar' },
   ];
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
@@ -35,6 +45,91 @@ export function KindPicker({
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * An arrow's look: a ready-made preset (type and line together), or the line
+ * on its own, solid, dashed or dotted, and how thick.
+ */
+export function LineStylePicker({
+  kind,
+  line,
+  onPreset,
+  onLine,
+}: {
+  kind: ArrowKind;
+  line: LineStyle | undefined;
+  onPreset: (kind: ArrowKind, line: LineStyle) => void;
+  onLine: (line: LineStyle) => void;
+}) {
+  const preset = presetOf(kind, line);
+  const dash = line?.dash;
+  const width = line?.width ?? LINE_WIDTH;
+  const dashes: { dash: LineDash | undefined; title: string; da?: string }[] = [
+    { dash: undefined, title: 'Solid line' },
+    { dash: 'dashed', title: 'Dashed line', da: '4 2.5' },
+    { dash: 'dotted', title: 'Dotted line', da: '0.1 3' },
+  ];
+  return (
+    <div className="line-style">
+      <label className="select-field" title="Ready-made arrow looks">
+        <span className="field-label">Style</span>
+        <select
+          aria-label="Arrow style preset"
+          value={preset?.id ?? ''}
+          onChange={(e) => {
+            const p = ARROW_PRESETS.find((x) => x.id === e.target.value);
+            if (p) onPreset(p.kind, p.line);
+          }}
+        >
+          {!preset && <option value="">Custom</option>}
+          {ARROW_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="seg" role="radiogroup" aria-label="Line pattern">
+        {dashes.map((d) => (
+          <button
+            key={d.title}
+            type="button"
+            role="radio"
+            aria-checked={dash === d.dash}
+            className={dash === d.dash ? 'on' : ''}
+            title={d.title}
+            aria-label={d.title}
+            onClick={() => onLine({ ...line, dash: d.dash })}
+          >
+            <svg width="22" height="10" viewBox="0 0 22 10" aria-hidden>
+              <line
+                x1="2"
+                y1="5"
+                x2="20"
+                y2="5"
+                stroke={ARROW_COLORS[kind]}
+                strokeWidth="2"
+                strokeDasharray={d.da}
+                strokeLinecap={d.dash === 'dotted' ? 'round' : 'butt'}
+              />
+            </svg>
+          </button>
+        ))}
+      </div>
+      <label className="select-field" title="How thick the line is">
+        <span className="field-label">Width</span>
+        <select aria-label="Line thickness" value={String(width)} onChange={(e) => onLine({ ...line, width: Number(e.target.value) })}>
+          {!LINE_WIDTHS.some((w) => Math.abs(w.width - width) < 0.01) && <option value={String(width)}>{width}px</option>}
+          {LINE_WIDTHS.map((w) => (
+            <option key={w.width} value={String(w.width)}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

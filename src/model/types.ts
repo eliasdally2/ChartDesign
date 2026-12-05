@@ -58,6 +58,67 @@ export interface Arrow {
   label: string;
   /** The arrow points up, from `to` to `from`. */
   up?: boolean;
+  /** Dashes and thickness; a plain solid line when absent. */
+  line?: LineStyle;
+}
+
+export type LineDash = 'dashed' | 'dotted';
+
+export interface LineStyle {
+  /** Dashed or dotted; solid when absent. */
+  dash?: LineDash;
+  /** Thickness in px; the normal thickness when absent. */
+  width?: number;
+}
+
+/** The normal thickness of an arrow's line. */
+export const LINE_WIDTH = 1.6;
+
+export const LINE_WIDTHS: { width: number; label: string }[] = [
+  { width: 1, label: 'Thin' },
+  { width: LINE_WIDTH, label: 'Normal' },
+  { width: 2.6, label: 'Thick' },
+  { width: 3.6, label: 'Heavy' },
+];
+
+/** Ready-made arrow looks: a type plus a line style. */
+export interface ArrowPreset {
+  id: string;
+  label: string;
+  kind: ArrowKind;
+  line: LineStyle;
+}
+
+export const ARROW_PRESETS: ArrowPreset[] = [
+  { id: 'black', label: 'Black', kind: 'default', line: {} },
+  { id: 'green', label: '⊕ Stimulates (green)', kind: 'positive', line: {} },
+  { id: 'red', label: '⊖ Inhibits (red, flat end)', kind: 'negative', line: {} },
+  { id: 'main', label: 'Main pathway (thick)', kind: 'default', line: { width: 2.6 } },
+  { id: 'strong-pos', label: '⊕ Strong stimulation (thick)', kind: 'positive', line: { width: 2.6 } },
+  { id: 'strong-neg', label: '⊖ Strong inhibition (thick)', kind: 'negative', line: { width: 2.6 } },
+  { id: 'indirect', label: 'Indirect (dashed)', kind: 'default', line: { dash: 'dashed' } },
+  { id: 'weak-pos', label: '⊕ Weak / indirect stimulation (dashed)', kind: 'positive', line: { dash: 'dashed' } },
+  { id: 'weak-neg', label: '⊖ Weak / indirect inhibition (dashed)', kind: 'negative', line: { dash: 'dashed' } },
+  { id: 'possible', label: 'Possible / proposed (dotted)', kind: 'default', line: { dash: 'dotted' } },
+];
+
+/** A line style with nothing default in it, or undefined when it is all default. */
+export function cleanLine(line: LineStyle | undefined): LineStyle | undefined {
+  if (!line) return undefined;
+  const out: LineStyle = {};
+  if (line.dash === 'dashed' || line.dash === 'dotted') out.dash = line.dash;
+  if (typeof line.width === 'number' && Number.isFinite(line.width) && line.width > 0 && Math.abs(line.width - LINE_WIDTH) > 0.01) {
+    out.width = Math.min(8, line.width);
+  }
+  return out.dash || out.width ? out : undefined;
+}
+
+export const sameLine = (p: LineStyle | undefined, q: LineStyle | undefined) =>
+  (p?.dash ?? '') === (q?.dash ?? '') && Math.abs((p?.width ?? LINE_WIDTH) - (q?.width ?? LINE_WIDTH)) < 0.01;
+
+/** The preset an arrow's look matches, if any. */
+export function presetOf(kind: ArrowKind, line: LineStyle | undefined): ArrowPreset | undefined {
+  return ARROW_PRESETS.find((p) => p.kind === kind && sameLine(p.line, line));
 }
 
 /** A box beside an arrow's label, with a short arrow pointing at the label. */
