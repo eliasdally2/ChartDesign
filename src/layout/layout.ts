@@ -691,6 +691,8 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     };
   });
   const span = (l: Loop) => rowOf(l.arrow.to) - rowOf(l.arrow.from);
+  /** The row a loop's label sits level with: halfway along it. */
+  const loopLabelRow = (a: Arrow) => Math.floor((rowOf(a.from) + rowOf(a.to)) / 2);
   for (const side of ['left', 'right'] as const) {
     const dir = side === 'right' ? 1 : -1;
     const outer = (l: Loop) => dir * Math.max(dir * x.get(l.arrow.from)!, dir * x.get(l.arrow.to)!);
@@ -798,8 +800,19 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     const r = rowOf(p.boxId);
     inPad[r] = Math.max(inPad[r], Math.ceil(p.info.unitHeight + 2 * M.labelPadY));
   }
-  const outBlock = (r: number) => (outCount[r] ? M.loopOutPad + (outCount[r] - 1) * M.trackSpacing + M.loopLanePad : 0);
-  const inBlock = (r: number) => (inCount[r] ? inPad[r] + (inCount[r] - 1) * M.trackSpacing + M.loopLanePad : 0);
+  // A loop's label sits level with the middle of a row; where it (with its
+  // label boxes) is taller than the row, the lanes next to that row run
+  // above and below it, so other loops' lines keep clear.
+  const spill = new Array<number>(nRows).fill(0);
+  for (const l of loops) {
+    if (!l.label) continue;
+    const r = loopLabelRow(l.arrow);
+    spill[r] = Math.max(spill[r], Math.ceil((l.label.unitHeight - rowHeight[r]) / 2 + M.labelPadY));
+  }
+  const outPad = spill.map((sp) => Math.max(M.loopOutPad, sp));
+  spill.forEach((sp, r) => (inPad[r] = Math.max(inPad[r], sp)));
+  const outBlock = (r: number) => (outCount[r] ? outPad[r] + (outCount[r] - 1) * M.trackSpacing + M.loopLanePad : spill[r]);
+  const inBlock = (r: number) => (inCount[r] ? inPad[r] + (inCount[r] - 1) * M.trackSpacing + M.loopLanePad : spill[r]);
   let gapHeight = M.minRowGap;
   gaps.forEach((g, r) => {
     const routed = g.tracks > 0 ? Math.max(M.s1Min, g.s1Need) + (g.tracks - 1) * M.trackSpacing + Math.max(M.s2Min, g.s2Need) : 0;
@@ -808,14 +821,14 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   gapHeight = Math.ceil(gapHeight);
 
   const rowTop: number[] = [];
-  let y = M.margin + (inCount[0] ? inPad[0] + (inCount[0] - 1) * M.trackSpacing : 0);
+  let y = M.margin + (inCount[0] ? inPad[0] + (inCount[0] - 1) * M.trackSpacing : spill[0]);
   chart.rows.forEach((_, r) => {
     rowTop[r] = y;
     y += rowHeight[r] + gapHeight;
   });
   const lastBottom = y - gapHeight;
   const last = nRows - 1;
-  let height = lastBottom + (outCount[last] ? M.loopOutPad + (outCount[last] - 1) * M.trackSpacing : 0) + M.margin;
+  let height = lastBottom + (outCount[last] ? outPad[last] + (outCount[last] - 1) * M.trackSpacing : spill[last]) + M.margin;
 
   /* ---------- 6. boxes ---------- */
   const boxes: LaidBox[] = [];
@@ -891,7 +904,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   for (const l of loops) {
     const tail = laidById.get(l.tail)!;
     const head = laidById.get(l.head)!;
-    const outY = tail.y + tail.height + M.loopOutPad + l.outLane * M.trackSpacing;
+    const outY = tail.y + tail.height + outPad[rowOf(l.tail)] + l.outLane * M.trackSpacing;
     const inY = head.y - inPad[rowOf(l.head)] - l.inLane * M.trackSpacing;
     arrows.push({
       id: l.arrow.id,
@@ -970,7 +983,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   // the loop passes (rows have no lanes running through them).
   for (const l of loops) {
     if (!l.label) continue;
-    const mid = Math.floor((rowOf(l.arrow.from) + rowOf(l.arrow.to)) / 2);
+    const mid = loopLabelRow(l.arrow);
     putUnit(l.label, l.x, rowTop[mid] + rowHeight[mid] / 2, true);
   }
   // Joined just above the box: between the row's last lane and the box.

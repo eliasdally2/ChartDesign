@@ -45,9 +45,11 @@ describe('upward arrows', () => {
     // Not to the same row or a lower one, and not twice.
     expect(addUpArrow(c, 'B', 'C')).toBe(c);
     expect(addUpArrow(c, 'D', 'A')).toBe(c);
-    // B and C are already joined (B>C), so that pair is refused.
-    expect(addUpArrow(c, 'C', 'B')).toBe(c);
     expect(pairs(c)).toEqual(['A>B', 'B>C', 'C>D', 'A<D']);
+    // B>C points down already: an arrow back up runs around the outside.
+    c = addUpArrow(c, 'C', 'B');
+    expect(pairs(c)).toEqual(['A>B', 'B>C', 'C>D', 'A<D', 'B<C']);
+    expect(addUpArrow(c, 'C', 'B')).toBe(c);
   });
 
   it('turns an arrow between neighbouring rows round, both ways', () => {
@@ -65,8 +67,11 @@ describe('upward arrows', () => {
     // It may move to another higher box, however far up, pointing either way.
     expect(pairs(updateArrow(c, loop.id, { from: 'B' }))).toContain('B<D');
     expect(pairs(updateArrow(chain(), 'C>D', { from: 'A' }))).toContain('A>D');
-    // Not to a box the lower one is already joined to.
-    expect(updateArrow(c, 'C>D', { from: 'A' })).toBe(c);
+    // Not to a box the lower one is already joined to the same way.
+    const both = updateArrow(c, 'C>D', { from: 'A' });
+    expect(pairs(both)).toEqual(['A>B', 'B>C', 'A>D', 'A<D']);
+    expect(updateArrow(both, loop.id, { up: false })).toBe(both);
+    expect(updateArrow(both, 'A>D', { up: true })).toBe(both);
     // Not to its own row or below.
     expect(updateArrow(c, 'C>D', { from: 'D' })).toBe(c);
   });
@@ -86,14 +91,35 @@ describe('upward arrows', () => {
     ]);
     expect(availableHigherBoxes(c, 'B').map((g) => g.boxes.map((b) => b.id))).toEqual([['A2']]);
     expect(availableHigherBoxes(c, 'A')).toEqual([]);
+    // Pointing up, A can still be offered: A>B points down.
+    expect(availableHigherBoxes(c, 'B', true).map((g) => g.boxes.map((b) => b.id))).toEqual([['A', 'A2']]);
   });
 
   it('turns a loop into a neighbouring arrow when the rows between go', () => {
     let c = addUpArrow(chain(), 'C', 'A');
     c = removeRow(c, 1);
-    // The bridge A>C and the loop now join the same two boxes; one arrow stays.
-    expect(c.arrows.filter((a) => a.from === 'A' && a.to === 'C')).toHaveLength(1);
+    // The bridge A>C and the loop now join the same two boxes, one each way;
+    // the one pointing up still runs around the outside.
+    expect(pairs(c).filter((p) => p.startsWith('A'))).toEqual(['A<C', 'A>C']);
+    expect(indexChart(c).loops.map((a) => a.up)).toEqual([true]);
+    c = removeArrow(c, c.arrows.find((a) => a.from === 'A' && !a.up)!.id);
     expect(indexChart(c).loops).toEqual([]);
+  });
+
+  it('keeps one arrow each way between two boxes', () => {
+    let c = addUpArrow(chain(), 'C', 'B', 'negative', 'back');
+    const idx = indexChart(c);
+    // The arrow down stays in the tree; the one back up goes around the outside.
+    expect(idx.incoming.get('C')!.map((a) => a.id)).toEqual(['B>C']);
+    expect(idx.loops.map((a) => a.label)).toEqual(['back']);
+    expect(idx.outgoing.get('C')!.map((a) => a.id)).toEqual(['C>D']);
+    // A second arrow the same way is dropped when the chart is tidied.
+    c = normalize({ ...c, arrows: [...c.arrows, { id: 'dup', from: 'B', to: 'C', kind: 'default', label: '', up: true }] });
+    expect(pairs(c)).toEqual(['A>B', 'B>C', 'C>D', 'B<C']);
+    // Deleting the arrow down brings the arrow up back between the rows.
+    c = removeArrow(c, 'B>C');
+    expect(indexChart(c).loops).toEqual([]);
+    expect(indexChart(c).outgoing.get('B')!.map((a) => a.label)).toEqual(['back']);
   });
 
   it('keeps an upward arrow across an inserted row as a loop', () => {

@@ -173,8 +173,9 @@ interface CardProps {
 function BoxCard(p: CardProps) {
   const { chart, box, rowIndex, apply } = p;
   const textRef = useAutoText(box.text, p.focusBox === box.id, p.onFocused);
-  // Boxes in any higher row that no arrow joins to this one yet.
+  // Boxes in any higher row with no arrow yet down to this one, or up from it.
   const higher = availableHigherBoxes(chart, box.id);
+  const higherUp = availableHigherBoxes(chart, box.id, true);
   // The arrow editors select their own arrow or label box.
   const selectSelf = (target: EventTarget) => {
     if (!p.selfSelected && !(target as Element).closest?.('.arrow-in, .join-in')) p.select({ type: 'box', id: box.id });
@@ -251,8 +252,9 @@ function BoxCard(p: CardProps) {
           {p.arrows.map((a) => (
             <ArrowEditor key={a.id} {...p} arrow={a} />
           ))}
-          {higher.length > 0 && (
+          {(higher.length > 0 || higherUp.length > 0) && (
             <div className="add-arrows">
+              {higher.length > 0 && (
               <select
                 className="add-arrow"
                 value=""
@@ -266,19 +268,22 @@ function BoxCard(p: CardProps) {
                 <option value="">↓ Add arrow from…</option>
                 <UpOptions groups={higher} />
               </select>
+              )}
+              {higherUp.length > 0 && (
               <select
                 className="add-arrow"
                 value=""
                 aria-label="Add an arrow pointing up to a box in a higher row"
-                title="An arrow from this box up to a higher one; past the row above it becomes a loop around the chart"
+                title="An arrow from this box up to a higher one; past the row above, or back beside an arrow down, it runs around the chart"
                 onChange={(e) => {
                   const to = e.target.value;
                   if (to) apply((c) => addUpArrow(c, box.id, to));
                 }}
               >
                 <option value="">↑ Add arrow up to…</option>
-                <UpOptions groups={higher} />
+                <UpOptions groups={higherUp} />
               </select>
+              )}
             </div>
           )}
         </div>
@@ -377,8 +382,8 @@ function UpOptions({ groups }: { groups: { row: number; boxes: Box[] }[] }) {
 /** One arrow into (or up out of) a box: direction, other box, type, label, label box. */
 function ArrowEditor(p: CardProps & { arrow: Arrow }) {
   const { chart, box, rowIndex, apply, arrow: a } = p;
-  // Boxes this arrow could join instead: not already joined to this box by another arrow.
-  const taken = new Set(chart.arrows.filter((x) => x.to === box.id && x.id !== a.id).map((x) => x.from));
+  // Boxes this arrow could join instead: not already joined to this box by another arrow the same way.
+  const taken = new Set(chart.arrows.filter((x) => x.to === box.id && x.id !== a.id && !!x.up === !!a.up).map((x) => x.from));
   const groups = chart.rows
     .slice(0, rowIndex)
     .map((row, r) => ({ row: r, boxes: row.boxes.filter((b) => !taken.has(b.id)) }))
@@ -391,6 +396,7 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
       <div className="arrow-line">
         <DirectionPicker
           up={!!a.up}
+          twoWay={chart.arrows.some((o) => o.id !== a.id && o.from === a.from && o.to === a.to)}
           words={['From', 'To']}
           onChange={(up) => {
             apply((c) => updateArrow(c, a.id, { up }));

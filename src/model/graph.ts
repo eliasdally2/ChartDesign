@@ -14,11 +14,17 @@ export interface ChartIndex {
   /** Arrows to the row below, per box, in chart order. */
   outgoing: Map<string, Arrow[]>;
   /**
-   * Arrows that skip rows, either way (an upward one is a feedback loop).
-   * They are drawn around the outside of the chart.
+   * Arrows that skip rows, either way (an upward one is a feedback loop),
+   * and the upward one of two boxes joined both ways. They are drawn around
+   * the outside of the chart.
    */
   loops: Arrow[];
 }
+
+/** The two boxes an arrow joins, higher first, whichever way it points. */
+const pairKey = (a: Pick<Arrow, 'from' | 'to'>) => `${a.from}->${a.to}`;
+/** An arrow's two boxes and its direction: two boxes have one arrow each way at most. */
+export const arrowKey = (a: Pick<Arrow, 'from' | 'to' | 'up'>) => `${pairKey(a)}${a.up ? ':up' : ''}`;
 
 export function indexChart(chart: Chart): ChartIndex {
   const boxById = new Map<string, Box>();
@@ -36,11 +42,12 @@ export function indexChart(chart: Chart): ChartIndex {
     });
   });
   const loops: Arrow[] = [];
+  const down = new Set(chart.arrows.filter((a) => !a.up).map(pairKey));
   for (const a of chart.arrows) {
     if (!boxById.has(a.from) || !boxById.has(a.to)) continue;
     const span = rowOf.get(a.to)! - rowOf.get(a.from)!;
     if (span < 1) continue;
-    if (span > 1) {
+    if (span > 1 || (a.up && down.has(pairKey(a)))) {
       loops.push(a);
       continue;
     }
@@ -246,7 +253,8 @@ function cleanSideBoxes(sideBoxes: SideBox[], arrowIds: Set<string>): SideBox[] 
 
 /**
  * Removes arrows that point at missing boxes, join two boxes of one row, run
- * backwards (`from` must be the higher box) or repeat a pair of boxes. Label
+ * backwards (`from` must be the higher box) or repeat another arrow (two
+ * boxes have one arrow down and one up at most). Label
  * boxes whose arrow is gone go too (see cleanSideBoxes).
  */
 export function cleanArrows(chart: Chart): Chart {
@@ -256,7 +264,7 @@ export function cleanArrows(chart: Chart): Chart {
     const rf = idx.rowOf.get(a.from);
     const rt = idx.rowOf.get(a.to);
     if (rf === undefined || rt === undefined || rt <= rf) return false;
-    const key = `${a.from}->${a.to}`;
+    const key = arrowKey(a);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

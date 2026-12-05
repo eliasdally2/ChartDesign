@@ -1,4 +1,4 @@
-import { indexChart, joinOf, normalize, orderedParents, sideLevels } from './graph';
+import { arrowKey, indexChart, joinOf, normalize, orderedParents, sideLevels } from './graph';
 import {
   CATEGORY_COLORS,
   cleanLine,
@@ -164,7 +164,7 @@ export function addChildBox(chart: Chart, parentId: string, text = ''): { chart:
 function bridgeOver(chart: Chart, gone: Set<string>): Pick<Chart, 'arrows' | 'sideBoxes'> {
   const idx = indexChart(chart);
   const kept = chart.arrows.filter((a) => !gone.has(a.from) && !gone.has(a.to));
-  const seen = new Set(kept.map((a) => `${a.from}->${a.to}`));
+  const seen = new Set(kept.map(arrowKey));
   const bridges: Arrow[] = [];
   /** A label box follows its arrow onto the first bridge that replaces it. */
   const moved = new Map<string, string>();
@@ -174,7 +174,7 @@ function bridgeOver(chart: Chart, gone: Set<string>): Pick<Chart, 'arrows' | 'si
     const outs = idx.outgoing.get(id)?.filter((a) => !gone.has(a.to)) ?? [];
     for (const i of ins) {
       for (const o of outs) {
-        const key = `${i.from}->${o.to}`;
+        const key = arrowKey({ from: i.from, to: o.to, up: o.up });
         if (seen.has(key)) continue;
         seen.add(key);
         const arrow: Arrow = { id: nextId(next, 'e'), from: i.from, to: o.to, kind: o.kind, label: o.label };
@@ -266,7 +266,7 @@ export function insertRowAbove(chart: Chart, rowIndex: number): { chart: Chart; 
     }
     for (const a of crossing) {
       next = addArrowRaw(next, box.id, a.to, a.kind, a.label);
-      const replaced = next.arrows.find((n) => n.from === box.id && n.to === a.to)!;
+      const replaced = next.arrows.find((n) => n.from === box.id && n.to === a.to && !n.up)!;
       if (next.sideBoxes?.some((s) => s.arrowId === a.id)) {
         next = { ...next, sideBoxes: next.sideBoxes.map((s) => (s.arrowId === a.id ? { ...s, arrowId: replaced.id } : s)) };
       }
@@ -350,7 +350,7 @@ function sameOrder(a: Chart, b: Chart): boolean {
 /* ---------- arrows ---------- */
 
 function addArrowRaw(chart: Chart, from: string, to: string, kind: ArrowKind = 'default', label = ''): Chart {
-  if (chart.arrows.some((a) => a.from === from && a.to === to)) return chart;
+  if (chart.arrows.some((a) => a.from === from && a.to === to && !a.up)) return chart;
   const arrow: Arrow = { id: nextId(chart, 'e'), from, to, kind, label };
   return { ...chart, arrows: [...chart.arrows, arrow] };
 }
@@ -367,20 +367,24 @@ export function addArrow(chart: Chart, from: string, to: string, kind: ArrowKind
   return normalize(addArrowRaw(chart, from, to, kind, label));
 }
 
-/** Adds an arrow pointing up from `lowerId` to `upperId`, which may be any number of rows higher. */
+/**
+ * Adds an arrow pointing up from `lowerId` to `upperId`, which may be any
+ * number of rows higher. Where an arrow already points down between the two,
+ * this one runs back around the outside.
+ */
 export function addUpArrow(chart: Chart, lowerId: string, upperId: string, kind: ArrowKind = 'default', label = ''): Chart {
   const idx = indexChart(chart);
   const rl = idx.rowOf.get(lowerId);
   const ru = idx.rowOf.get(upperId);
   if (rl === undefined || ru === undefined || ru >= rl) return chart;
-  if (chart.arrows.some((a) => a.from === upperId && a.to === lowerId)) return chart;
+  if (chart.arrows.some((a) => a.from === upperId && a.to === lowerId && a.up)) return chart;
   const arrow: Arrow = { id: nextId(chart, 'e'), from: upperId, to: lowerId, kind, label, up: true };
   return normalize({ ...chart, arrows: [...chart.arrows, arrow] });
 }
 
 /**
  * Changes an arrow. `from` picks another higher box; `up` turns it around.
- * A second arrow between the same two boxes is refused.
+ * A second arrow the same way between the same two boxes is refused.
  */
 export function updateArrow(
   chart: Chart,
@@ -402,7 +406,8 @@ export function updateArrow(
     const rf = idx.rowOf.get(from);
     const rt = idx.rowOf.get(arrow.to);
     if (rf === undefined || rt === undefined || rf >= rt) return chart;
-    if (chart.arrows.some((a) => a.id !== arrowId && a.from === from && a.to === arrow.to)) return chart;
+    const up = !!(patch.up ?? arrow.up);
+    if (chart.arrows.some((a) => a.id !== arrowId && a.from === from && a.to === arrow.to && !!a.up === up)) return chart;
   }
   const next = {
     ...chart,
@@ -429,12 +434,15 @@ export function removeArrow(chart: Chart, arrowId: string): Chart {
   return normalize({ ...chart, arrows: chart.arrows.filter((a) => a.id !== arrowId) });
 }
 
-/** Boxes in every row above `boxId` not yet joined to it by an arrow, row by row. */
-export function availableHigherBoxes(chart: Chart, boxId: string): { row: number; boxes: Box[] }[] {
+/**
+ * Boxes in every row above `boxId` with no arrow yet down to it (or, with
+ * `up`, from it up to them), row by row.
+ */
+export function availableHigherBoxes(chart: Chart, boxId: string, up = false): { row: number; boxes: Box[] }[] {
   const idx = indexChart(chart);
   const r = idx.rowOf.get(boxId);
   if (!r) return [];
-  const taken = new Set(chart.arrows.filter((a) => a.to === boxId).map((a) => a.from));
+  const taken = new Set(chart.arrows.filter((a) => a.to === boxId && !!a.up === up).map((a) => a.from));
   const out: { row: number; boxes: Box[] }[] = [];
   for (let k = 0; k < r; k++) {
     const boxes = chart.rows[k].boxes.filter((b) => !taken.has(b.id));

@@ -122,7 +122,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 ## Current limits
 
 - An arrow joins boxes in **different rows**. Opening Mermaid code with an arrow between two boxes the app puts in the same row keeps everything else and lists what was dropped. Arrows that point back up in Mermaid code become upward arrows.
-- Two boxes are joined by one arrow at most, either down or up.
+- Two boxes are joined by one arrow each way at most: with an arrow down already there, the arrow back up runs around the outside of the chart.
 - One label box per arrow; a joined line has a label but no label box.
 - Only boxes and arrows. Subgraphs and other Mermaid shapes are drawn as boxes.
 

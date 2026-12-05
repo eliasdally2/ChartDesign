@@ -789,6 +789,26 @@ describe('categories', () => {
   });
 });
 
+describe('two boxes joined both ways', () => {
+  it('draws the arrow down straight and the one back up around the outside', () => {
+    let c = mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]);
+    c = addUpArrow(c, 'B', 'A', 'negative', 'feedback');
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const down = L.arrows.find((a) => a.from === 'A' && a.to === 'B' && !a.up)!;
+    const up = L.arrows.find((a) => a.from === 'A' && a.to === 'B' && a.up)!;
+    expect(down.loop).toBeFalsy();
+    expect(up.loop).toBe(true);
+    // Out of the bottom of B, around the left (B is the left box), into the top of A.
+    const box = (id: string) => L.boxes.find((b) => b.id === id)!;
+    expect(Math.abs(up.points[0].y - (box('B').y + box('B').height))).toBeLessThan(1);
+    expect(Math.abs(up.points.at(-1)!.y - box('A').y)).toBeLessThan(1);
+    expect(up.points[2].x).toBeLessThan(Math.min(box('A').x, box('B').x));
+    expect(up.label?.lines.join(' ')).toBe('feedback');
+    expect(up.label!.x + 1).toBeLessThan(up.points[2].x);
+  });
+});
+
 describe('label box chains', () => {
   it('grows chains outward from the label, a column per level, without overlaps', () => {
     let c = mk([['Stress'], ['Cortisol', 'Adrenaline'], ['Glucose', 'Heart rate']], [

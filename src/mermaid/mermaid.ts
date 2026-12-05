@@ -13,7 +13,7 @@
  * An arrow pointing back up becomes an upward arrow (a feedback loop when it
  * skips rows).
  */
-import { normalize } from '../model/graph';
+import { arrowKey, normalize } from '../model/graph';
 import { readNaturalText } from '../model/nl';
 import {
   ARROW_COLORS,
@@ -85,13 +85,16 @@ export function toMermaid(chart: Chart): string {
   const sides = (c.sideBoxes ?? []).filter((s) => arrowById.has(s.arrowId));
   if (sides.length) {
     // Label box id -> its arrow (higher box, lower box), the type of its short
-    // arrow, and in a chain the label box it points at and its column.
+    // arrow, in a chain the label box it points at and its column, and 1 when
+    // the arrow points up.
     const side = Object.fromEntries(
       sides.map((s) => {
         const a = arrowById.get(s.arrowId)!;
         const v: (string | number | null)[] = [a.from, a.to, s.kind];
-        if (s.target || s.level !== undefined) v.push(s.target ?? null);
-        if (s.level !== undefined) v.push(s.level);
+        if (s.target || s.level !== undefined || a.up) v.push(s.target ?? null);
+        if (s.level !== undefined || a.up) v.push(s.level ?? null);
+        // Two boxes can have an arrow each way: 1 marks the upward one.
+        if (a.up) v.push(1);
         return [s.id, v];
       }),
     );
@@ -406,7 +409,7 @@ export function fromMermaid(src: string): ImportResult {
 
   let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string } = {};
   let metaRows: string[][] | undefined;
-  let metaSide: Record<string, [string, string, ArrowKind?, (string | null)?, number?]> = {};
+  let metaSide: Record<string, [string, string, ArrowKind?, (string | null)?, (number | null)?, number?]> = {};
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
@@ -625,7 +628,7 @@ export function fromMermaid(src: string): ImportResult {
       return;
     }
     const [from, to] = up ? [e.to, e.from] : [e.from, e.to];
-    const key = `${from}->${to}`;
+    const key = arrowKey({ from, to, up });
     if (seen.has(key)) return;
     seen.add(key);
     let label = e.label;
@@ -656,8 +659,9 @@ export function fromMermaid(src: string): ImportResult {
   const sideBoxes: SideBox[] = [];
   let lostSides = 0;
   for (const [id, n] of sideNodes) {
-    const [from, to, kind, target, level] = metaSide[id];
-    const arrow = arrows.find((a) => a.from === from && a.to === to);
+    const [from, to, kind, target, level, up] = metaSide[id];
+    const pair = arrows.filter((a) => a.from === from && a.to === to);
+    const arrow = pair.find((a) => !!a.up === !!up) ?? pair[0];
     if (!arrow) {
       lostSides++;
       continue;

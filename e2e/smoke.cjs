@@ -396,6 +396,13 @@ const check = (ok, msg) => {
   await page.waitForTimeout(100);
   y = await rowY();
   check(y.Stress > y.Hypothalamus && (await dirText('Stress', 'Hypothalamus')).startsWith('↑'), 'natural language: a new box goes below, arrow up');
+  // Two boxes joined both ways: the arrow back runs around the outside.
+  await page.keyboard.type('\nPituitary → stimulates → Hypothalamus');
+  await page.waitForTimeout(100);
+  const sixPoint = () =>
+    page.evaluate(() => [...document.querySelectorAll('.chart-svg polyline.hit')].filter((p) => p.points.numberOfItems === 6).length);
+  check((await hits()) === 5 && (await sixPoint()) === 1, 'two-way: the arrow back up runs around the outside');
+  check(!/Already/.test(await page.locator('.nl-panel').innerText()), 'two-way: no note on the line');
 
   // Categories: a name, a colour and its boxes; a legend under the chart.
   const fills = () =>

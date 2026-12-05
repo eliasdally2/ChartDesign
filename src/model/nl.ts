@@ -13,7 +13,7 @@
  * a colon is its label. A line with one text and no arrow is a box on its own.
  * Rows and directions can be set by hand for when the guess is wrong.
  */
-import { normalize } from './graph';
+import { arrowKey, normalize } from './graph';
 import type { Arrow, ArrowKind, Box, Chart, NaturalText, SideBox } from './types';
 
 /* ---------- reading lines ---------- */
@@ -362,18 +362,23 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
   const above = new Map<string, Set<string>>();
   const comp = new Map<string, string>(nodes.map((n) => [n, n]));
   const find = (n: string): string => (comp.get(n) === n ? n : find(comp.get(n)!));
-  const seenPair = new Map<string, number>();
+  /** Per pair of boxes, the line of the arrow each way (keyed by its tail). */
+  const seenPair = new Map<string, Map<string, number>>();
   const kept: NLEdgeInfo[] = [];
   /** True when the box is already joined to others by earlier lines. */
   const joined = (k: string) => nodes.some((n) => n !== k && find(n) === find(k));
   for (const L of lines) {
     for (const e of L.edges) {
+      // Two boxes have one arrow each way at most: the second runs back around the outside.
       const pk = [e.tailKey, e.headKey].sort().join('\u0000');
-      if (seenPair.has(pk)) {
-        e.note = `Already joined on line ${seenPair.get(pk)! + 1}: two boxes have one arrow between them.`;
+      const ways = seenPair.get(pk) ?? new Map<string, number>();
+      const same = ways.get(e.tailKey);
+      if (same !== undefined) {
+        e.note = `Already on line ${same + 1}: two boxes have one arrow each way at most.`;
         continue;
       }
-      seenPair.set(pk, L.line);
+      ways.set(e.tailKey, L.line);
+      seenPair.set(pk, ways);
       const downLoops = reaches(above, e.headKey, e.tailKey);
       const upLoops = reaches(above, e.tailKey, e.headKey);
       let dir: Dir;
@@ -479,18 +484,37 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
     list.sort((p, q) => (oldPos.get(p.id) ?? 1e9 + appear.get(boxKey(p.text))!) - (oldPos.get(q.id) ?? 1e9 + appear.get(boxKey(q.text))!));
   }
 
-  const oldArrow = new Map<string, Arrow>();
+  // An arrow keeps its id (and so its label boxes and line style) when the
+  // same two boxes are joined the same way, or failing that either way.
+  const oldExact = new Map(old.arrows.map((a) => [arrowKey(a), a]));
+  const oldPair = new Map<string, Arrow>();
   for (const a of old.arrows) {
-    oldArrow.set(`${a.from}|${a.to}`, a);
-    oldArrow.set(`${a.to}|${a.from}`, a);
+    for (const k of [`${a.from}|${a.to}`, `${a.to}|${a.from}`]) if (!oldPair.has(k)) oldPair.set(k, a);
   }
+  const reused = new Set<string>();
+  for (const e of kept) {
+    if (!e.dir) continue;
+    const t = idOf.get(e.tailKey)!;
+    const h = idOf.get(e.headKey)!;
+    const [from, to] = e.dir === 'down' ? [t, h] : [h, t];
+    const was = oldExact.get(arrowKey({ from, to, up: e.dir === 'up' }));
+    if (was) reused.add(was.id);
+  }
+  const oldArrow = (from: string, to: string, up: boolean) => {
+    const exact = oldExact.get(arrowKey({ from, to, up }));
+    if (exact) return exact;
+    const pair = oldPair.get(`${from}|${to}`);
+    if (!pair || reused.has(pair.id)) return undefined;
+    reused.add(pair.id);
+    return pair;
+  };
   const arrows: Arrow[] = [];
   for (const e of kept) {
     if (!e.dir) continue;
     const t = idOf.get(e.tailKey)!;
     const h = idOf.get(e.headKey)!;
     const [from, to] = e.dir === 'down' ? [t, h] : [h, t];
-    const was = oldArrow.get(`${from}|${to}`);
+    const was = oldArrow(from, to, e.dir === 'up');
     const arrow: Arrow = {
       id: was?.id ?? fresh('e'),
       from,

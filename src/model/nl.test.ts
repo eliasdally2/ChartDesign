@@ -198,10 +198,25 @@ describe('building a chart from lines', () => {
     expect(arrows(build(text + '\ne → b', s, same).chart!)).toContain('e ↑ b');
   });
 
-  it('keeps one arrow per pair of boxes', () => {
-    const res = build('a → b\nb → a\na → (stimulate) b');
-    expect(arrows(res.chart!)).toEqual(['a ↓ b']);
-    expect(res.lines[1].edges[0].note).toMatch(/line 1/);
+  it('keeps one arrow each way between two boxes', () => {
+    const res = build('a → b\nb → a\na → (stimulate) b\nb → a');
+    // b → a points back up to a, around the outside.
+    expect(arrows(res.chart!)).toEqual(['a ↓ b', 'b ↑ a']);
+    expect(res.lines[1].edges[0].note).toBeUndefined();
+    expect(res.lines[2].edges[0].note).toMatch(/line 1/);
+    expect(res.lines[3].edges[0].note).toMatch(/line 2/);
+    // Written back as two lines that build the same chart.
+    const { nl } = chartToNL(res.chart!);
+    expect(arrows(build(nl.text).chart!)).toEqual(['a ↓ b', 'b ↑ a']);
+  });
+
+  it('keeps each arrow of a two-way pair, with its label box, when lines change', () => {
+    let c = build('a → (stimulate) b\nb → (inhibit) a').chart!;
+    const up = c.arrows.find((a) => a.up)!;
+    c = addSideBox(c, up.id, 'Note').chart;
+    const again = buildFromNL('a → (stimulate) b\nb → (inhibit: back) a\na → c', c.nl!, c).chart!;
+    expect(again.arrows.find((a) => a.up)!.id).toBe(up.id);
+    expect(again.sideBoxes?.map((s) => s.arrowId)).toEqual([up.id]);
   });
 
   it('builds nothing from lines without boxes', () => {
@@ -300,18 +315,18 @@ describe('writing lines from a chart', () => {
       for (const n of names) if (rand() < 0.15) rowsSet[n.toLowerCase()] = Math.floor(rand() * 5);
       const res = build(lines.join('\n'), { rows: rowsSet });
       const c = res.chart!;
-      // Every arrow goes from a higher row to a lower one, one per pair of boxes.
+      // Every arrow goes from a higher row to a lower one, one each way per pair of boxes.
       const rowOfBox = new Map(c.rows.flatMap((r, ri) => r.boxes.map((b) => [b.id, ri])));
       const pairs = new Set<string>();
       for (const a of c.arrows) {
         expect(rowOfBox.get(a.from)!).toBeLessThan(rowOfBox.get(a.to)!);
-        const pk = [a.from, a.to].sort().join();
+        const pk = `${a.from}>${a.to}${a.up ? '^' : ''}`;
         expect(pairs.has(pk)).toBe(false);
         pairs.add(pk);
       }
       expect(c.rows.every((r) => r.boxes.length > 0)).toBe(true);
       // Arrows left out are the ones the lines report.
-      const drawn = res.lines.flatMap((l) => l.edges).filter((e) => e.dir && !/Already joined/.test(e.note ?? ''));
+      const drawn = res.lines.flatMap((l) => l.edges).filter((e) => e.dir && !/Already on line/.test(e.note ?? ''));
       expect(drawn.length).toBe(c.arrows.length);
       expect(nlInSync(c)).toBe(true);
       roundTrip(c);

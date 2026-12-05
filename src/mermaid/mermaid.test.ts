@@ -28,7 +28,7 @@ const strip = (c: Chart) => ({
   arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
     const a = c.arrows.find((x) => x.id === s.arrowId)!;
-    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}`, category: s.category, target: s.target, level: s.level };
+    return { id: s.id, text: s.text, style: s.style, kind: s.kind, arrow: `${a.from}->${a.to}${a.up ? ' up' : ''}`, category: s.category, target: s.target, level: s.level };
   }),
   settings: c.settings,
 });
@@ -179,6 +179,21 @@ describe('mermaid', () => {
     const d = addSideBox(b.chart, arrow, 'Third', b.boxId);
     c = shiftSideBoxLevel(addSideBox(d.chart, arrow, 'Another').chart, b.boxId, 1);
     const back = fromMermaid(toMermaid(c));
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('round-trips two boxes joined both ways, each arrow with its label box', () => {
+    let c = sampleChart();
+    const down = c.arrows[0];
+    c = addUpArrow(c, down.to, down.from, 'negative', 'feedback');
+    const up = c.arrows.find((a) => a.up && a.from === down.from && a.to === down.to)!;
+    c = addSideBox(c, up.id, 'On the way back').chart;
+    c = addSideBox(c, down.id, 'On the way down').chart;
+    const code = toMermaid(c);
+    expect(code).toContain(`${down.from} -->`);
+    expect(code).toContain(`${down.to} -->|"⊖ feedback"| ${down.from}`);
+    const back = fromMermaid(code);
     expect(back.warnings).toEqual([]);
     expect(strip(back.chart)).toEqual(strip(c));
   });

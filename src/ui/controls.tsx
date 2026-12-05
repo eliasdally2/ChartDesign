@@ -159,11 +159,15 @@ export function DirectionPicker({
   up,
   onChange,
   words = ['Down', 'Up'],
+  twoWay = false,
 }: {
   up: boolean;
   onChange: (up: boolean) => void;
   words?: [string, string];
+  /** Another arrow joins the same two boxes the other way, so this one cannot turn round. */
+  twoWay?: boolean;
 }) {
+  const locked = 'Another arrow already joins these two boxes the other way';
   return (
     <div className="seg dir-seg" role="radiogroup" aria-label="Arrow direction">
       <button
@@ -171,7 +175,8 @@ export function DirectionPicker({
         role="radio"
         aria-checked={!up}
         className={up ? '' : 'on'}
-        title="Points down, from the higher box to the lower one"
+        title={twoWay && up ? locked : 'Points down, from the higher box to the lower one'}
+        disabled={twoWay && up}
         onClick={() => onChange(false)}
       >
         ↓ {words[0]}
@@ -181,7 +186,8 @@ export function DirectionPicker({
         role="radio"
         aria-checked={up}
         className={up ? 'on' : ''}
-        title="Points up, from the lower box to the higher one"
+        title={twoWay && !up ? locked : 'Points up, from the lower box to the higher one'}
+        disabled={twoWay && !up}
         onClick={() => onChange(true)}
       >
         ↑ {words[1]}

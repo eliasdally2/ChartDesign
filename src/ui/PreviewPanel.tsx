@@ -572,7 +572,11 @@ function Inspector({
     return (
       <div className="inspector" aria-label="Arrow">
         <span className="insp-title">{loop ? 'Loop' : 'Arrow'}</span>
-        <DirectionPicker up={!!arrow.up} onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))} />
+        <DirectionPicker
+          up={!!arrow.up}
+          twoWay={chart.arrows.some((o) => o.id !== arrow.id && o.from === arrow.from && o.to === arrow.to)}
+          onChange={(up) => apply((c) => updateArrow(c, arrow.id, { up }))}
+        />
         <KindPicker value={arrow.kind} onChange={(kind) => apply((c) => updateArrow(c, arrow.id, { kind }))} />
         <LineStylePicker
           kind={arrow.kind}
