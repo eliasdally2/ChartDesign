@@ -65,16 +65,14 @@ export interface Join {
 }
 
 /**
- * Where two or more arrows end at the same edge of a box, the last stretch of
- * line is shared: they are joined. Arrows coming down into the top (including
- * ones that skip rows, whichever way they point) count first; otherwise
- * upward arrows from the row below, which join under the box.
+ * Where two or more arrows from neighbouring rows end at the same edge of a
+ * box, the last stretch of line is shared: they are joined. Arrows coming
+ * down into the top count first; otherwise upward arrows from the row below,
+ * which join under the box. Arrows around the outside never join: they come
+ * into a box on a line of their own.
  */
 export function joinOf(idx: ChartIndex, boxId: string): Join | null {
-  const top = [
-    ...(idx.incoming.get(boxId) ?? []).filter((a) => !a.up),
-    ...idx.loops.filter((a) => (a.up ? a.from : a.to) === boxId),
-  ];
+  const top = (idx.incoming.get(boxId) ?? []).filter((a) => !a.up);
   if (top.length >= 2) return { edge: 'top', arrows: top };
   const bottom = (idx.outgoing.get(boxId) ?? []).filter((a) => a.up);
   if (bottom.length >= 2) return { edge: 'bottom', arrows: bottom };

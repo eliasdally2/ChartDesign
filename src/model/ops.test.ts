@@ -150,9 +150,9 @@ describe('joined lines', () => {
     expect(join(removeArrow(c, 'B>C'), 'C')).toBeUndefined();
     expect(join(normalize(c), 'C')).toEqual({ label: 'together', kind: 'default' });
     expect(normalize(normalize(c))).toBe(normalize(c));
-    // An arrow from around the outside joins too.
-    const outside = updateJoin(addArrow(chain(), 'A', 'C'), 'C', { label: 'both' });
-    expect(join(outside, 'C')?.label).toBe('both');
+    // An arrow from around the outside comes into the box on a line of its own: nothing joins.
+    const outside = addArrow(chain(), 'A', 'C');
+    expect(updateJoin(outside, 'C', { label: 'both' })).toBe(outside);
   });
 
   it('moves up to an inserted row with the arrows, and down when a row goes', () => {

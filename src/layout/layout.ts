@@ -3,12 +3,19 @@
  *
  * Rules it guarantees:
  *  - every box in a row has the same width and height; text wraps to fit
- *  - an arrow between neighbouring rows joins the middle of the higher box's
- *    bottom edge and the middle of the lower box's top edge, pointing down
- *    or up, using only vertical and horizontal lines
- *  - an arrow that skips rows leaves the middle of its tail box's bottom
- *    edge, runs around the outside of the chart and enters the middle of its
- *    head box's top edge (pointing up, that is a feedback loop)
+ *  - an arrow between neighbouring rows joins the higher box's bottom edge
+ *    and the lower box's top edge, pointing down or up, using only vertical
+ *    and horizontal lines
+ *  - lines always come out of boxes, never out of other lines: each line
+ *    meets a box at a place of its own, a small gap from the next, the set
+ *    centred on the box's middle (a line running straight to a box directly
+ *    above or below, or a joined line, keeps the middle); lines heading the
+ *    same way take their own horizontal runs, so none run on top of another
+ *  - an arrow that skips rows runs around the outside of the chart. Alone on
+ *    its box's edge (the tail box's bottom, the head box's top) it meets the
+ *    middle of that edge; otherwise the middle of the box's side facing the
+ *    way round, or, where another box or label is in the way, a place of its
+ *    own on the edge beside the others (pointing up, it is a feedback loop)
  *  - the children of a box are spaced evenly and centred under it, so arrows
  *    on either side mirror each other
  *  - a box fed by several boxes sits centred between them when there is room
@@ -68,6 +75,10 @@ export const METRICS = {
   sideMinBoxWidth: 60,
   /** Space between label boxes stacked one above the other in a chain. */
   sideStackGap: 8,
+  /** Space between lines meeting one edge of a box, side by side. */
+  portGap: 10,
+  /** Clear space between arrowheads (or bars) side by side at one edge. */
+  portClear: 3,
   /** Space between the chart and the nearest feedback loop. */
   loopGap: 22,
   /** Depth of a loop's first lane below the box it leaves. */
@@ -323,8 +334,172 @@ interface Pass {
   units: Unit[];
 }
 
+type Edge = 'top' | 'bottom';
+
+/**
+ * One line meeting the top or bottom edge of a box between neighbouring rows:
+ * an arrow of its own, or arrows joined into one stretch. Each has its own
+ * place on the edge, `offset` from the box's middle.
+ */
+interface EdgeUnit {
+  id: string;
+  box: string;
+  edge: Edge;
+  arrows: Arrow[];
+  joined: boolean;
+  /** Half the width of the arrowhead or bar drawn here; 0 where a line starts. */
+  half: number;
+  offset: number;
+}
+
+/** Where an arrow around the outside meets one of its boxes. */
+interface LoopEnd {
+  /** On the middle of the box's side facing the loop's channel, rather than its top or bottom edge. */
+  side: boolean;
+  /** Along the edge from the box's middle, or down the side from the side's middle. */
+  offset: number;
+  half: number;
+}
+
+/** A stretch of line across a gap between rows, from an arrow's end at the upper box to its end at the lower. */
+export interface Run {
+  id: string;
+  lo: number;
+  hi: number;
+  /** x of the line's end at the upper box, and at the lower box. */
+  topX: number;
+  botX: number;
+}
+
+/**
+ * Gives each run in a gap a track (0 = highest). Runs that overlap never
+ * share one, and where it can be helped no run crosses another arrow's line:
+ * a run with another arrow's upper end inside it goes below that arrow's run,
+ * one with another's lower end inside it goes above.
+ */
+export function assignTracks(runs: Run[]): Map<string, number> {
+  const n = runs.length;
+  const below = runs.map(() => new Set<number>());
+  const reaches = (from: number, to: number) => {
+    const seen = new Set<number>();
+    const stack = [from];
+    while (stack.length) {
+      const u = stack.pop()!;
+      if (u === to) return true;
+      if (seen.has(u)) continue;
+      seen.add(u);
+      stack.push(...below[u]);
+    }
+    return false;
+  };
+  /** `i` above `j`, unless `j` is already above `i`. */
+  const above = (i: number, j: number) => {
+    if (!reaches(j, i)) below[i].add(j);
+  };
+  const inside = (v: number, r: Run) => r.lo + EPS < v && v < r.hi - EPS;
+  const order = runs.map((_, i) => i).sort((i, j) => runs[i].lo - runs[j].lo || (runs[i].id < runs[j].id ? -1 : 1));
+  // Where one line leaves the box above at the very x where another enters
+  // the box below, the first runs above the second, or they would share a
+  // stretch. That comes before any crossing.
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      if (i !== j && Math.abs(runs[i].topX - runs[j].botX) < EPS) above(i, j);
+    }
+  }
+  for (let p = 0; p < n; p++) {
+    for (let q = p + 1; q < n; q++) {
+      const i = order[p];
+      const j = order[q];
+      const a = runs[i];
+      const b = runs[j];
+      if (Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) <= EPS) continue;
+      if (inside(b.topX, a)) above(j, i);
+      else if (inside(b.botX, a)) above(i, j);
+      else if (inside(a.topX, b)) above(i, j);
+      else if (inside(a.botX, b)) above(j, i);
+      else above(i, j);
+    }
+  }
+  const track = new Array<number>(n).fill(0);
+  for (let round = 0; round < n; round++) {
+    let moved = false;
+    for (let i = 0; i < n; i++) {
+      for (const j of below[i]) {
+        if (track[j] <= track[i]) {
+          track[j] = track[i] + 1;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  return new Map(runs.map((r, i) => [r.id, track[i]]));
+}
+
 const M = METRICS;
 const EPS = 0.5;
+
+const edgeKey = (id: string, edge: Edge) => `${id}|${edge}`;
+/** Half the width of the end drawn where an arrow meets its head box. */
+const endHalf = (a: Arrow) => headSize(a.kind === 'negative' ? 'bar' : 'arrow', a.line?.width ?? LINE_WIDTH).half;
+/** Half the width of the widest end at normal thickness. */
+const HEAD_MAX = M.barHalf;
+/** Distance between two neighbouring lines at one edge, given half the width of the end drawn on each. */
+const portSpacing = (h1: number, h2: number) => Math.max(M.portGap, h1 + h2 + (h1 && h2 ? M.portClear : 0));
+
+/**
+ * The lines between neighbouring rows meeting one edge of a box: one for each
+ * arrow, except that arrows joined into the box share one.
+ */
+function edgeUnits(idx: ChartIndex, id: string, edge: Edge): EdgeUnit[] {
+  const j = joinOf(idx, id);
+  const joined = j && j.edge === edge ? j.arrows : [];
+  const arrows = edge === 'top' ? idx.incoming.get(id)! : idx.outgoing.get(id)!;
+  /** Pointing at this box: down into its top, or up into its bottom. */
+  const into = (a: Arrow) => (edge === 'top' ? !a.up : !!a.up);
+  const list: EdgeUnit[] = [];
+  if (joined.length) {
+    const kind = idx.boxById.get(id)!.join?.kind;
+    const half = Math.max(...joined.map(endHalf), kind === 'negative' ? M.barHalf : 0);
+    list.push({ id: joinKey(id), box: id, edge, arrows: joined, joined: true, half, offset: 0 });
+  }
+  for (const a of arrows) {
+    if (joined.includes(a)) continue;
+    list.push({ id: a.id, box: id, edge, arrows: [a], joined: false, half: into(a) ? endHalf(a) : 0, offset: 0 });
+  }
+  return list;
+}
+
+/**
+ * Gives the lines at one edge their places, `offset` from the box's middle, in
+ * the order of the boxes at their other ends so they never cross. A joined
+ * line, or else the one line running straight to a box directly above or
+ * below, keeps the middle; otherwise the lines are centred on it, so the gap
+ * between two is in the true middle. Returns them left to right.
+ */
+function placePorts(units: EdgeUnit[], x: Map<string, number>): EdgeUnit[] {
+  if (!units.length) return units;
+  const cx = x.get(units[0].box)!;
+  const toward = (u: EdgeUnit) => (u.joined ? cx : x.get(u.arrows[0].from === u.box ? u.arrows[0].to : u.arrows[0].from)!);
+  const list = [...units].sort((p, q) => toward(p) - toward(q) || (p.id < q.id ? -1 : 1));
+  const straight = list.filter((u) => !u.joined && Math.abs(toward(u) - cx) < EPS);
+  const anchor = list.find((u) => u.joined) ?? (straight.length === 1 ? straight[0] : undefined);
+  const gaps = list.slice(1).map((u, i) => portSpacing(list[i].half, u.half));
+  const sum = (gs: number[]) => gs.reduce((s, g) => s + g, 0);
+  let at = anchor ? -sum(gaps.slice(0, list.indexOf(anchor))) : -sum(gaps) / 2;
+  list.forEach((u, i) => {
+    if (i) at += gaps[i - 1];
+    u.offset = at;
+  });
+  return list;
+}
+
+/** Offsets along a side of a box for ends spread around its middle, in order. */
+function spread(halves: number[]): number[] {
+  const gaps = halves.slice(1).map((h, i) => portSpacing(halves[i], h));
+  let at = -gaps.reduce((s, g) => s + g, 0) / 2;
+  return halves.map((_, i) => (i ? (at += gaps[i - 1]) : at));
+}
 
 /** Id under which a joined line's label is laid out alongside arrow labels. */
 export const joinKey = (boxId: string) => `join:${boxId}`;
@@ -504,17 +679,12 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   }
   // Joined lines. Their labels sit beside the shared stretch: below the
   // arrows' horizontal runs (stacked with labels already there, nearest the
-  // box), beside the stem under a box that upward arrows join into, or, when
-  // an arrow from around the outside joins, just above the box, in room made
-  // there for it.
+  // box), or beside the stem under a box that upward arrows join into.
   interface JoinPlan {
     boxId: string;
-    edge: 'top' | 'bottom';
+    edge: Edge;
     arrows: Arrow[];
     kind: ArrowKind;
-    /** Joined just above the box, where arrows from around the outside come in. */
-    stub: boolean;
-    info?: LabelInfo;
   }
   const joinPlans: JoinPlan[] = [];
   for (const row of chart.rows) {
@@ -522,25 +692,16 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       const j = joinOf(idx, b.id);
       if (!j) continue;
       const kind = b.join?.kind ?? 'default';
-      const plan: JoinPlan = {
-        boxId: b.id,
-        edge: j.edge,
-        arrows: j.arrows,
-        kind,
-        stub: j.edge === 'top' && j.arrows.some((a) => loopIds.has(a.id)),
-      };
-      joinPlans.push(plan);
+      joinPlans.push({ boxId: b.id, edge: j.edge, arrows: j.arrows, kind });
       if (!b.join) continue;
       const id = joinKey(b.id);
-      const neighbour = j.arrows.find((a) => !loopIds.has(a.id));
-      // `from` sets the gap the label sits in (the gap above `to`).
-      const [from, to] = j.edge === 'bottom' ? [b.id, j.arrows[0].to] : [neighbour?.from ?? b.id, b.id];
+      // `from` sets the gap the label sits in (the gap above `to`); the label's
+      // owner is `from` for a stem under the box, `to` for one above it.
+      const [from, to] = j.edge === 'bottom' ? [b.id, j.arrows[0].to] : [j.arrows[0].from, b.id];
       const pseudo: Arrow = { id, from, to, kind, label: b.join.label };
       const m = measureUnit(pseudo, [], chart, measure);
       if (m.width === 0) continue;
-      const mode: LabelMode = plan.stub ? 'whole' : j.edge === 'bottom' ? 'S1' : 'S2';
-      plan.info = { arrow: pseudo, mode, side: sides.get(id) ?? 'right', owner: b.id, ...m };
-      if (!plan.stub) labels.set(id, plan.info);
+      labels.set(id, { arrow: pseudo, mode: j.edge === 'bottom' ? 'S1' : 'S2', side: sides.get(id) ?? 'right', owner: b.id, ...m });
     }
   }
   // Labels sharing one stretch of line on the same side are stacked.
@@ -557,36 +718,59 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const labelExtent = (info: LabelInfo): [number, number] =>
     info.side === 'right' ? [-M.lineClear, info.reach] : [-info.reach, M.lineClear];
 
+  // The lines meeting each box's top and bottom edges, each with a place of
+  // its own. Where they will sit is known once the boxes are placed; until
+  // then, room is kept for them spreading either way from the middle.
+  const unitsOf = new Map<string, EdgeUnit[]>();
+  for (const row of chart.rows) for (const b of row.boxes) for (const e of ['top', 'bottom'] as const) unitsOf.set(edgeKey(b.id, e), edgeUnits(idx, b.id, e));
+  const spreadOf = (id: string, edge: Edge) => {
+    const us = unitsOf.get(edgeKey(id, edge))!;
+    if (us.length < 2) return 0;
+    return (us.length - 1) * portSpacing(Math.max(...us.map((u) => u.half)), Math.max(...us.map((u) => u.half)));
+  };
+  const labelEdge = (info: LabelInfo): Edge => (info.owner === info.arrow.from ? 'bottom' : 'top');
+  /** How far a label may have to stand off its line to clear the other lines out of the same box. */
+  const labelSpread = (info: LabelInfo) => {
+    let s = spreadOf(info.owner, labelEdge(info));
+    // Above the runs, beside the corner into a box: the lines down from the row above are near.
+    if (info.fixed) for (const p of orderedParents(info.owner, idx)) s = Math.max(s, spreadOf(p, 'bottom'));
+    return s;
+  };
+
   const items = new Map<string, Item[]>();
   for (const row of chart.rows) {
     for (const b of row.boxes) {
       const r = rowOf(b.id);
       const w = widthOf(b.id);
       const list: Item[] = [{ key: boxKey(r), lo: -w / 2, hi: w / 2, what: 'box' }];
-      const line = (key: number) => list.push({ key, lo: -M.lineClear, hi: M.lineClear, what: 'line' });
+      const line = (s: number) => (key: number) => list.push({ key, lo: -M.lineClear - s, hi: M.lineClear + s, what: 'line' });
       // A line out of a box runs down to the arrows' horizontal runs, a line
       // into one from them; a straight arrow alone runs through the whole gap.
       const ins = idx.incoming.get(b.id)!;
       const outs = idx.outgoing.get(b.id)!;
       if (ins.length) {
         const lone = ins.length === 1 && idx.outgoing.get(ins[0].from)!.length === 1;
-        (lone ? gapKeys(r - 1) : [gapKey(r - 1), zoneKey(r - 1, 'S2'), zoneKey(r - 1, 'in')]).forEach(line);
+        (lone ? gapKeys(r - 1) : [gapKey(r - 1), zoneKey(r - 1, 'S2'), zoneKey(r - 1, 'in')]).forEach(line(spreadOf(b.id, 'top')));
       }
       if (outs.length) {
         const lone = outs.length === 1 && idx.incoming.get(outs[0].to)!.length === 1;
-        (lone ? gapKeys(r) : [gapKey(r), zoneKey(r, 'S1')]).forEach(line);
+        (lone ? gapKeys(r) : [gapKey(r), zoneKey(r, 'S1')]).forEach(line(spreadOf(b.id, 'bottom')));
       }
       items.set(b.id, list);
     }
   }
-  // The last stretch of an arrow coming around the outside, into a box.
+  // The last stretch of an arrow coming around the outside, into a box: in
+  // the middle, or beside the lines already there.
   for (const a of idx.loops) {
     const head = a.up ? a.from : a.to;
-    items.get(head)!.push({ key: zoneKey(rowOf(head) - 1, 'in'), lo: -M.lineClear, hi: M.lineClear, what: 'line' });
+    const us = unitsOf.get(edgeKey(head, 'top'))!.length;
+    const s = us ? spreadOf(head, 'top') + portSpacing(HEAD_MAX, HEAD_MAX) : 0;
+    items.get(head)!.push({ key: zoneKey(rowOf(head) - 1, 'in'), lo: -M.lineClear - s, hi: M.lineClear + s, what: 'line' });
   }
   for (const info of labels.values()) {
     const r = rowOf(info.arrow.from);
     const [lo, hi] = labelExtent(info);
+    const s = labelSpread(info);
     // A straight arrow alone between two boxes has its label level with the
     // middle of the whole gap.
     const lone =
@@ -594,12 +778,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       idx.outgoing.get(info.arrow.from)!.length === 1 &&
       idx.incoming.get(info.arrow.to)!.length === 1;
     const keys = lone ? gapKeys(r) : [zoneKey(r, info.mode === 'S1' ? 'S1' : 'S2')];
-    for (const key of keys) items.get(info.owner)!.push({ key, lo, hi, what: 'label' });
-  }
-  for (const p of joinPlans) {
-    if (!p.stub || !p.info) continue;
-    const [lo, hi] = labelExtent(p.info);
-    items.get(p.boxId)!.push({ key: zoneKey(rowOf(p.boxId) - 1, 'in'), lo, hi, what: 'label' });
+    for (const key of keys) items.get(info.owner)!.push({ key, lo: lo - s, hi: hi + s, what: 'label' });
   }
 
   const offset = new Map<string, number>();
@@ -648,6 +827,16 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
 
   centreMergeChildren(chart, idx, forest, items, x);
 
+  /** Where each arrow between neighbouring rows meets each of its boxes, from the box's middle. */
+  const portOff = new Map<string, number>();
+  for (const [k, us] of unitsOf) {
+    const placed = placePorts(us, x);
+    unitsOf.set(k, placed);
+    for (const u of placed) for (const a of u.arrows) portOff.set(`${a.id}@${u.box}`, u.offset);
+  }
+  const portX = (a: Arrow, box: string) => x.get(box)! + (portOff.get(`${a.id}@${box}`) ?? 0);
+  const joinX = (box: string) => x.get(box)! + (unitsOf.get(edgeKey(box, 'top'))!.concat(unitsOf.get(edgeKey(box, 'bottom'))!).find((u) => u.joined)?.offset ?? 0);
+
   let minX = Infinity;
   let maxX = -Infinity;
   for (const [id, list] of items) {
@@ -660,7 +849,7 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   /* ---------- 4. arrows that skip rows: side, channel, lanes ---------- */
   interface Loop {
     arrow: Arrow;
-    /** The box it leaves (from its bottom) and the box it points at (into its top). */
+    /** The box it leaves (from its bottom or side) and the box it points at (into its top or side). */
     tail: string;
     head: string;
     side: Side;
@@ -673,6 +862,8 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     /** Lane in the gap above the head box (0 = nearest the box). */
     inLane: number;
     label?: LabelInfo;
+    tailEnd: LoopEnd;
+    headEnd: LoopEnd;
   }
   const centre = (minX + maxX) / 2;
   const loops: Loop[] = idx.loops.map((a) => {
@@ -688,6 +879,8 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       outLane: 0,
       inLane: 0,
       label: loopLabels.get(a.id),
+      tailEnd: { side: false, offset: 0, half: 0 },
+      headEnd: { side: false, offset: 0, half: endHalf(a) },
     };
   });
   const span = (l: Loop) => rowOf(l.arrow.to) - rowOf(l.arrow.from);
@@ -712,14 +905,95 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       else minX = Math.min(minX, edge);
     }
   }
+  // Where each loop meets its boxes. Alone on the edge it would use (the tail
+  // box's bottom, the head box's top), in the middle of it. Otherwise from
+  // the middle of the box's side facing the loop's channel, straight out,
+  // unless another box or another loop's label is in the way: then from a
+  // place of its own on the edge, beyond the lines already there.
+  interface End {
+    l: Loop;
+    box: string;
+    head: boolean;
+    end: LoopEnd;
+  }
+  const ends: End[] = loops.flatMap((l) => [
+    { l, box: l.tail, head: false, end: l.tailEnd },
+    { l, box: l.head, head: true, end: l.headEnd },
+  ]);
+  const endEdge = (e: End): Edge => (e.head ? 'top' : 'bottom');
+  const onEdge = new Map<string, number>();
+  for (const e of ends) onEdge.set(edgeKey(e.box, endEdge(e)), (onEdge.get(edgeKey(e.box, endEdge(e))) ?? 0) + 1);
+  const sideFree = (l: Loop, id: string) => {
+    const r = rowOf(id);
+    const pos = idx.posOf.get(id)!;
+    if (l.side === 'right' ? pos !== chart.rows[r].boxes.length - 1 : pos !== 0) return false;
+    return !loops.some((o) => o.side === l.side && o.order < l.order && o.label && loopLabelRow(o.arrow) === r);
+  };
+  const bySide = new Map<string, End[]>();
+  const byEdge = new Map<string, End[]>();
+  const put = (m: Map<string, End[]>, k: string, e: End) => m.set(k, [...(m.get(k) ?? []), e]);
+  for (const e of ends) {
+    const k = edgeKey(e.box, endEdge(e));
+    const crowded = unitsOf.get(k)!.length + onEdge.get(k)! > 1;
+    if (crowded && sideFree(e.l, e.box)) put(bySide, `${e.box}|${e.l.side}`, e);
+    else put(byEdge, k, e);
+  }
+  // On a side: ends whose loop runs on up the channel at the top, inner loops
+  // highest; then those whose loop runs on down it, outer loops highest. So
+  // no loop crosses another one leaving the same side.
+  const goesUp = (e: End) => e.head !== !!e.l.arrow.up;
+  for (const list of bySide.values()) {
+    list.sort((p, q) => (goesUp(p) !== goesUp(q) ? (goesUp(p) ? -1 : 1) : goesUp(p) ? p.l.order - q.l.order : q.l.order - p.l.order));
+    const room = rowHeight[rowOf(list[0].box)] - 2 * M.labelPadY;
+    const fits = () => {
+      const at = spread(list.map((e) => e.end.half));
+      return at[at.length - 1] - at[0] <= room;
+    };
+    while (list.length > 1 && !fits()) {
+      const e = list.pop()!;
+      put(byEdge, edgeKey(e.box, endEdge(e)), e);
+    }
+    spread(list.map((e) => e.end.half)).forEach((o, i) => {
+      list[i].end.side = true;
+      list[i].end.offset = o;
+    });
+  }
+  // On an edge, beyond the lines there, inner loops furthest out (their lanes
+  // are nearest the box, so they cross no other loop's line).
+  for (const [k, list] of byEdge) {
+    const us = unitsOf.get(k)!;
+    const lefts = list.filter((e) => e.l.side === 'left').sort((p, q) => p.l.order - q.l.order);
+    const rights = list.filter((e) => e.l.side === 'right').sort((p, q) => q.l.order - p.l.order);
+    if (!us.length) {
+      const all = [...lefts, ...rights];
+      spread(all.map((e) => e.end.half)).forEach((o, i) => (all[i].end.offset = o));
+      continue;
+    }
+    let at = us[0].offset;
+    let half = us[0].half;
+    for (const e of [...lefts].reverse()) {
+      at -= portSpacing(half, e.end.half);
+      half = e.end.half;
+      e.end.offset = at;
+    }
+    at = us[us.length - 1].offset;
+    half = us[us.length - 1].half;
+    for (const e of rights) {
+      at += portSpacing(half, e.end.half);
+      half = e.end.half;
+      e.end.offset = at;
+    }
+  }
+
+  // Lanes, for the loops that meet a box at its edge.
   const outCount = new Array<number>(nRows).fill(0);
   const inCount = new Array<number>(nRows).fill(0);
   const laneOrder = (p: Loop, q: Loop) => p.order - q.order || (p.side === q.side ? 0 : p.side === 'left' ? -1 : 1);
   for (let r = 0; r < nRows; r++) {
-    const out = loops.filter((l) => rowOf(l.tail) === r).sort(laneOrder);
+    const out = loops.filter((l) => rowOf(l.tail) === r && !l.tailEnd.side).sort(laneOrder);
     out.forEach((l, i) => (l.outLane = i));
     outCount[r] = out.length;
-    const inn = loops.filter((l) => rowOf(l.head) === r).sort(laneOrder);
+    const inn = loops.filter((l) => rowOf(l.head) === r && !l.headEnd.side).sort(laneOrder);
     inn.forEach((l, j) => (l.inLane = j));
     inCount[r] = inn.length;
   }
@@ -732,8 +1006,12 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   /* ---------- 5. vertical placement ---------- */
   interface Gap {
     tracks: number;
-    trackOf: Map<string, number>; // source box -> track
-    lone: Set<string>; // arrow ids drawn as one straight line
+    /** Arrow id -> track of its horizontal run. */
+    trackOf: Map<string, number>;
+    /** Arrows drawn as one straight line: their ends are level with each other. */
+    straight: Set<string>;
+    /** Straight arrows alone between their two boxes; a label goes level with the middle of the gap. */
+    lone: Set<string>;
     /** Straight arrows crossed by another arrow's horizontal run: label goes below the runs. */
     crossed: Set<string>;
     s1Need: number;
@@ -747,35 +1025,26 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   for (let r = 0; r < nRows - 1; r++) {
     const arrows = structural.filter((a) => rowOf(a.from) === r);
     const lone = new Set<string>();
-    const groups = new Map<string, { lo: number; hi: number }>();
+    const straight = new Set<string>();
+    const runs: Run[] = [];
     for (const a of arrows) {
-      const xs = x.get(a.from)!;
-      const xt = x.get(a.to)!;
-      if (idx.outgoing.get(a.from)!.length === 1 && idx.incoming.get(a.to)!.length === 1 && Math.abs(xs - xt) < EPS) {
-        lone.add(a.id);
+      const topX = portX(a, a.from);
+      const botX = portX(a, a.to);
+      if (Math.abs(topX - botX) < EPS) {
+        straight.add(a.id);
+        if (idx.outgoing.get(a.from)!.length === 1 && idx.incoming.get(a.to)!.length === 1) lone.add(a.id);
         continue;
       }
-      const g = groups.get(a.from) ?? { lo: xs, hi: xs };
-      g.lo = Math.min(g.lo, xt);
-      g.hi = Math.max(g.hi, xt);
-      groups.set(a.from, g);
+      runs.push({ id: a.id, lo: Math.min(topX, botX), hi: Math.max(topX, botX), topX, botX });
     }
-    // Give overlapping horizontal runs their own track so lines never run on top of each other.
-    const trackOf = new Map<string, number>();
-    const trackSpans: { lo: number; hi: number }[][] = [];
-    [...groups.entries()]
-      .sort((p, q) => p[1].lo - q[1].lo)
-      .forEach(([src, sp]) => {
-        let t = 0;
-        while (trackSpans[t]?.some((s) => Math.min(s.hi, sp.hi) - Math.max(s.lo, sp.lo) > EPS)) t++;
-        (trackSpans[t] ??= []).push(sp);
-        trackOf.set(src, t);
-      });
+    // Every horizontal run has its own track where it would overlap another, ordered so lines cross as little as they can.
+    const trackOf = assignTracks(runs);
+    const tracks = runs.length ? Math.max(...trackOf.values()) + 1 : 0;
 
     const crossed = new Set<string>();
     for (const id of lone) {
-      const lx = x.get(structural.find((a) => a.id === id)!.from)!;
-      if ([...groups.values()].some((g) => g.lo + EPS < lx && lx < g.hi - EPS)) crossed.add(id);
+      const lx = portX(structural.find((a) => a.id === id)!, structural.find((a) => a.id === id)!.from);
+      if (runs.some((g) => g.lo + EPS < lx && lx < g.hi - EPS)) crossed.add(id);
     }
 
     let s1Need = 0;
@@ -788,18 +1057,12 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       else if (list[0].mode === 'S1') s1Need = Math.max(s1Need, need);
       else s2Need = Math.max(s2Need, need);
     }
-    gaps.push({ tracks: trackSpans.length, trackOf, lone, crossed, s1Need, s2Need, wholeNeed });
+    gaps.push({ tracks, trackOf, straight, lone, crossed, s1Need, s2Need, wholeNeed });
   }
 
   // A gap holds, top to bottom: the lanes of loops leaving the row above, its
   // own arrows and labels (the core), and the lanes of loops entering the row below.
-  // Below a row's last lane there is room for joined-line labels.
   const inPad = new Array<number>(nRows).fill(M.loopInPad);
-  for (const p of joinPlans) {
-    if (!p.stub || !p.info) continue;
-    const r = rowOf(p.boxId);
-    inPad[r] = Math.max(inPad[r], Math.ceil(p.info.unitHeight + 2 * M.labelPadY));
-  }
   // A loop's label sits level with the middle of a row; where it (with its
   // label boxes) is taller than the row, the lanes next to that row run
   // above and below it, so other loops' lines keep clear.
@@ -815,7 +1078,10 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const inBlock = (r: number) => (inCount[r] ? inPad[r] + (inCount[r] - 1) * M.trackSpacing + M.loopLanePad : spill[r]);
   let gapHeight = M.minRowGap;
   gaps.forEach((g, r) => {
-    const routed = g.tracks > 0 ? Math.max(M.s1Min, g.s1Need) + (g.tracks - 1) * M.trackSpacing + Math.max(M.s2Min, g.s2Need) : 0;
+    const routed =
+      g.tracks > 0 || g.s1Need > 0 || g.s2Need > 0
+        ? Math.max(M.s1Min, g.s1Need) + Math.max(0, g.tracks - 1) * M.trackSpacing + Math.max(M.s2Min, g.s2Need)
+        : 0;
     gapHeight = Math.max(gapHeight, outBlock(r) + Math.max(routed, g.wholeNeed) + inBlock(r + 1));
   });
   gapHeight = Math.ceil(gapHeight);
@@ -871,23 +1137,23 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     regions.set(r, { s1: [top, top + s1], s2: [lastTrack, bottom], whole: [top, bottom] });
     for (const a of structural) {
       if (rowOf(a.from) !== r) continue;
-      const upper = laidById.get(a.from)!;
-      const lower = laidById.get(a.to)!;
-      const y0 = bottomOf(upper);
-      const y1 = topOf(lower);
+      const y0 = bottomOf(laidById.get(a.from)!);
+      const y1 = topOf(laidById.get(a.to)!);
+      const x0 = portX(a, a.from);
+      const x1 = portX(a, a.to);
       let points: Pt[];
-      if (g.lone.has(a.id)) {
+      if (g.straight.has(a.id)) {
         points = [
-          { x: upper.cx, y: y0 },
-          { x: lower.cx, y: y1 },
+          { x: x0, y: y0 },
+          { x: x0, y: y1 },
         ];
       } else {
-        const ty = top + s1 + g.trackOf.get(a.from)! * M.trackSpacing;
+        const ty = top + s1 + g.trackOf.get(a.id)! * M.trackSpacing;
         points = [
-          { x: upper.cx, y: y0 },
-          { x: upper.cx, y: ty },
-          { x: lower.cx, y: ty },
-          { x: lower.cx, y: y1 },
+          { x: x0, y: y0 },
+          { x: x0, y: ty },
+          { x: x1, y: ty },
+          { x: x1, y: y1 },
         ];
       }
       const laid: LaidArrow = { id: a.id, from: a.from, to: a.to, kind: a.kind, color: ARROW_COLORS[a.kind], points };
@@ -901,11 +1167,20 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   });
 
   /* ---------- 8. arrows around the outside ---------- */
+  /** Where a loop meets the middle of a box's side facing its channel. */
+  const sidePoint = (b: LaidBox, side: Side, offset: number): Pt => ({
+    x: side === 'right' ? b.x + b.width + b.style.strokeWidth / 2 : b.x - b.style.strokeWidth / 2,
+    y: b.y + b.height / 2 + offset,
+  });
   for (const l of loops) {
     const tail = laidById.get(l.tail)!;
     const head = laidById.get(l.head)!;
     const outY = tail.y + tail.height + outPad[rowOf(l.tail)] + l.outLane * M.trackSpacing;
     const inY = head.y - inPad[rowOf(l.head)] - l.inLane * M.trackSpacing;
+    const t = l.tailEnd;
+    const h = l.headEnd;
+    const start = t.side ? sidePoint(tail, l.side, t.offset) : { x: tail.cx + t.offset, y: bottomOf(tail) };
+    const tip = h.side ? sidePoint(head, l.side, h.offset) : { x: head.cx + h.offset, y: topOf(head) };
     arrows.push({
       id: l.arrow.id,
       from: l.arrow.from,
@@ -913,12 +1188,10 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       kind: l.arrow.kind,
       color: ARROW_COLORS[l.arrow.kind],
       points: [
-        { x: tail.cx, y: bottomOf(tail) },
-        { x: tail.cx, y: outY },
-        { x: l.x, y: outY },
-        { x: l.x, y: inY },
-        { x: head.cx, y: inY },
-        { x: head.cx, y: topOf(head) },
+        start,
+        ...(t.side ? [{ x: l.x, y: start.y }] : [{ x: start.x, y: outY }, { x: l.x, y: outY }]),
+        ...(h.side ? [{ x: l.x, y: tip.y }] : [{ x: l.x, y: inY }, { x: tip.x, y: inY }]),
+        tip,
       ],
       ...(l.arrow.up ? { up: true } : {}),
       ...(l.arrow.line ? { line: l.arrow.line } : {}),
@@ -938,14 +1211,15 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
       return pts[pts.length - 2].y;
     });
     const joinY = p.edge === 'top' ? Math.max(...starts) : Math.min(...starts);
+    const jx = joinX(p.boxId);
     return {
       boxId: p.boxId,
       edge: p.edge,
       kind: p.kind,
       color: ARROW_COLORS[p.kind],
       points: [
-        { x: box.cx, y: joinY },
-        { x: box.cx, y: tipY },
+        { x: jx, y: joinY },
+        { x: jx, y: tipY },
       ],
     };
   });
@@ -958,9 +1232,36 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
   const pointers: LaidPointer[] = [];
   const units: Unit[] = [];
   const sideBoxes: LaidBox[] = [];
+  /** The vertical stretches of every arrow. */
+  const verticals = arrows.flatMap((a) =>
+    a.points.slice(1).flatMap((q, i) => {
+      const p = a.points[i];
+      return Math.abs(p.x - q.x) < 0.01 ? [{ x: p.x, lo: Math.min(p.y, q.y), hi: Math.max(p.y, q.y) }] : [];
+    }),
+  );
+  /**
+   * A label goes beside its own line. Where other lines out of the same box
+   * run close beside it, on the label's side, it stands beyond them, so it
+   * crosses none.
+   */
+  const clearOf = (info: LabelInfo, lineX: number, cy: number) => {
+    const dir = info.side === 'right' ? 1 : -1;
+    const lo = cy - info.unitHeight / 2;
+    const hi = cy + info.unitHeight / 2;
+    let at = lineX;
+    for (let guard = 0; guard < verticals.length; guard++) {
+      const near = verticals.filter((v) => v.lo < hi && v.hi > lo && dir * (v.x - at) > 0.01 && dir * (v.x - at) < info.reach + M.lineClear);
+      if (!near.length) break;
+      at = dir > 0 ? Math.max(...near.map((v) => v.x)) : Math.min(...near.map((v) => v.x));
+    }
+    return at;
+  };
   const putUnit = (info: LabelInfo, lineX: number, cy: number, loop: boolean) => {
-    const placed = placeUnit(info, lineX, cy);
-    if (placed.label) labelled.get(info.arrow.id)!.label = placed.label;
+    const placed = placeUnit(info, loop ? lineX : clearOf(info, lineX, cy), cy);
+    if (placed.label) {
+      placed.label.lineX = lineX;
+      labelled.get(info.arrow.id)!.label = placed.label;
+    }
     sideBoxes.push(...placed.boxes);
     pointers.push(...placed.pointers);
     units.push({ arrowId: info.arrow.id, side: info.side, lineX, fixed: loop || !!info.fixed });
@@ -972,9 +1273,9 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     const gap = gaps[r];
     const isWhole = list.some((l) => gap.lone.has(l.arrow.id) && !gap.crossed.has(l.arrow.id));
     const sp = isWhole ? reg.whole : first.mode === 'S1' ? reg.s1 : reg.s2;
-    const lineX = x.get(first.owner)!;
     let top = (sp[0] + sp[1]) / 2 - stackHeight(list) / 2;
     for (const info of list) {
+      const lineX = info.arrow.id === joinKey(info.owner) ? joinX(info.owner) : portX(info.arrow, info.owner);
       putUnit(info, lineX, top + info.unitHeight / 2, false);
       top += info.unitHeight + M.stackGap;
     }
@@ -985,12 +1286,6 @@ function layoutPass(chart: Chart, measure: Measure, sides: Map<string, Side>): P
     if (!l.label) continue;
     const mid = loopLabelRow(l.arrow);
     putUnit(l.label, l.x, rowTop[mid] + rowHeight[mid] / 2, true);
-  }
-  // Joined just above the box: between the row's last lane and the box.
-  for (const p of joinPlans) {
-    if (!p.stub || !p.info) continue;
-    const box = laidById.get(p.boxId)!;
-    putUnit(p.info, box.cx, (box.y - inPad[rowOf(p.boxId)] + topOf(box)) / 2, false);
   }
   for (const b of sideBoxes) {
     boxes.push(b);

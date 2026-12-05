@@ -56,6 +56,36 @@ function segHitsRect(s: { x1: number; y1: number; x2: number; y2: number }, r: R
   return x1 > r.x + pad && x0 < r.x + r.width - pad && y1 > r.y + pad && y0 < r.y + r.height - pad;
 }
 
+interface Pt {
+  x: number;
+  y: number;
+}
+
+/** Which edge of a box a point is on (its border line, between the corners), or null. */
+function edgeOf(p: Pt, b: Rect & { style: { strokeWidth: number } }): 'top' | 'bottom' | 'left' | 'right' | null {
+  const h = b.style.strokeWidth / 2;
+  const near = (u: number, v: number) => Math.abs(u - v) < 1e-6;
+  const withinX = p.x > b.x + 1e-6 && p.x < b.x + b.width - 1e-6;
+  const withinY = p.y > b.y + 1e-6 && p.y < b.y + b.height - 1e-6;
+  if (withinX && near(p.y, b.y - h)) return 'top';
+  if (withinX && near(p.y, b.y + b.height + h)) return 'bottom';
+  if (withinY && near(p.x, b.x - h)) return 'left';
+  if (withinY && near(p.x, b.x + b.width + h)) return 'right';
+  return null;
+}
+
+/** Length two straight runs lie on top of each other (0 unless they are on one line). */
+function overlapLength(p: Pt, q: Pt, r: Pt, s: Pt): number {
+  const vert = (u: Pt, v: Pt) => Math.abs(u.x - v.x) < 1e-6;
+  if (vert(p, q) && vert(r, s) && Math.abs(p.x - r.x) < 1e-6) {
+    return Math.min(Math.max(p.y, q.y), Math.max(r.y, s.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, s.y));
+  }
+  if (!vert(p, q) && !vert(r, s) && Math.abs(p.y - r.y) < 1e-6) {
+    return Math.min(Math.max(p.x, q.x), Math.max(r.x, s.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, s.x));
+  }
+  return 0;
+}
+
 /** Checks the rules that must hold for any chart. */
 function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boolean }) {
   const byId = new Map(layout.boxes.map((b) => [b.id, b]));
@@ -83,8 +113,8 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
     }
   }
 
-  const bottomMid = (b: Rect & { cx: number; style: { strokeWidth: number } }) => ({ x: b.cx, y: b.y + b.height + b.style.strokeWidth / 2 });
   const topMid = (b: Rect & { cx: number; style: { strokeWidth: number } }) => ({ x: b.cx, y: b.y - b.style.strokeWidth / 2 });
+  const bottomMid = (b: Rect & { cx: number; style: { strokeWidth: number } }) => ({ x: b.cx, y: b.y + b.height + b.style.strokeWidth / 2 });
   const headAt = (p: { x: number; y: number }, dir: string) =>
     layout.heads.some((h) => Math.abs(h.x - p.x) < 1e-6 && Math.abs(h.y - p.y) < 1e-6 && h.dir === dir);
   for (const a of layout.arrows) {
@@ -92,33 +122,66 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
     const lower = byId.get(a.to)!;
     const first = a.points[0];
     const last = a.points[a.points.length - 1];
-    // Down: bottom-middle of the higher box to top-middle of the lower one.
-    // Up between neighbouring rows: the reverse. Across rows: bottom of the
-    // tail box, around the outside, into the top of the head box.
+    // Down: from the bottom of the higher box into the top of the lower one.
+    // Up between neighbouring rows: the reverse. Around the outside: from the
+    // bottom of the tail box, or its side facing the way round, into the top
+    // of the head box, or that side.
     const [tailBox, headBox] = a.up ? [lower, upper] : [upper, lower];
-    const [tail, tip, dir] = a.loop
-      ? [bottomMid(tailBox), topMid(headBox), 'down']
-      : !a.up
-        ? [bottomMid(upper), topMid(lower), 'down']
-        : [topMid(lower), bottomMid(upper), 'up'];
-    expect(first.x).toBeCloseTo(tail.x, 6);
-    expect(first.y).toBeCloseTo(tail.y, 6);
-    expect(last.x).toBeCloseTo(tip.x, 6);
-    expect(last.y).toBeCloseTo(tip.y, 6);
+    const tailEdge = edgeOf(first, tailBox);
+    const tipEdge = edgeOf(last, headBox);
+    if (a.loop) {
+      expect(['bottom', 'left', 'right'], `${a.id} leaves its box`).toContain(tailEdge);
+      expect(['top', 'left', 'right'], `${a.id} enters its box`).toContain(tipEdge);
+    } else {
+      expect(tailEdge, `${a.id} leaves its box`).toBe(a.up ? 'top' : 'bottom');
+      expect(tipEdge, `${a.id} enters its box`).toBe(a.up ? 'bottom' : 'top');
+    }
+    const dir = { top: 'down', bottom: 'up', left: 'right', right: 'left' }[tipEdge!];
     expect(headAt(last, dir), `arrowhead of ${a.id}`).toBe(true);
-    // Only horizontal and vertical runs; first and last runs are vertical.
+    // Only horizontal and vertical runs; the first and last run straight out of
+    // and into their box's edge.
     for (let i = 0; i + 1 < a.points.length; i++) {
       const p = a.points[i];
       const q = a.points[i + 1];
       expect(Math.abs(p.x - q.x) < 1e-6 || Math.abs(p.y - q.y) < 1e-6).toBe(true);
     }
-    expect(a.points[1].x).toBeCloseTo(first.x, 6);
-    expect(a.points[a.points.length - 2].x).toBeCloseTo(last.x, 6);
+    const across = (edge: string | null) => edge === 'left' || edge === 'right';
+    if (across(tailEdge)) expect(a.points[1].y).toBeCloseTo(first.y, 6);
+    else expect(a.points[1].x).toBeCloseTo(first.x, 6);
+    if (across(tipEdge)) expect(a.points[a.points.length - 2].y).toBeCloseTo(last.y, 6);
+    else expect(a.points[a.points.length - 2].x).toBeCloseTo(last.x, 6);
     if (a.loop) {
-      // The channel runs outside every row box.
-      const cx = a.points[2].x;
-      const outside = rowBoxes.every((b) => cx < b.x - 1) || rowBoxes.every((b) => cx > b.x + b.width + 1);
-      expect(outside, `loop ${a.id} runs outside the chart`).toBe(true);
+      // The channel runs outside every row box, on the side it leaves or enters by.
+      const xs = a.points.map((p) => p.x);
+      const right = rowBoxes.every((b) => Math.max(...xs) > b.x + b.width + 1);
+      const left = rowBoxes.every((b) => Math.min(...xs) < b.x - 1);
+      expect(right || left, `loop ${a.id} runs outside the chart`).toBe(true);
+      for (const e of [tailEdge, tipEdge]) if (across(e)) expect(e).toBe(right ? 'right' : 'left');
+    }
+  }
+  // Lines come out of boxes, never out of other lines: two arrows share a
+  // stretch only where they run together into the same tip (a joined line).
+  const runs = (a: Layout['arrows'][number]) => a.points.slice(1).map((q, i) => [a.points[i], q] as const);
+  for (let i = 0; i < layout.arrows.length; i++) {
+    for (let j = i + 1; j < layout.arrows.length; j++) {
+      const a = layout.arrows[i];
+      const b = layout.arrows[j];
+      const shared = runs(a).some(([p, q]) => runs(b).some(([r, s]) => overlapLength(p, q, r, s) > 0.5));
+      if (!shared) continue;
+      const ta = a.points.at(-1)!;
+      const tb = b.points.at(-1)!;
+      expect(Math.hypot(ta.x - tb.x, ta.y - tb.y) < 1e-6, `${a.id} and ${b.id} share a stretch but not a tip`).toBe(true);
+    }
+  }
+  // Lines meeting one edge of a box are a gap apart.
+  const ends = layout.arrows.flatMap((a) => [a.points[0], a.points.at(-1)!]);
+  for (const b of rowBoxes) {
+    for (const edge of ['top', 'bottom', 'left', 'right'] as const) {
+      const at = [...new Set(ends.filter((p) => edgeOf(p, b) === edge).map((p) => `${p.x.toFixed(4)}|${p.y.toFixed(4)}`))].map((k) =>
+        k.split('|').map(Number),
+      );
+      const along = at.map(([x, y]) => (edge === 'top' || edge === 'bottom' ? x : y)).sort((p, q) => p - q);
+      for (let k = 1; k < along.length; k++) expect(along[k] - along[k - 1], `lines on the ${edge} of ${b.id}`).toBeGreaterThanOrEqual(METRICS.portGap - 1e-6);
     }
   }
   for (const s of layout.segments) expect(s.x1 === s.x2 || s.y1 === s.y2).toBe(true);
@@ -163,9 +226,8 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
   for (const j of layout.joins) {
     const box = byId.get(j.boxId)!;
     const [start, tip] = j.points;
-    const want = j.edge === 'top' ? topMid(box) : bottomMid(box);
-    expect(tip.x).toBeCloseTo(want.x, 6);
-    expect(tip.y).toBeCloseTo(want.y, 6);
+    expect(edgeOf(tip, box)).toBe(j.edge);
+    expect(tip.y).toBeCloseTo((j.edge === 'top' ? topMid(box) : bottomMid(box)).y, 6);
     expect(start.x).toBeCloseTo(tip.x, 6);
     expect(Math.abs(start.y - tip.y)).toBeGreaterThan(METRICS.arrowLen);
     const lo = Math.min(start.y, tip.y);
@@ -459,9 +521,12 @@ describe('upward arrows, loops and label boxes', () => {
     expect(a.loop).toBe(true);
     expect(a.up).toBeUndefined();
     const box = (id: string) => L.boxes.find((b) => b.id === id)!;
-    // Leaves A's bottom, enters D's top.
-    expect(a.points[0].y).toBeCloseTo(box('A').y + box('A').height + box('A').style.strokeWidth / 2, 6);
-    expect(a.points[5].y).toBeCloseTo(box('D').y - box('D').style.strokeWidth / 2, 6);
+    // A's bottom and D's top already have a line: it leaves A's side and enters D's, pointing in.
+    expect(edgeOf(a.points[0], box('A'))).toBe('right');
+    expect(a.points[0].y).toBeCloseTo(box('A').y + box('A').height / 2, 6);
+    expect(edgeOf(a.points.at(-1)!, box('D'))).toBe('right');
+    expect(a.points.at(-1)!.y).toBeCloseTo(box('D').y + box('D').height / 2, 6);
+    expect(L.heads.find((h) => Math.abs(h.x - a.points.at(-1)!.x) < 1e-6 && Math.abs(h.y - a.points.at(-1)!.y) < 1e-6)!.dir).toBe('left');
     // Turned round, the same two boxes make a feedback loop from D up to A.
     const back = lay(updateArrow(c, long.id, { up: true }));
     checkInvariants(back, updateArrow(c, long.id, { up: true }), { strictLabels: true });
@@ -475,29 +540,160 @@ describe('upward arrows, loops and label boxes', () => {
     let loops = 0;
     let downLoops = 0;
     let sides = 0;
-    const joins = { top: 0, stub: 0, bottom: 0 };
+    const loopEnds = { side: 0, edgeShared: 0 };
+    const joins = { top: 0, bottom: 0 };
     for (let seed = 1; seed <= 300; seed++) {
       const c = randomFull(seed);
       const L = lay(c);
       loops += L.arrows.filter((a) => a.loop).length;
       downLoops += L.arrows.filter((a) => a.loop && !a.up).length;
       sides += L.pointers.length;
-      const idx = indexChart(normalize(c));
-      for (const j of L.joins) {
-        if (!j.label) continue;
-        if (j.edge === 'bottom') joins.bottom++;
-        else if (joinOf(idx, j.boxId)!.arrows.some((a) => idx.loops.includes(a))) joins.stub++;
-        else joins.top++;
+      const byId = new Map(L.boxes.map((b) => [b.id, b]));
+      for (const a of L.arrows.filter((x) => x.loop)) {
+        const [tail, head] = a.up ? [a.to, a.from] : [a.from, a.to];
+        for (const [p, id] of [[a.points[0], tail], [a.points.at(-1)!, head]] as const) {
+          const b = byId.get(id)!;
+          const e = edgeOf(p, b);
+          if (e === 'left' || e === 'right') loopEnds.side++;
+          else if (Math.abs(p.x - b.cx) > 1e-6) loopEnds.edgeShared++;
+        }
       }
+      for (const j of L.joins) if (j.label) joins[j.edge]++;
       checkInvariants(L, c, { strictLabels: true });
     }
     // The generator really exercises the new parts.
     expect(loops).toBeGreaterThan(50);
     expect(downLoops).toBeGreaterThan(30);
     expect(sides).toBeGreaterThan(100);
+    expect(loopEnds.side).toBeGreaterThan(30);
+    expect(loopEnds.edgeShared).toBeGreaterThan(5);
     expect(joins.top).toBeGreaterThan(30);
-    expect(joins.stub).toBeGreaterThan(10);
     expect(joins.bottom).toBeGreaterThan(5);
+  });
+});
+
+describe('lines leave boxes, never other lines', () => {
+  const boxOf = (L: Layout, id: string) => L.boxes.find((b) => b.id === id)!;
+  const start = (L: Layout, id: string) => L.arrows.find((a) => a.id === id)!.points[0];
+  const headAt = (L: Layout, p: Pt) => L.heads.find((h) => Math.abs(h.x - p.x) < 1e-6 && Math.abs(h.y - p.y) < 1e-6);
+
+  /** The chart in the user's screenshot: two feedback loops from Cortisol, which also has two arrows down. */
+  const hpa = () => {
+    let c = mk(
+      [['Stress'], ['Hypothalamus'], ['Pituitary'], ['Adrenal'], ['Cortisol'], ['Glucose', 'Immune']],
+      [
+        ['Stress', 'Hypothalamus'],
+        ['Hypothalamus', 'Pituitary'],
+        ['Pituitary', 'Adrenal'],
+        ['Adrenal', 'Cortisol'],
+        ['Cortisol', 'Glucose'],
+        ['Cortisol', 'Immune'],
+      ],
+    );
+    c = updateArrow(c, 'Cortisol>Glucose', { kind: 'positive' });
+    c = updateArrow(c, 'Cortisol>Immune', { kind: 'negative' });
+    c = addUpArrow(c, 'Cortisol', 'Pituitary', 'negative', 'negative feedback');
+    return addUpArrow(c, 'Cortisol', 'Hypothalamus', 'negative', 'negative feedback');
+  };
+
+  it('runs two lines out of one box side by side, the gap in the true middle', () => {
+    const c = mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const [b, cc] = [start(L, 'A>B').x, start(L, 'A>C').x];
+    expect(cc - b).toBeCloseTo(METRICS.portGap, 6);
+    expect((b + cc) / 2).toBeCloseTo(boxOf(L, 'A').cx, 6);
+  });
+
+  it('keeps the middle one of three lines straight, the others a gap either side', () => {
+    const c = mk([['A'], ['B', 'C', 'D']], [['A', 'B'], ['A', 'C'], ['A', 'D']]);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const A = boxOf(L, 'A');
+    expect(L.arrows.find((a) => a.id === 'A>C')!.points.every((p) => Math.abs(p.x - A.cx) < 1e-6)).toBe(true);
+    expect(start(L, 'A>B').x).toBeCloseTo(A.cx - METRICS.portGap, 6);
+    expect(start(L, 'A>D').x).toBeCloseTo(A.cx + METRICS.portGap, 6);
+  });
+
+  it('runs lines heading the same way on their own runs, the further one higher, so none cross', () => {
+    const c = mk([['A'], ['B', 'C', 'D', 'E']], [['A', 'B'], ['A', 'C'], ['A', 'D'], ['A', 'E']]);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const run = (id: string) => L.arrows.find((a) => a.id === id)!.points[1].y;
+    expect(run('A>B')).toBeLessThan(run('A>C'));
+    expect(run('A>E')).toBeLessThan(run('A>D'));
+    expect(run('A>B')).toBeCloseTo(run('A>E'), 6);
+  });
+
+  it('starts feedback lines from the side of a box whose bottom has lines, and ends them in the side of boxes whose top has one', () => {
+    const c = hpa();
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const cort = boxOf(L, 'Cortisol');
+    const toPit = L.arrows.find((a) => a.loop && a.from === 'Pituitary')!;
+    const toHyp = L.arrows.find((a) => a.loop && a.from === 'Hypothalamus')!;
+    for (const l of [toPit, toHyp]) expect(edgeOf(l.points[0], cort)).toBe('right');
+    // The longer one runs outside and leaves lower, so they do not cross; the pair is centred on the side.
+    expect(toHyp.points[1].x).toBeGreaterThan(toPit.points[1].x);
+    expect(toHyp.points[0].y).toBeGreaterThan(toPit.points[0].y);
+    expect((toHyp.points[0].y + toPit.points[0].y) / 2).toBeCloseTo(cort.y + cort.height / 2, 6);
+    // Each ends in the middle of its box's side, in a red bar of its own.
+    for (const [l, id] of [
+      [toPit, 'Pituitary'],
+      [toHyp, 'Hypothalamus'],
+    ] as const) {
+      const b = boxOf(L, id);
+      const tip = l.points.at(-1)!;
+      expect(edgeOf(tip, b)).toBe('right');
+      expect(tip.y).toBeCloseTo(b.y + b.height / 2, 6);
+      expect(headAt(L, tip)).toMatchObject({ dir: 'left', shape: 'bar', color: ARROW_COLORS.negative });
+    }
+    expect(L.joins).toHaveLength(0);
+    // The green and red lines down from Cortisol keep their colours right from the box.
+    for (const [id, kind] of [
+      ['Cortisol>Glucose', 'positive'],
+      ['Cortisol>Immune', 'negative'],
+    ] as const) {
+      const p = start(L, id);
+      const seg = L.segments.find((s) => s.x1 === s.x2 && Math.abs(s.x1 - p.x) < 1e-6 && Math.abs(Math.min(s.y1, s.y2) - p.y) < 1e-6)!;
+      expect(seg.color).toBe(ARROW_COLORS[kind]);
+    }
+  });
+
+  it('keeps a lone feedback line in the middle of a free edge', () => {
+    let c = mk([['A'], ['B'], ['C']], [['A', 'B'], ['B', 'C']]);
+    c = addUpArrow(c, 'C', 'A', 'negative', '');
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const loop = L.arrows.find((a) => a.loop)!;
+    expect(edgeOf(loop.points[0], boxOf(L, 'C'))).toBe('bottom');
+    expect(loop.points[0].x).toBeCloseTo(boxOf(L, 'C').cx, 6);
+    expect(edgeOf(loop.points.at(-1)!, boxOf(L, 'A'))).toBe('top');
+    expect(loop.points.at(-1)!.x).toBeCloseTo(boxOf(L, 'A').cx, 6);
+  });
+
+  it('uses a place of its own on the edge when another box is in the way of the side', () => {
+    let c = mk([['A'], ['B'], ['L', 'M', 'R'], ['Z']], [['A', 'B'], ['B', 'L'], ['B', 'M'], ['B', 'R'], ['M', 'Z']]);
+    c = addUpArrow(c, 'M', 'A', 'negative', '');
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const M = boxOf(L, 'M');
+    const loop = L.arrows.find((a) => a.loop)!;
+    expect(edgeOf(loop.points[0], M)).toBe('bottom');
+    expect(Math.abs(loop.points[0].x - M.cx)).toBeGreaterThanOrEqual(METRICS.portGap - 1e-6);
+    // The line straight down to Z keeps the middle.
+    expect(start(L, 'M>Z').x).toBeCloseTo(M.cx, 6);
+  });
+
+  it('puts an arrow coming up into a box beside the line going down out of it', () => {
+    const c = updateArrow(mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]), 'A>C', { up: true });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const A = boxOf(L, 'A');
+    const tip = L.arrows.find((a) => a.id === 'A>C')!.points.at(-1)!;
+    expect(edgeOf(tip, A)).toBe('bottom');
+    expect((start(L, 'A>B').x + tip.x) / 2).toBeCloseTo(A.cx, 6);
+    expect(tip.x - start(L, 'A>B').x).toBeGreaterThanOrEqual(METRICS.portGap - 1e-6);
   });
 });
 
@@ -559,24 +755,19 @@ describe('joined lines', () => {
     expect(L.joins[0].label!.y).toBeGreaterThan(runY);
   });
 
-  it('labels arrows joining just above a box, coming around the outside', () => {
+  it('brings an arrow from around the outside into the side of the box, not into the line above it', () => {
     let c = mk([['A'], ['B', 'C'], ['D'], ['E']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D'], ['D', 'E']]);
     c = addArrow(c, 'A', 'E');
-    c = updateJoin(c, 'E', { label: 'both needed', kind: 'negative' });
     const L = lay(c);
     checkInvariants(L, c, { strictLabels: true });
-    const j = L.joins.find((x) => x.boxId === 'E')!;
     const long = L.arrows.find((a) => a.loop)!;
-    // Between the lane coming in and the box.
     const E = L.boxes.find((b) => b.id === 'E')!;
-    expect(j.label!.y).toBeGreaterThan(long.points[4].y);
-    expect(j.label!.y + j.label!.height).toBeLessThan(E.y);
-    expect(L.heads.find((h) => Math.abs(h.x - E.cx) < 1e-6 && Math.abs(h.y - j.points[1].y) < 1e-6)!.color).toBe(ARROW_COLORS.negative);
-    // A taller label makes room for itself.
-    const tall = updateJoin(c, 'E', { label: 'both needed at the same time for this to happen at all' });
-    const T = lay(tall);
-    checkInvariants(T, tall, { strictLabels: true });
-    expect(T.joins.find((x) => x.boxId === 'E')!.label!.lines.length).toBeGreaterThan(1);
+    expect(['left', 'right']).toContain(edgeOf(long.points.at(-1)!, E));
+    // Only the two arrows into D join.
+    expect(L.joins.map((j) => j.boxId)).toEqual(['D']);
+    // A joined-line label saved there before has no joined line to sit on, so it goes.
+    const saved: Chart = { ...c, rows: c.rows.map((r) => ({ ...r, boxes: r.boxes.map((b) => (b.id === 'E' ? { ...b, join: { label: 'both needed', kind: 'negative' as const } } : b)) })) };
+    expect(normalize(saved).rows[3].boxes[0].join).toBeUndefined();
   });
 
   it('labels upward arrows joining under a box', () => {
@@ -739,11 +930,10 @@ describe('arrow ends and line styles', () => {
     };
     expect(segsOf('A>B').every((s) => s.dash === 'dashed' && s.width === undefined)).toBe(true);
     expect(segsOf('A>C').every((s) => s.dash === 'dotted' && s.width === 3.6)).toBe(true);
-    // The stem out of A is shared by both: they differ, so it is plain.
+    // Each leaves A on a line of its own, so each keeps its look right from the box.
     const A = L.boxes.find((b) => b.id === 'A')!;
-    const stem = L.segments.find((s) => s.x1 === s.x2 && Math.abs(s.x1 - A.cx) < 1e-6 && Math.min(s.y1, s.y2) < A.y + A.height + 2)!;
-    expect(stem.dash).toBeUndefined();
-    expect(stem.width).toBeUndefined();
+    const stems = L.segments.filter((s) => s.x1 === s.x2 && Math.min(s.y1, s.y2) < A.y + A.height + 2);
+    expect(stems.map((s) => s.dash).sort()).toEqual(['dashed', 'dotted']);
     // The thick arrow's head is bigger.
     expect(headAt(L, tipAt(L, 'A>C')).width).toBe(3.6);
     const prims = buildScene(L).groups[0].prims;

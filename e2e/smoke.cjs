@@ -20,6 +20,17 @@ const check = (ok, msg) => {
   if (!ok) failures++;
 };
 
+/** How many arrows run around the outside of the chart: some stretch of them lies beyond every box. */
+const loopsOutside = (page) =>
+  page.evaluate(() => {
+    const rects = [...document.querySelectorAll('.chart-svg [data-box] rect')].map((r) => [+r.getAttribute('x'), +r.getAttribute('x') + +r.getAttribute('width')]);
+    const lo = Math.min(...rects.map((r) => r[0]));
+    const hi = Math.max(...rects.map((r) => r[1]));
+    return [...document.querySelectorAll('.chart-svg polyline.hit')].filter((p) =>
+      [...Array(p.points.numberOfItems).keys()].some((i) => p.points.getItem(i).x > hi + 1 || p.points.getItem(i).x < lo - 1),
+    ).length;
+  });
+
 /** Opens a tab kept under More (Writing, Mermaid code). */
 async function openMore(page, name) {
   await page.getByRole('tab', { name: /More|Writing|Mermaid code/ }).click();
@@ -183,21 +194,11 @@ async function openMore(page, name) {
   await card3.getByLabel('Add an arrow from a box in a higher row').selectOption({ label: 'Membrane receptor binding' });
   await card3.getByLabel('Add an arrow pointing up to a box in a higher row').selectOption({ label: 'Ligand binding' });
   check((await page.locator('.chart-svg polyline.hit').count()) === 4, 'loop added from the left panel');
-  const loopOutside = await page.evaluate(() => {
-    const loop = [...document.querySelectorAll('.chart-svg polyline.hit')].find((p) => p.points.numberOfItems === 6);
-    if (!loop) return false;
-    const x = loop.points.getItem(2).x;
-    const rects = [...document.querySelectorAll('.chart-svg [data-box] rect')];
-    return rects.every((r) => x > +r.getAttribute('x') + +r.getAttribute('width') || x < +r.getAttribute('x'));
-  });
-  check(loopOutside, 'the loop runs around the outside of the chart');
+  check((await loopsOutside(page)) === 1, 'the loop runs around the outside of the chart');
   const loopEditor = card3.locator('.arrow-in').nth(1);
   await loopEditor.getByRole('radio', { name: '↓ From' }).click();
-  const downLoop = await page.evaluate(() =>
-    [...document.querySelectorAll('.chart-svg polyline.hit')].some((p) => p.points.numberOfItems === 6),
-  );
   check(
-    downLoop && (await loopEditor.getByRole('radio', { name: '↓ From' }).getAttribute('aria-checked')) === 'true',
+    (await loopsOutside(page)) === 1 && (await loopEditor.getByRole('radio', { name: '↓ From' }).getAttribute('aria-checked')) === 'true',
     'an arrow across rows can point down too, still around the outside',
   );
   await loopEditor.getByRole('radio', { name: '↑ To' }).click();
@@ -460,9 +461,7 @@ async function openMore(page, name) {
   // Two boxes joined both ways: the arrow back runs around the outside.
   await page.keyboard.type('\nPituitary → stimulates → Hypothalamus');
   await page.waitForTimeout(100);
-  const sixPoint = () =>
-    page.evaluate(() => [...document.querySelectorAll('.chart-svg polyline.hit')].filter((p) => p.points.numberOfItems === 6).length);
-  check((await hits()) === 5 && (await sixPoint()) === 1, 'two-way: the arrow back up runs around the outside');
+  check((await hits()) === 5 && (await loopsOutside(page)) === 1, 'two-way: the arrow back up runs around the outside');
   check(!/Already/.test(await page.locator('.nl-panel').innerText()), 'two-way: no note on the line');
 
   // Categories: a name, a colour and its boxes; a legend under the chart.
