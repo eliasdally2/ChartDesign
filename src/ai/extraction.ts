@@ -1,13 +1,17 @@
 /**
  * What the model returns for a paragraph: the key words to show as boxes, and
  * the cause → effect connections between them, each with a type and an
- * optional arrow label. This file holds the answer's shape (the JSON schema
- * sent with the request), the checks run on every answer, and the step from
- * an answer to chart lines (the Natural language lines), which then build or
- * extend the chart.
+ * optional arrow label. It answers twice: a draft (what the paragraph says,
+ * its terms and its steps, then the chart), and a check of the draft against
+ * the paragraph (the corrected chart, what was fixed, and medical notes). This
+ * file holds the answers' shapes (the JSON schemas sent with the requests),
+ * the checks run on every answer, the step to the chart's own words for things
+ * it already has, and the step from an answer to chart lines (the Natural
+ * language lines), which then build or extend the chart.
  */
 import { boxKey, buildFromNL, chartToNL, nlBoxLine, nlInSync, nlLine, withNewBelow, type NLSettings } from '../model/nl';
 import { emptyChart } from '../model/ops';
+import type { KnownTerm } from '../model/terms';
 import type { ArrowKind, Chart } from '../model/types';
 
 export type LinkType = 'plain' | 'stimulates' | 'inhibits';
@@ -33,43 +37,131 @@ export interface Extraction {
   connections: ExtractedLink[];
 }
 
-/** The answer's shape, for structured output: the API returns JSON that matches it. */
-export const EXTRACTION_SCHEMA = {
+/** A word or phrase the chart uses for one thing, with what it stands for and its other names. */
+export interface ExtractedTerm {
+  term: string;
+  stands_for: string;
+  other_names: string[];
+}
+
+/** The first answer: what the paragraph says, its terms and its steps, then the chart. */
+export interface Draft extends Extraction {
+  summary: string;
+  terms: ExtractedTerm[];
+  progression: string[];
+}
+
+/** A change a medical note proposes: connections to add and to take out, by the boxes' texts. */
+export interface NoteChange {
+  add: { cause: string; effect: string; type: LinkType; label: string }[];
+  remove: { cause: string; effect: string }[];
+}
+
+/** Where the paragraph itself looks wrong, leaves out a step, or is unclear. Never applied by itself. */
+export interface MedicalNote {
+  text: string;
+  kind: 'wrong' | 'missing' | 'unclear';
+  change: NoteChange;
+}
+
+/** The second answer: the draft held to the paragraph and put right, with what was fixed, and medical notes. */
+export interface CheckAnswer {
+  fixes: string[];
+  title: string;
+  terms: ExtractedTerm[];
+  boxes: ExtractedBox[];
+  connections: ExtractedLink[];
+  notes: MedicalNote[];
+}
+
+const obj = (properties: Record<string, unknown>, description?: string) => ({
   type: 'object',
-  properties: {
-    title: { type: 'string', description: 'A short title for the chart, 2 to 6 words.' },
-    boxes: {
-      type: 'array',
-      description: 'The key steps, things or states, one box each.',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: 'A short unique id: b1, b2, …' },
-          text: { type: 'string', description: 'The key words shown in the box.' },
-        },
-        required: ['id', 'text'],
-        additionalProperties: false,
-      },
-    },
-    connections: {
-      type: 'array',
-      description: 'Cause → effect arrows between boxes.',
-      items: {
-        type: 'object',
-        properties: {
-          cause: { type: 'string', description: 'Id of the box that acts.' },
-          effect: { type: 'string', description: 'Id of the box that changes as a result.' },
-          type: { type: 'string', enum: ['stimulates', 'inhibits', 'plain'] },
-          label: { type: 'string', description: 'A few words on the arrow, or an empty string.' },
-        },
-        required: ['cause', 'effect', 'type', 'label'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['title', 'boxes', 'connections'],
+  ...(description ? { description } : {}),
+  properties,
+  required: Object.keys(properties),
   additionalProperties: false,
-} as const;
+});
+
+const LINK_TYPE = { type: 'string', enum: ['stimulates', 'inhibits', 'plain'] } as const;
+const TITLE = { type: 'string', description: 'A short title for the chart, 2 to 6 words.' } as const;
+const BOXES = {
+  type: 'array',
+  description: 'The key steps, things or states, one box each.',
+  items: obj({
+    id: { type: 'string', description: 'A short unique id: b1, b2, …' },
+    text: { type: 'string', description: 'The key words shown in the box: exactly one of the terms.' },
+  }),
+};
+const CONNECTIONS = {
+  type: 'array',
+  description: 'Cause → effect arrows between boxes.',
+  items: obj({
+    cause: { type: 'string', description: 'Id of the box that acts.' },
+    effect: { type: 'string', description: 'Id of the box that changes as a result.' },
+    type: LINK_TYPE,
+    label: { type: 'string', description: 'A few words on the arrow, or an empty string.' },
+  }),
+};
+const TERMS = {
+  type: 'array',
+  description: 'One entry for each distinct thing the chart names: every box text, and every arrow label that names a thing.',
+  items: obj({
+    term: { type: 'string', description: 'The words the chart uses for it, exactly as in its box or label.' },
+    stands_for: { type: 'string', description: 'What it is or stands for, in a few words; an empty string when the term says it in full.' },
+    other_names: { type: 'array', items: { type: 'string' }, description: 'Other names and abbreviations for the same thing; empty if none.' },
+  }),
+};
+
+/** The answer's shape when only a chart is wanted. */
+export const EXTRACTION_SCHEMA = obj({ title: TITLE, boxes: BOXES, connections: CONNECTIONS });
+
+/** The draft's shape, for structured output: understanding first (summary, terms, steps), then the chart. */
+export const DRAFT_SCHEMA = obj({
+  summary: { type: 'string', description: 'Two or three sentences on what the paragraph says happens.' },
+  terms: TERMS,
+  progression: { type: 'array', items: { type: 'string' }, description: 'The chain of events in order, one short sentence per step.' },
+  title: TITLE,
+  boxes: BOXES,
+  connections: CONNECTIONS,
+});
+
+/** The check's shape: what was fixed, the corrected chart in the draft's shape, then medical notes. */
+export const CHECK_SCHEMA = obj({
+  fixes: { type: 'array', items: { type: 'string' }, description: 'Each thing changed in the draft and why, one plain sentence each; empty if it was right.' },
+  title: TITLE,
+  terms: TERMS,
+  boxes: BOXES,
+  connections: CONNECTIONS,
+  notes: {
+    type: 'array',
+    description: 'Where the paragraph itself looks wrong, leaves out a step, or is unclear; empty when it is sound.',
+    items: obj({
+      text: { type: 'string', description: 'What looks wrong, missing or unclear, and why, in one or two plain sentences.' },
+      kind: { type: 'string', enum: ['wrong', 'missing', 'unclear'] },
+      change: obj(
+        {
+          add: {
+            type: 'array',
+            items: obj({
+              cause: { type: 'string', description: 'Text of the box that acts: a term in the chart, or a new term.' },
+              effect: { type: 'string', description: 'Text of the box that changes: a term in the chart, or a new term.' },
+              type: LINK_TYPE,
+              label: { type: 'string', description: 'A few words on the arrow, or an empty string.' },
+            }),
+          },
+          remove: {
+            type: 'array',
+            items: obj({
+              cause: { type: 'string', description: 'Text of the box that acts.' },
+              effect: { type: 'string', description: 'Text of the box that changes.' },
+            }),
+          },
+        },
+        'The smallest change to the chart that would put it right; both lists empty when the note proposes none.',
+      ),
+    }),
+  },
+});
 
 export const KIND_OF: Record<LinkType, ArrowKind> = { plain: 'default', stimulates: 'positive', inhibits: 'negative' };
 
@@ -167,11 +259,145 @@ export function checkExtraction(raw: unknown): Checked {
       continue;
     }
     seen.add(key);
-    const type: LinkType = r.type === 'stimulates' || r.type === 'inhibits' || r.type === 'plain' ? r.type : 'plain';
+    const type = linkType(r.type);
     connections.push({ cause, effect, type, label: typeof r.label === 'string' ? cleanLabel(r.label) : '' });
   }
   if (!boxes.length) throw new Error('The answer has no boxes.');
   return { extraction: { title, boxes, connections }, problems };
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? collapse(v) : '');
+const strList = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+const linkType = (v: unknown): LinkType => (v === 'stimulates' || v === 'inhibits' || v === 'plain' ? v : 'plain');
+
+/** The answer's terms, tidied: no empty ones, the same term once (the first, with what the others add). */
+export function readExtractedTerms(v: unknown): ExtractedTerm[] {
+  return mergeTerms(
+    (Array.isArray(v) ? v : []).map((t) => {
+      const r = (t ?? {}) as Record<string, unknown>;
+      return { term: typeof r.term === 'string' ? cleanText(r.term) : '', stands_for: str(r.stands_for), other_names: strList(r.other_names) };
+    }),
+  );
+}
+
+function mergeTerms(terms: ExtractedTerm[]): ExtractedTerm[] {
+  const out = new Map<string, ExtractedTerm>();
+  for (const t of terms) {
+    const key = boxKey(t.term);
+    if (!key) continue;
+    const have = out.get(key);
+    if (!have) out.set(key, { ...t, other_names: [...t.other_names] });
+    else {
+      if (!have.stands_for) have.stands_for = t.stands_for;
+      for (const n of t.other_names) if (!have.other_names.some((o) => boxKey(o) === boxKey(n))) have.other_names.push(n);
+    }
+  }
+  return [...out.values()];
+}
+
+/** The check's medical notes, tidied: a note needs its text; changes need both ends. */
+export function readNotes(v: unknown): MedicalNote[] {
+  const out: MedicalNote[] = [];
+  for (const n of Array.isArray(v) ? v : []) {
+    const r = (n ?? {}) as Record<string, unknown>;
+    const text = str(r.text);
+    if (!text) continue;
+    const kind = r.kind === 'wrong' || r.kind === 'missing' || r.kind === 'unclear' ? r.kind : 'unclear';
+    const ch = (r.change ?? {}) as Record<string, unknown>;
+    const ends = (x: unknown) => {
+      const e = (x ?? {}) as Record<string, unknown>;
+      return { cause: typeof e.cause === 'string' ? cleanText(e.cause) : '', effect: typeof e.effect === 'string' ? cleanText(e.effect) : '', e };
+    };
+    const add = (Array.isArray(ch.add) ? ch.add : [])
+      .map(ends)
+      .filter((a) => a.cause && a.effect && boxKey(a.cause) !== boxKey(a.effect))
+      .map(({ cause, effect, e }) => ({ cause, effect, type: linkType(e.type), label: typeof e.label === 'string' ? cleanLabel(e.label) : '' }));
+    const remove = (Array.isArray(ch.remove) ? ch.remove : []).map(ends).filter((a) => a.cause && a.effect).map(({ cause, effect }) => ({ cause, effect }));
+    out.push({ text, kind, change: { add, remove } });
+  }
+  return out;
+}
+
+/** Reads the draft: its chart checked as any answer, with the summary, terms and steps it wrote first. */
+export function readDraft(raw: unknown): { checked: Checked; draft: Draft } {
+  const checked = checkExtraction(raw);
+  const o = raw as Record<string, unknown>;
+  return { checked, draft: { summary: str(o.summary), terms: readExtractedTerms(o.terms), progression: strList(o.progression), ...checked.extraction } };
+}
+
+/**
+ * Reads the check's answer: its chart checked as any answer, what it fixed,
+ * its terms and notes. A box the draft had and the check left out without
+ * saying so in its fixes is listed among the problems.
+ */
+export function readCheck(raw: unknown, draft: Extraction): { checked: Checked; fixes: string[]; terms: ExtractedTerm[]; notes: MedicalNote[] } {
+  const checked = checkExtraction(raw);
+  const o = raw as Record<string, unknown>;
+  const fixes = strList(o.fixes);
+  const kept = new Set(checked.extraction.boxes.map((b) => boxKey(b.text)));
+  const said = boxKey(fixes.join(' \n '));
+  const dropped = draft.boxes
+    .filter((b) => !kept.has(boxKey(b.text)) && !said.includes(boxKey(b.text)))
+    .map((b) => `The check left out “${b.text}”, which the draft had.`);
+  return { checked: { ...checked, problems: [...checked.problems, ...dropped] }, fixes, terms: readExtractedTerms(o.terms), notes: readNotes(o.notes) };
+}
+
+/**
+ * Text → the chart's own term for it, where the text is what an existing
+ * term stands for or one of its other names (ignoring capitals and spaces).
+ * A text that is itself an existing term stays as it is.
+ */
+export function termMapper(existing: KnownTerm[]): (text: string) => string | undefined {
+  const own = new Set(existing.map((t) => boxKey(t.text)));
+  const to = new Map<string, string>();
+  for (const t of existing) {
+    for (const alt of [t.meaning ?? '', ...(t.other ?? [])]) {
+      const k = boxKey(alt);
+      if (k && !own.has(k) && !to.has(k)) to.set(k, t.text);
+    }
+  }
+  return (text) => (text ? to.get(boxKey(text)) : undefined);
+}
+
+/**
+ * The answer in the chart's own words: a box or label written as what an
+ * existing term stands for, or as one of its other names, becomes that term,
+ * so it is the same box as the one in the chart. Boxes that become the same
+ * term are one box. `matched` lists each change, to show the user.
+ */
+export function mapToTerms(ex: Extraction, existing: KnownTerm[]): { extraction: Extraction; matched: { from: string; to: string }[] } {
+  const find = termMapper(existing);
+  const matched: { from: string; to: string }[] = [];
+  const map = (text: string) => {
+    const to = find(text);
+    if (!to) return text;
+    const from = collapse(text);
+    if (!matched.some((m) => m.from === from && m.to === to)) matched.push({ from, to });
+    return to;
+  };
+  const raw: Extraction = {
+    title: ex.title,
+    boxes: ex.boxes.map((b) => ({ ...b, text: map(b.text) })),
+    connections: ex.connections.map((c) => ({ ...c, label: map(c.label) })),
+  };
+  if (!matched.length) return { extraction: ex, matched };
+  return { extraction: checkExtraction(raw).extraction, matched };
+}
+
+/** The answer's terms and notes in the chart's own words, as `mapToTerms` does for the chart. */
+export function termsInOwnWords(terms: ExtractedTerm[], notes: MedicalNote[], existing: KnownTerm[]): { terms: ExtractedTerm[]; notes: MedicalNote[] } {
+  const find = termMapper(existing);
+  const map = (t: string) => find(t) ?? t;
+  return {
+    terms: mergeTerms(terms.map((t) => ({ ...t, term: map(t.term) }))),
+    notes: notes.map((n) => ({
+      ...n,
+      change: {
+        add: n.change.add.map((a) => ({ ...a, cause: map(a.cause), effect: map(a.effect), label: map(a.label) })),
+        remove: n.change.remove.map((r) => ({ cause: map(r.cause), effect: map(r.effect) })),
+      },
+    })),
+  };
 }
 
 /**

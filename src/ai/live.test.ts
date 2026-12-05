@@ -5,7 +5,7 @@
  *   OPENAI_API_KEY=sk-… npm run test:ai
  *
  * (Behind an HTTPS proxy, add NODE_USE_ENV_PROXY=1.) Each run costs a few
- * cents. Answers vary a little from run to run, so the test asks for every
+ * cents (two requests per paragraph: a draft, then its check). Answers vary a little from run to run, so the test asks for every
  * box and every cause → effect path, and 90% of all checks.
  */
 import { describe, expect, it } from 'vitest';
@@ -29,6 +29,6 @@ describe.skipIf(!KEY)('live: the model’s answers for the test paragraphs', () 
       }
       expect(runs).toHaveLength(FIXTURES.length);
     },
-    5 * 60 * 1000,
+    10 * 60 * 1000,
   );
 });

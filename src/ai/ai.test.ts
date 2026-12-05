@@ -2,9 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { buildFromNL, nlInSync } from '../model/nl';
 import { emptyChart, sampleChart } from '../model/ops';
 import { AI_MODEL, AIError, extractChart } from './client';
-import { applyExtraction, checkExtraction, EXTRACTION_SCHEMA, extractionLines, type Extraction } from './extraction';
+import {
+  applyExtraction,
+  CHECK_SCHEMA,
+  checkExtraction,
+  DRAFT_SCHEMA,
+  EXTRACTION_SCHEMA,
+  extractionLines,
+  mapToTerms,
+  type CheckAnswer,
+  type Draft,
+  type Extraction,
+} from './extraction';
 import { FIXTURES } from './fixtures';
-import { GOOD_ANSWERS, POOR_HPA_ANSWER } from './samples';
+import { checkMessage, draftMessage } from './prompt';
+import { CHECKS, DRAFTS, GOOD_ANSWERS, HPA_NOTE, POOR_HPA_ANSWER } from './samples';
 import { scoreExtraction } from './score';
 import { runSelfTest, selfTestReport } from './selftest';
 
@@ -98,28 +110,72 @@ const apiError = (status: number, code: string | null, message: string, type = '
 
 const PARAGRAPH = FIXTURES.find((f) => f.id === 'hpa')!.paragraph;
 
+interface Format {
+  type: string;
+  name: string;
+  strict: boolean;
+  schema: Record<string, unknown>;
+}
+const formatOf = (s: Sent) => (s.body.text as { format: Format }).format;
+const isCheck = (s: Sent) => formatOf(s).name === 'flowchart_check';
+
+/**
+ * The API for both requests: the draft request gets `draft`, the check
+ * request `check`; each an answer to stream, or a reply of its own.
+ */
+function twoStage(draft: object | ((s: Sent) => Response), check: object | ((s: Sent) => Response), opts: AnswerOpts = {}) {
+  return fakeApi((s) => {
+    const a = isCheck(s) ? check : draft;
+    return typeof a === 'function' ? a(s) : streamed(answerEvents(JSON.stringify(a), opts));
+  });
+}
+
+/** The draft as the check request carries it. */
+const draftSent = (s: Sent) => JSON.parse(String(s.body.input).split('<draft>\n')[1].split('\n</draft>')[0]) as Draft;
+
+const ACTH = { text: 'ACTH', meaning: 'adrenocorticotropic hormone', other: ['corticotropin'] };
+
 /* ---------- the request and the answer ---------- */
 
 describe('extractChart: the request sent to the API', () => {
-  it('asks GPT-6.2 Sol for JSON in the chart shape, from the browser, keeping nothing', async () => {
-    const api = fakeApi(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa))));
-    await extractChart(PARAGRAPH, { apiKey: ' sk-proj-test ', fetch: api.fetch });
-    expect(api.sent).toHaveLength(1);
-    const s = api.sent[0];
-    expect(s.url).toBe('https://api.openai.com/v1/responses');
-    expect(s.headers.authorization).toBe('Bearer sk-proj-test');
-    expect(s.body.model).toBe('gpt-6.2-sol');
-    expect(s.body.stream).toBe(true);
-    expect(s.body.store).toBe(false);
-    expect(s.body.max_output_tokens).toBe(16000);
-    expect(s.body.reasoning).toEqual({ effort: 'medium' });
-    const format = (s.body.text as { format: { type: string; name: string; strict: boolean; schema: Record<string, unknown> } }).format;
-    expect(format.type).toBe('json_schema');
-    expect(format.name).toBe('flowchart');
-    expect(format.strict).toBe(true);
-    expect(format.schema.required).toEqual(['title', 'boxes', 'connections']);
-    expect(String(s.body.instructions)).toMatch(/cause-and-effect flowchart/);
-    expect(String(s.body.input)).toContain('<paragraph>\nStress activates the hypothalamus');
+  it('asks GPT-6.2 Sol twice, from the browser, keeping nothing: a draft, then a check of the draft', async () => {
+    const api = twoStage(DRAFTS.hpa, CHECKS.hpa);
+    await extractChart(PARAGRAPH, { apiKey: ' sk-proj-test ', fetch: api.fetch, terms: [ACTH, { text: 'Cortisol' }] });
+    expect(api.sent).toHaveLength(2);
+    const [draft, check] = api.sent;
+    for (const s of api.sent) {
+      expect(s.url).toBe('https://api.openai.com/v1/responses');
+      expect(s.headers.authorization).toBe('Bearer sk-proj-test');
+      expect(s.body.model).toBe('gpt-6.2-sol');
+      expect(s.body.stream).toBe(true);
+      expect(s.body.store).toBe(false);
+      expect(s.body.reasoning).toEqual({ effort: 'medium' });
+      expect(formatOf(s).type).toBe('json_schema');
+      expect(formatOf(s).strict).toBe(true);
+      // Both carry the paragraph and the terms already in use, with what they stand for.
+      expect(String(s.body.input)).toContain('<paragraph>\nStress activates the hypothalamus');
+      expect(String(s.body.input)).toContain('- ACTH — stands for: adrenocorticotropic hormone; other names: corticotropin\n- Cortisol\n');
+    }
+    expect(formatOf(draft).name).toBe('flowchart_draft');
+    expect(draft.body.max_output_tokens).toBe(16000);
+    // Understanding first: what it says, its terms, the steps; then the chart.
+    expect(formatOf(draft).schema.required).toEqual(['summary', 'terms', 'progression', 'title', 'boxes', 'connections']);
+    expect(String(draft.body.instructions)).toMatch(/cause-and-effect flowchart/);
+    expect(String(draft.body.instructions)).toMatch(/existing terms/i);
+    expect(formatOf(check).name).toBe('flowchart_check');
+    expect(check.body.max_output_tokens).toBe(20000);
+    expect(formatOf(check).schema.required).toEqual(['fixes', 'title', 'terms', 'boxes', 'connections', 'notes']);
+    expect(String(check.body.instructions)).toMatch(/check/i);
+    expect(draftSent(check)).toEqual(DRAFTS.hpa);
+  });
+
+  it('writes the terms in use into both messages, or says there are none', () => {
+    expect(draftMessage(' Text. ', [])).toBe(
+      '<paragraph>\nText.\n</paragraph>\n\n<existing_terms>\n(none yet)\n</existing_terms>\n\nMake the flowchart for this paragraph.',
+    );
+    const msg = checkMessage('Text.', [{ text: 'GLUT4', meaning: '', other: [] }, { text: 'Insulin', other: ['insulin hormone'] }], DRAFTS.insulin);
+    expect(msg).toContain('<existing_terms>\n- GLUT4\n- Insulin — other names: insulin hormone\n</existing_terms>');
+    expect(msg).toContain(`<draft>\n${JSON.stringify(DRAFTS.insulin)}\n</draft>`);
   });
 
   it('sends a schema that strict mode accepts: every field required, no others allowed', () => {
@@ -133,19 +189,103 @@ describe('extractChart: the request sent to the API', () => {
       Object.values(n).forEach(walk);
     };
     walk(EXTRACTION_SCHEMA);
+    walk(DRAFT_SCHEMA);
+    walk(CHECK_SCHEMA);
   });
 
-  it('reads the answer streamed in pieces, checked, with the model and token use', async () => {
-    const api = fakeApi(() => streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa), { model: 'gpt-6.2-sol-2026-11-12' })));
+  it('reads both answers streamed in pieces: the checked chart, the draft’s summary and steps, the use of both', async () => {
+    const api = twoStage(DRAFTS.hpa, CHECKS.hpa, { model: 'gpt-6.2-sol-2026-11-12' });
     const progress: string[] = [];
     const res = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: api.fetch, onProgress: (p) => progress.push(`${p.phase}:${p.connections}`) });
     expect(res.extraction).toEqual(GOOD_ANSWERS.hpa);
     expect(res.problems).toEqual([]);
+    expect(res.summary).toBe(DRAFTS.hpa.summary);
+    expect(res.progression).toEqual(DRAFTS.hpa.progression);
+    expect(res.terms).toEqual(CHECKS.hpa.terms);
+    expect(res.fixes).toEqual([]);
+    expect(res.notes).toEqual([HPA_NOTE]);
+    expect(res.matched).toEqual([]);
     expect(res.model).toBe('gpt-6.2-sol-2026-11-12');
-    expect(res.inputTokens).toBe(1200);
-    expect(res.outputTokens).toBe(850);
+    // Both requests together.
+    expect(res.inputTokens).toBe(2400);
+    expect(res.outputTokens).toBe(1700);
+    // Reading the paragraph, writing the chart, then checking it.
     expect(progress[0]).toBe('thinking:0');
-    expect(progress.at(-1)).toBe('writing:8');
+    expect(progress).toContain('writing:8');
+    expect([...new Set(progress.map((p) => p.split(':')[0]))]).toEqual(['thinking', 'writing', 'checking']);
+    expect(progress.at(-1)).toBe('checking:8');
+  });
+
+  it('uses the checked chart: a sign the check put right wins over the draft, and its fixes are given', async () => {
+    const wrong: Draft = {
+      ...DRAFTS.hpa,
+      connections: DRAFTS.hpa.connections.map((c) => (c.cause === 'b5' && c.effect === 'b7' ? { ...c, type: 'stimulates' as const } : c)),
+    };
+    const fix = 'Cortisol suppresses the immune response, so that arrow inhibits (⊖) rather than stimulates.';
+    const api = twoStage(wrong, { ...CHECKS.hpa, fixes: [fix] });
+    const res = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: api.fetch });
+    expect(draftSent(api.sent[1]).connections.find((c) => c.effect === 'b7')!.type).toBe('stimulates');
+    expect(res.extraction.connections.find((c) => c.cause === 'b5' && c.effect === 'b7')!.type).toBe('inhibits');
+    expect(res.fixes).toEqual([fix]);
+  });
+
+  it('gives the medical notes without putting them in the chart', async () => {
+    const res = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: twoStage(DRAFTS.hpa, CHECKS.hpa).fetch });
+    expect(res.notes).toEqual([HPA_NOTE]);
+    expect(res.extraction.boxes.some((b) => b.text === 'Gluconeogenesis')).toBe(false);
+    expect(res.extraction.connections).toHaveLength(8);
+  });
+
+  it('puts the chart’s own words for a thing the answer wrote another way', async () => {
+    const long = (t: string) => (t === 'ACTH' ? 'Adrenocorticotropic hormone' : t);
+    const draft: Draft = {
+      ...DRAFTS.hpa,
+      terms: DRAFTS.hpa.terms.map((t) => ({ ...t, term: long(t.term) })),
+      connections: DRAFTS.hpa.connections.map((c) => ({ ...c, label: long(c.label) })),
+    };
+    const note = { ...HPA_NOTE, change: { add: [{ cause: 'Adrenocorticotropic hormone', effect: 'Cortisol', type: 'stimulates' as const, label: '' }], remove: [] } };
+    const check: CheckAnswer = { ...CHECKS.hpa, terms: draft.terms, connections: draft.connections, notes: [note] };
+    const res = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: twoStage(draft, check).fetch, terms: [ACTH] });
+    expect(res.extraction.connections.find((c) => c.cause === 'b3')!.label).toBe('ACTH');
+    expect(res.terms.map((t) => t.term)).toContain('ACTH');
+    expect(res.terms.map((t) => t.term)).not.toContain('Adrenocorticotropic hormone');
+    expect(res.matched).toEqual([{ from: 'Adrenocorticotropic hormone', to: 'ACTH' }]);
+    // A note's change names boxes by the chart's words too, so Apply finds them.
+    expect(res.notes[0].change.add[0].cause).toBe('ACTH');
+  });
+
+  it('reads a check answer that reuses or invents ids, or drops a box, like any answer', async () => {
+    const odd: CheckAnswer = {
+      ...CHECKS.hpa,
+      boxes: [
+        ...DRAFTS.hpa.boxes.filter((b) => b.id !== 'b2' && b.id !== 'b7'),
+        { id: 'hyp', text: 'Hypothalamus' },
+        { id: 'b1', text: 'Fear' },
+      ],
+      connections: DRAFTS.hpa.connections.map((c) => ({ ...c, cause: c.cause === 'b2' ? 'hyp' : c.cause, effect: c.effect === 'b2' ? 'hyp' : c.effect })),
+    };
+    const res = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: twoStage(DRAFTS.hpa, odd).fetch });
+    expect(res.extraction.boxes.map((b) => b.text)).toEqual(['Stress', 'Anterior pituitary', 'Adrenal cortex', 'Cortisol', 'Blood glucose', 'Hypothalamus']);
+    expect(res.extraction.connections).toHaveLength(7);
+    expect(res.problems).toEqual([
+      'The id “b1” was used for two boxes; the second was left out.',
+      'A connection to a box that is not in the list (b5 → b7) was left out.',
+      'The check left out “Immune response”, which the draft had.',
+    ]);
+    // A box the check says it took out is in its fixes, not repeated among the problems.
+    const said = { ...odd, fixes: ['Took out Immune response: the paragraph says cortisol suppresses it, but …'] };
+    const res2 = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: twoStage(DRAFTS.hpa, said).fetch });
+    expect(res2.problems).toHaveLength(2);
+  });
+
+  it('uses no chart when the check fails, and says the chart was written but not checked', async () => {
+    const api = twoStage(DRAFTS.hpa, () => apiError(500, 'server_error', 'The server had an error', 'server_error'));
+    const err = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: api.fetch }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AIError);
+    expect(err).toMatchObject({ code: 'busy', message: expect.stringMatching(/^The chart was written but could not be checked, so it was not used: OpenAI is busy/) });
+    expect(api.sent.some(isCheck)).toBe(true);
+    const bad = await extractChart(PARAGRAPH, { apiKey: 'k', fetch: twoStage(DRAFTS.hpa, () => streamed(answerEvents('not json'))).fetch }).catch((e: unknown) => e);
+    expect(bad).toMatchObject({ code: 'bad-answer', message: expect.stringMatching(/^The chart was written but could not be checked/) });
   });
 
   it('says what went wrong in plain words', async () => {
@@ -201,13 +341,23 @@ describe('extractChart: the request sent to the API', () => {
     expect(api.sent).toHaveLength(0);
   });
 
-  it('stops when asked', async () => {
+  it('stops when asked, while drafting or while checking', async () => {
     const ctl = new AbortController();
     const api = fakeApi(() => {
       ctl.abort();
-      return streamed(answerEvents(JSON.stringify(GOOD_ANSWERS.hpa)));
+      return streamed(answerEvents(JSON.stringify(DRAFTS.hpa)));
     });
     await expect(extractChart(PARAGRAPH, { apiKey: 'k', fetch: api.fetch, signal: ctl.signal })).rejects.toMatchObject({ code: 'aborted' });
+    expect(api.sent).toHaveLength(1);
+    const ctl2 = new AbortController();
+    const api2 = twoStage(DRAFTS.hpa, () => {
+      ctl2.abort();
+      return streamed(answerEvents(JSON.stringify(CHECKS.hpa)));
+    });
+    await expect(extractChart(PARAGRAPH, { apiKey: 'k', fetch: api2.fetch, signal: ctl2.signal })).rejects.toMatchObject({
+      code: 'aborted',
+      message: 'Stopped.',
+    });
   });
 });
 
@@ -216,6 +366,10 @@ describe('extractChart: the request sent to the API', () => {
 describe('checkExtraction', () => {
   it('keeps a good answer as it is', () => {
     for (const a of Object.values(GOOD_ANSWERS)) expect(checkExtraction(a)).toEqual({ extraction: a, problems: [] });
+    for (const d of Object.values(DRAFTS)) {
+      const { title, boxes, connections } = d;
+      expect(checkExtraction(d)).toEqual({ extraction: { title, boxes, connections }, problems: [] });
+    }
   });
 
   it('tidies what it can and says what it changed', () => {
@@ -252,6 +406,45 @@ describe('checkExtraction', () => {
     expect(() => checkExtraction('text')).toThrow();
     expect(() => checkExtraction({ boxes: [] })).toThrow();
     expect(() => checkExtraction({ title: '', boxes: [{ id: 'a', text: '' }], connections: [] })).toThrow('no boxes');
+  });
+});
+
+/* ---------- the chart's own words ---------- */
+
+describe('mapToTerms', () => {
+  const ex = (texts: string[], labels: string[] = []): Extraction => ({
+    title: 'T',
+    boxes: texts.map((text, i) => ({ id: `b${i + 1}`, text })),
+    connections: texts.slice(1).map((_, i) => ({ cause: `b${i + 1}`, effect: `b${i + 2}`, type: 'stimulates' as const, label: labels[i] ?? '' })),
+  });
+
+  it('uses the existing term for a box written with what it stands for', () => {
+    const res = mapToTerms(ex(['Anterior pituitary', 'adrenocorticotropic  hormone', 'Adrenal cortex']), [{ text: 'ACTH', meaning: 'Adrenocorticotropic hormone' }]);
+    expect(res.extraction.boxes.map((b) => b.text)).toEqual(['Anterior pituitary', 'ACTH', 'Adrenal cortex']);
+    expect(res.extraction.connections).toHaveLength(2);
+    expect(res.matched).toEqual([{ from: 'adrenocorticotropic hormone', to: 'ACTH' }]);
+  });
+
+  it('uses it for another name and for a label, and joins two boxes that become one term', () => {
+    const res = mapToTerms(ex(['Corticotropin', 'ACTH', 'Adrenal cortex'], ['', 'adrenocorticotropic hormone']), [ACTH]);
+    expect(res.extraction.boxes).toEqual([
+      { id: 'b1', text: 'ACTH' },
+      { id: 'b3', text: 'Adrenal cortex' },
+    ]);
+    // ACTH → ACTH is a box to itself and goes; the label is the term's own words.
+    expect(res.extraction.connections).toEqual([{ cause: 'b1', effect: 'b3', type: 'stimulates', label: 'ACTH' }]);
+    expect(res.matched).toEqual([
+      { from: 'Corticotropin', to: 'ACTH' },
+      { from: 'adrenocorticotropic hormone', to: 'ACTH' },
+    ]);
+  });
+
+  it('leaves a text that is a term itself, part of a longer text, and a text with no term', () => {
+    const terms = [{ text: 'Cortisol' }, { text: 'Hydrocortisone', meaning: 'cortisol' }, ACTH];
+    const input = ex(['Cortisol', 'ACTH release', 'Blood glucose'], ['corticotropin from the pituitary']);
+    const res = mapToTerms(input, terms);
+    expect(res.extraction).toEqual(input);
+    expect(res.matched).toEqual([]);
   });
 });
 
@@ -343,7 +536,8 @@ describe('the answer as chart lines', () => {
     for (const [id, a] of Object.entries(GOOD_ANSWERS)) {
       const c = applyExtraction(emptyChart(), a, 'replace').chart;
       const up = c.arrows.filter((x) => x.up).length;
-      expect([id, up]).toEqual([id, id === 'hpa' ? 2 : 0]);
+      // Feedback: cortisol back to the hypothalamus and the pituitary; to the pituitary in `terms`.
+      expect([id, up]).toEqual([id, { hpa: 2, terms: 1 }[id] ?? 0]);
       expect(c.arrows).toHaveLength(a.connections.length);
     }
   });
@@ -416,21 +610,26 @@ describe('scoring answers', () => {
 /* ---------- the self-test, as the app and npm run test:ai run it ---------- */
 
 describe('runSelfTest', () => {
-  /** Answers each fixture paragraph with its saved answer; the stress one with `hpa`. */
+  /** Answers each fixture paragraph with its saved draft and check; the stress one's check with `hpa`. */
   const byParagraph = (hpa: Extraction) =>
     fakeApi((s) => {
       const f = FIXTURES.find((x) => String(s.body.input).includes(x.paragraph))!;
-      return streamed(answerEvents(JSON.stringify(f.id === 'hpa' ? hpa : GOOD_ANSWERS[f.id])));
+      const answer = !isCheck(s) ? DRAFTS[f.id] : f.id === 'hpa' ? { ...CHECKS.hpa, ...hpa } : CHECKS[f.id];
+      return streamed(answerEvents(JSON.stringify(answer)));
     });
 
-  it('sends every paragraph and scores each answer', async () => {
+  it('sends every paragraph, with its terms, and scores each checked answer', async () => {
     const api = byParagraph(GOOD_ANSWERS.hpa);
     const updates: string[] = [];
     const runs = await runSelfTest({ apiKey: 'k', fetch: api.fetch, onUpdate: (rs) => updates.push(rs.map((r) => r.state[0]).join('')) });
-    expect(api.sent).toHaveLength(FIXTURES.length);
+    expect(api.sent).toHaveLength(2 * FIXTURES.length);
     expect(runs.map((r) => [r.fixture.id, r.state, r.score!.pass])).toEqual(FIXTURES.map((f) => [f.id, 'done', true]));
-    expect(updates[0]).toBe('rrrr');
-    expect(updates.at(-1)).toBe('dddd');
+    expect(updates[0]).toBe('rrrrr');
+    expect(updates.at(-1)).toBe('ddddd');
+    const withTerms = FIXTURES.find((f) => f.id === 'terms')!;
+    const sentFor = api.sent.filter((s) => String(s.body.input).includes(withTerms.paragraph));
+    expect(sentFor).toHaveLength(2);
+    for (const s of sentFor) expect(String(s.body.input)).toContain('- ACTH — stands for: adrenocorticotropic hormone\n');
     const report = selfTestReport(runs);
     expect(report).toMatch(/^✓ Stress and cortisol \(HPA axis\): 22\/22 checks/);
     expect(report).toContain('✓ hypothalamus → pituitary (stimulating or plain) — Hypothalamus → Anterior pituitary');
@@ -438,7 +637,7 @@ describe('runSelfTest', () => {
 
   it('reports a poor answer and a failed request', async () => {
     const poor = await runSelfTest({ apiKey: 'k', fetch: byParagraph(POOR_HPA_ANSWER).fetch });
-    expect(poor.map((r) => r.score!.pass)).toEqual([false, true, true, true]);
+    expect(poor.map((r) => r.score!.pass)).toEqual([false, true, true, true, true]);
     expect(selfTestReport(poor)).toContain('✗ Leaves out aldosterone (not in the text) — found “Aldosterone”');
     const down = await runSelfTest({ apiKey: 'k', fetch: fakeApi(() => apiError(401, 'invalid_api_key', 'Incorrect API key provided.')).fetch });
     expect(down.every((r) => r.state === 'failed' && /not accepted/.test(r.error!))).toBe(true);

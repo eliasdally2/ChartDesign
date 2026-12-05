@@ -140,4 +140,25 @@ export const FIXTURES: Expectation[] = [
       { name: 'the discoverers (a side remark)', match: 'Dale|Laidlaw' },
     ],
   },
+  {
+    id: 'terms',
+    title: 'A term the chart already has (ACTH)',
+    paragraph:
+      'The anterior pituitary releases adrenocorticotropic hormone, which stimulates the adrenal cortex to secrete cortisol. Cortisol in turn inhibits the release of adrenocorticotropic hormone from the anterior pituitary, a negative feedback loop.',
+    terms: [{ text: 'ACTH', meaning: 'adrenocorticotropic hormone' }],
+    boxes: [
+      { name: 'pituitary', match: 'pituitary' },
+      { name: 'ACTH', match: '^ACTH$' },
+      { name: 'adrenal cortex', match: 'adrenal' },
+      { name: 'cortisol', match: 'cortisol' },
+      { name: 'pituitary or ACTH', match: 'pituitary|^ACTH$' },
+    ],
+    paths: [
+      { from: 'pituitary', to: 'ACTH', sign: '+' },
+      { from: 'ACTH', to: 'adrenal cortex', sign: '+' },
+      { from: 'adrenal cortex', to: 'cortisol', sign: '+' },
+      { from: 'cortisol', to: 'pituitary or ACTH', sign: '-' },
+    ],
+    absent: [{ name: 'the long name (the chart calls it ACTH)', match: 'adrenocorticotropic' }],
+  },
 ];

@@ -27,7 +27,7 @@ export async function runSelfTest(
     fixtures.map(async (f, i) => {
       const t0 = Date.now();
       try {
-        const result = await extractChart(f.paragraph, opts);
+        const result = await extractChart(f.paragraph, { ...opts, ...(f.terms ? { terms: f.terms } : {}) });
         runs[i] = { fixture: f, state: 'done', result, score: scoreExtraction(result.extraction, f), seconds: (Date.now() - t0) / 1000 };
       } catch (e) {
         runs[i] = { fixture: f, state: 'failed', error: (e as Error).message, seconds: (Date.now() - t0) / 1000 };
@@ -51,6 +51,9 @@ export function selfTestReport(runs: FixtureRun[]): string {
     out.push(`${s.pass ? '✓' : '✗'} ${s.title}: ${s.passed}/${s.total} checks (${r.seconds?.toFixed(0)} s, ${r.result?.model})`);
     for (const c of s.checks) out.push(`    ${c.pass ? '✓' : '✗'} ${c.name} — ${c.detail}`);
     if (r.result?.problems.length) out.push(...r.result.problems.map((p) => `    ! ${p}`));
+    for (const m of r.result?.matched ?? []) out.push(`    = used the term ${m.to} for “${m.from}”`);
+    for (const f of r.result?.fixes ?? []) out.push(`    ~ fixed: ${f}`);
+    for (const n of r.result?.notes ?? []) out.push(`    ? ${n.kind}: ${n.text}`);
   }
   return out.join('\n');
 }

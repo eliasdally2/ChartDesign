@@ -5,6 +5,7 @@
  * never mentions). Paths may pass through one box in between, so "Hypothalamus
  * → (CRH) → Pituitary" and "Hypothalamus → CRH → Pituitary" both count.
  */
+import type { KnownTerm } from '../model/terms';
 import type { Extraction } from './extraction';
 
 export interface Term {
@@ -34,6 +35,8 @@ export interface Expectation {
   mentions?: Term[];
   /** Words that must appear nowhere: steps from outside the paragraph. */
   absent?: Term[];
+  /** Terms the chart already uses, sent with the paragraph. */
+  terms?: KnownTerm[];
 }
 
 export interface CheckResult {

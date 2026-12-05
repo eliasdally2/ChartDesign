@@ -1,13 +1,28 @@
 /**
- * The call to OpenAI: a paragraph in, a checked extraction out. It runs in
- * the browser with the user's own API key, straight to the OpenAI API (the
- * app has no server). The answer streams in, which keeps Safari from
- * dropping a request that waits a while for the first words.
+ * The calls to OpenAI: a paragraph in, a checked chart out. They run in the
+ * browser with the user's own API key, straight to the OpenAI API (the app has
+ * no server). The first request drafts the chart (what the paragraph says, its
+ * terms and its steps, then the boxes and arrows); the second checks the draft
+ * against the paragraph, puts it right, and adds medical notes. Answers stream
+ * in, which keeps Safari from dropping a request that waits a while for the
+ * first words.
  */
 import OpenAI from 'openai';
-import { checkExtraction, EXTRACTION_SCHEMA, type Checked } from './extraction';
+import type { KnownTerm } from '../model/terms';
+import {
+  CHECK_SCHEMA,
+  DRAFT_SCHEMA,
+  mapToTerms,
+  readCheck,
+  readDraft,
+  termsInOwnWords,
+  type Checked,
+  type Draft,
+  type ExtractedTerm,
+  type MedicalNote,
+} from './extraction';
 import { AI_MODEL } from './model';
-import { SYSTEM_PROMPT, userMessage } from './prompt';
+import { CHECK_PROMPT, checkMessage, DRAFT_PROMPT, draftMessage } from './prompt';
 
 export { AI_MODEL, AI_MODEL_NAME, AI_PROVIDER } from './model';
 
@@ -24,9 +39,9 @@ export class AIError extends Error {
 }
 
 export interface Progress {
-  /** Thinking before writing, then writing the answer. */
-  phase: 'thinking' | 'writing';
-  /** Connections written so far. */
+  /** Reading the paragraph (thinking), writing the draft, then checking it. */
+  phase: 'thinking' | 'writing' | 'checking';
+  /** Connections in the draft so far. */
   connections: number;
 }
 
@@ -37,21 +52,36 @@ export interface ExtractOptions {
   /** A fetch to use instead of the browser's (tests). */
   fetch?: typeof fetch;
   baseURL?: string;
+  /** The chart's terms: the model reuses them for the same things. */
+  terms?: KnownTerm[];
 }
 
 export interface ExtractResult extends Checked {
   /** The model that wrote the answer, as the API names it. */
   model: string;
+  /** Both requests together. */
   inputTokens: number;
-  /** Includes the tokens spent thinking. */
+  /** Both requests together, including the tokens spent thinking. */
   outputTokens: number;
+  /** What the paragraph says, from the draft. */
+  summary: string;
+  /** Its steps in order, from the draft. */
+  progression: string[];
+  /** The chart's terms, with what each stands for, from the check. */
+  terms: ExtractedTerm[];
+  /** What the check put right in the draft. */
+  fixes: string[];
+  /** Medical notes on the paragraph: shown, never applied by themselves. */
+  notes: MedicalNote[];
+  /** Texts written another way than an existing term, and the term used instead. */
+  matched: { from: string; to: string }[];
 }
 
 const MAX_PARAGRAPH = 20000;
 
 const NO_CREDIT = 'The OpenAI account behind this key has no credit left. Add credit under Billing at platform.openai.com, then try again.';
 
-/** Sends the paragraph to OpenAI and returns the boxes and connections it found, checked. */
+/** Drafts a chart from the paragraph, has it checked, and returns the checked chart with what was found. */
 export async function extractChart(paragraph: string, opts: ExtractOptions): Promise<ExtractResult> {
   const text = paragraph.trim();
   if (!text) throw new AIError('Write or paste a paragraph first.', 'other');
@@ -69,7 +99,81 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
     maxRetries: 2,
     timeout: 5 * 60 * 1000,
   });
+  const terms = opts.terms ?? [];
 
+  opts.onProgress?.({ phase: 'thinking', connections: 0 });
+  const first = await streamJSON(
+    client,
+    { name: 'flowchart_draft', schema: DRAFT_SCHEMA, instructions: DRAFT_PROMPT, input: draftMessage(text, terms), maxTokens: 16000 },
+    opts,
+    (soFar) => opts.onProgress?.({ phase: 'writing', connections: (soFar.match(/"cause"/g) ?? []).length }),
+  );
+  let draft: Draft;
+  try {
+    draft = readDraft(first.raw).draft;
+  } catch (e) {
+    throw new AIError(`The answer could not be used: ${(e as Error).message}`, 'bad-answer');
+  }
+
+  // An unchecked chart is not used: the check is what holds it to the paragraph.
+  const unchecked = (e: unknown) => {
+    const err = toAIError(e, opts.signal);
+    return err.code === 'aborted' ? err : new AIError(`The chart was written but could not be checked, so it was not used: ${err.message}`, err.code);
+  };
+  opts.onProgress?.({ phase: 'checking', connections: draft.connections.length });
+  let check: ReturnType<typeof readCheck>;
+  let second: Streamed;
+  try {
+    second = await streamJSON(
+      client,
+      { name: 'flowchart_check', schema: CHECK_SCHEMA, instructions: CHECK_PROMPT, input: checkMessage(text, terms, draft), maxTokens: 20000 },
+      opts,
+    );
+  } catch (e) {
+    throw unchecked(e);
+  }
+  try {
+    check = readCheck(second.raw, draft);
+  } catch (e) {
+    throw unchecked(new AIError(`The answer could not be used: ${(e as Error).message}`, 'bad-answer'));
+  }
+
+  const mapped = mapToTerms(check.checked.extraction, terms);
+  const own = termsInOwnWords(check.terms, check.notes, terms);
+  return {
+    extraction: mapped.extraction,
+    problems: check.checked.problems,
+    summary: draft.summary,
+    progression: draft.progression,
+    terms: own.terms,
+    fixes: check.fixes,
+    notes: own.notes,
+    matched: mapped.matched,
+    model: second.model,
+    inputTokens: first.inputTokens + second.inputTokens,
+    outputTokens: first.outputTokens + second.outputTokens,
+  };
+}
+
+interface Request {
+  /** The answer format's name. */
+  name: string;
+  schema: object;
+  instructions: string;
+  input: string;
+  maxTokens: number;
+}
+
+interface Streamed {
+  /** The answer, parsed. */
+  raw: unknown;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** One request for JSON in the given shape, streamed; `onText` gets the answer's text so far. */
+async function streamJSON(client: OpenAI, req: Request, opts: ExtractOptions, onText?: (soFar: string) => void): Promise<Streamed> {
   let response: OpenAI.Responses.Response | undefined;
   let streamed = '';
   let refusal = '';
@@ -77,30 +181,22 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
     const stream = await client.responses.create(
       {
         model: AI_MODEL,
-        instructions: SYSTEM_PROMPT,
-        input: userMessage(text),
-        text: {
-          format: {
-            type: 'json_schema',
-            name: 'flowchart',
-            schema: EXTRACTION_SCHEMA as unknown as Record<string, unknown>,
-            strict: true,
-          },
-        },
+        instructions: req.instructions,
+        input: req.input,
+        text: { format: { type: 'json_schema', name: req.name, schema: req.schema as Record<string, unknown>, strict: true } },
         reasoning: { effort: 'medium' },
-        max_output_tokens: 16000,
+        max_output_tokens: req.maxTokens,
         // Nothing is kept on OpenAI's side for later requests.
         store: false,
         stream: true,
       },
       { signal: opts.signal },
     );
-    opts.onProgress?.({ phase: 'thinking', connections: 0 });
     for await (const ev of stream) {
       switch (ev.type) {
         case 'response.output_text.delta':
           streamed += ev.delta;
-          opts.onProgress?.({ phase: 'writing', connections: (streamed.match(/"cause"/g) ?? []).length });
+          onText?.(streamed);
           break;
         case 'response.refusal.delta':
           refusal += ev.delta;
@@ -136,27 +232,14 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
     }
     throw new AIError('The answer was cut off because it ran too long. Try a shorter paragraph.', 'too-long');
   }
-  const json = parts.some((p) => p.type === 'output_text')
-    ? parts.map((p) => (p.type === 'output_text' ? p.text : '')).join('')
-    : streamed;
+  const json = parts.some((p) => p.type === 'output_text') ? parts.map((p) => (p.type === 'output_text' ? p.text : '')).join('') : streamed;
   let raw: unknown;
   try {
     raw = JSON.parse(json);
   } catch {
     throw new AIError('The answer could not be read. Try again.', 'bad-answer');
   }
-  let checked: Checked;
-  try {
-    checked = checkExtraction(raw);
-  } catch (e) {
-    throw new AIError(`The answer could not be used: ${(e as Error).message}`, 'bad-answer');
-  }
-  return {
-    ...checked,
-    model: response.model,
-    inputTokens: response.usage?.input_tokens ?? 0,
-    outputTokens: response.usage?.output_tokens ?? 0,
-  };
+  return { raw, model: response.model, inputTokens: response.usage?.input_tokens ?? 0, outputTokens: response.usage?.output_tokens ?? 0 };
 }
 
 /** An error the API sent in the middle of the answer. */
