@@ -13,7 +13,8 @@ import {
 } from '../model/ops';
 import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
-import { ColorField, Icon, KindPicker, type Selection } from './controls';
+import { parseTextList, usedTexts } from '../model/textList';
+import { ColorField, Icon, KindPicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -346,6 +347,8 @@ function Inspector({
 }) {
   const box = selection?.type === 'box' ? chart.rows.flatMap((r) => r.boxes).find((b) => b.id === selection.id) : undefined;
   const arrow = selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id) : undefined;
+  const items = parseTextList(chart.textList);
+  const used = items.length ? usedTexts(chart) : new Set<string>();
 
   if (box) {
     const s = resolveBoxStyle(box, chart.settings);
@@ -385,6 +388,7 @@ function Inspector({
           </button>
         </div>
         <span className="spacer" />
+        <TextPicker items={items} used={used} what="box text" onPick={(t) => apply((c) => updateBoxText(c, box.id, t))} />
         <button type="button" className="ghost small" onClick={() => setEditing(box.id)} title="Edit the text here (or double-tap the box)">
           Edit text
         </button>
@@ -410,6 +414,7 @@ function Inspector({
           aria-label="Arrow label"
           onChange={(e) => apply((c) => updateArrow(c, arrow.id, { label: e.target.value }), `label:${arrow.id}`)}
         />
+        <TextPicker items={items} used={used} what="label" onPick={(t) => apply((c) => updateArrow(c, arrow.id, { label: t }))} />
         <span className="spacer" />
         <button
           type="button"

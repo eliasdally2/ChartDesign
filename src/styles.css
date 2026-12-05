@@ -474,6 +474,99 @@ select {
   gap: 18px;
   max-width: 900px;
 }
+.textlist-panel {
+  max-width: 900px;
+}
+.textlist-input {
+  min-height: 220px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.textlist-items {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.textlist-items li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+.textlist-items .mark {
+  width: 1em;
+  flex: none;
+  text-align: center;
+  color: var(--muted);
+}
+.textlist-items li.used {
+  color: var(--muted);
+}
+.textlist-items li.used .mark {
+  color: var(--green);
+  font-weight: 700;
+}
+.inline-icon {
+  display: inline-flex;
+  vertical-align: -3px;
+  color: var(--accent);
+}
+.tab-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+/* The list button next to a text field; a native dropdown sits invisibly on top. */
+.text-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.text-row .box-text {
+  flex: 1;
+  min-width: 0;
+}
+.text-picker {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--accent);
+  cursor: pointer;
+}
+.arrow-line .text-picker,
+.inspector .text-picker {
+  height: 30px;
+}
+.text-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.text-picker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .panel-section {
   display: flex;
   flex-direction: column;

@@ -60,6 +60,7 @@ Your chart is saved in the browser automatically (local storage) and comes back 
   - **+ Add arrow from…** connects one more box from the row above (several boxes can feed one box).
 - **‹ ›** reorder boxes within a row. Boxes always stay grouped under their parent, so arrows never cross, and moves that would break that are greyed out.
 - **Row above** inserts a row. Arrows that crossed that gap now pass through its new box (A → B becomes A → new → B). Deleting a row joins the rows above and below the same way.
+- The **Text list** tab holds the texts a chart needs: type or paste them once, **one per line** (blank lines, bullets and numbers at the start of a line are left out). Then the **list button** next to any box text or arrow label, on the left or on the chart, picks one from a dropdown instead of typing it again. Items already in the chart are ticked. The list is saved with the chart (also inside the `.md` and `.mmd` downloads), and **New** keeps it, so you can paste the list first.
 - The **Mermaid code** tab shows the chart's code live, can paste in an existing Mermaid flowchart, and can show how a plain Mermaid renderer would draw the code.
 
 ### Right half: the live chart

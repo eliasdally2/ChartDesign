@@ -67,6 +67,20 @@ const check = (ok, msg) => {
   const greenLines = await page.locator('.chart-svg line[stroke="#1a7f37"]').count();
   check(greenLines > 0, 'green arrow drawn');
 
+  // Text list: paste once, then pick box texts and labels from it.
+  await page.getByRole('tab', { name: /Text list/ }).click();
+  await page.getByLabel('Text list, one item per line').fill('- Ligand binding\n• Signal relay\n\n1. phosphorylation\nLigand binding');
+  check((await page.locator('.textlist-items li').count()) === 3, 'text list: one item per line, cleaned up');
+  check((await page.getByRole('tab', { name: /Text list/ }).innerText()).includes('3'), 'text list: count on the tab');
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await page.locator('.card').first().getByLabel('Pick the box text from the text list').selectOption('0');
+  check((await page.locator('.card textarea.box-text').first().inputValue()) === 'Ligand binding', 'text list: box text picked');
+  check((await page.locator('.chart-svg text', { hasText: 'Ligand binding' }).count()) === 1, 'text list: picked text drawn');
+  await page.locator('.card').nth(1).getByLabel('Pick the label from the text list').selectOption('2');
+  check((await page.locator('.chart-svg text', { hasText: 'phosphorylation' }).count()) === 1, 'text list: label picked');
+  const options = await page.locator('.card').first().getByLabel('Pick the box text from the text list').locator('option').allInnerTexts();
+  check(options[1].startsWith('✓') && !options[2].startsWith('✓'), 'text list: used items are ticked');
+
   // Style a box from the preview.
   await page.locator('.chart-svg [data-box]').first().click();
   await page.getByRole('button', { name: 'Bold' }).click();

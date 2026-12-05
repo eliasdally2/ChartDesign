@@ -40,6 +40,10 @@ export function emptyChart(name = 'Untitled flowchart'): Chart {
   };
 }
 
+export function updateTextList(chart: Chart, textList: string): Chart {
+  return { ...chart, textList };
+}
+
 export function sampleChart(): Chart {
   const box = (id: string, text: string, style: Partial<BoxStyle> = {}): Box => ({ id, text, style });
   const arrow = (id: string, from: string, to: string, kind: ArrowKind = 'default', label = ''): Arrow => ({

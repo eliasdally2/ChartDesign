@@ -58,6 +58,8 @@ export interface Chart {
   rows: Row[];
   arrows: Arrow[];
   settings: ChartSettings;
+  /** Texts the user keeps ready to pick for boxes and labels, one per line. */
+  textList?: string;
 }
 
 export const ARROW_COLORS: Record<ArrowKind, string> = {

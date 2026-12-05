@@ -67,6 +67,45 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
   );
 }
 
+/**
+ * A small list button that opens the text list as a dropdown (the phone or
+ * tablet's own picker on touch screens). Nothing shows while the list is empty.
+ */
+export function TextPicker({
+  items,
+  used,
+  what,
+  onPick,
+}: {
+  items: string[];
+  used: Set<string>;
+  /** What is being picked, e.g. "box text" or "label". */
+  what: string;
+  onPick: (text: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <label className="text-picker" title={`Pick the ${what} from your text list`}>
+      <Icon name="list" />
+      <select
+        value=""
+        aria-label={`Pick the ${what} from the text list`}
+        onChange={(e) => {
+          if (e.target.value !== '') onPick(items[Number(e.target.value)]);
+        }}
+      >
+        <option value="">Pick the {what} from your text list…</option>
+        {items.map((t, i) => (
+          <option key={i} value={i}>
+            {used.has(t) ? '✓ ' : ''}
+            {t}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function boxCaption(box: Box | undefined, max = 32): string {
   if (!box) return '(missing box)';
   const t = box.text.replace(/\s+/g, ' ').trim();
@@ -74,7 +113,7 @@ export function boxCaption(box: Box | undefined, max = 32): string {
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
-export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'child' | 'undo' | 'redo' | 'download' | 'open' | 'new' | 'x' | 'zoom-in' | 'zoom-out' | 'fit' | 'insert-above' }) {
+export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'child' | 'undo' | 'redo' | 'download' | 'open' | 'new' | 'x' | 'zoom-in' | 'zoom-out' | 'fit' | 'insert-above' | 'list' }) {
   const p = {
     width: 16,
     height: 16,
@@ -115,6 +154,8 @@ export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'ch
       return <svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14M5 7h4M7 5v4" /></svg>;
     case 'zoom-out':
       return <svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14M5 7h4" /></svg>;
+    case 'list':
+      return <svg {...p}><path d="M5.5 4h8M5.5 8h8M5.5 12h8" /><circle cx="2.5" cy="4" r=".6" fill="currentColor" /><circle cx="2.5" cy="8" r=".6" fill="currentColor" /><circle cx="2.5" cy="12" r=".6" fill="currentColor" /></svg>;
     case 'fit':
       return <svg {...p}><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>;
   }

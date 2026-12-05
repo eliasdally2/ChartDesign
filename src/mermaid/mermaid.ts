@@ -60,7 +60,12 @@ export function toMermaid(chart: Chart): string {
   out.push('%%{init: {"flowchart": {"curve": "step"}}}%%');
   out.push('flowchart TD');
   out.push('%% Made with ChartDesign. The "%% cd:" lines keep the exact rows and settings; Mermaid ignores them.');
-  const meta = { name: c.name, shape: c.settings.boxStyle.shape, settings: { ...c.settings, boxStyle: undefined } };
+  const meta = {
+    name: c.name,
+    shape: c.settings.boxStyle.shape,
+    settings: { ...c.settings, boxStyle: undefined },
+    texts: c.textList?.trim() ? c.textList : undefined,
+  };
   out.push(`%% cd:chart ${JSON.stringify(meta)}`);
   out.push(`%% cd:rows ${JSON.stringify(c.rows.map((r) => r.boxes.map((b) => b.id)))}`);
 
@@ -335,7 +340,7 @@ export function fromMermaid(src: string): ImportResult {
   // YAML front matter.
   text = text.replace(/^\s*---\n[\s\S]*?\n---\n/, '');
 
-  let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings> } = {};
+  let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string } = {};
   let metaRows: string[][] | undefined;
   for (const line of text.split('\n')) {
     const m = /^\s*%%\s*cd:(chart|rows)\s+(.*)$/.exec(line);
@@ -533,6 +538,7 @@ export function fromMermaid(src: string): ImportResult {
     rows: rowsIds.map((ids, r) => ({ id: `r${r + 1}`, boxes: ids.map((id) => boxes.get(id)!) })),
     arrows,
     settings,
+    ...(typeof meta.texts === 'string' && meta.texts.trim() ? { textList: meta.texts } : {}),
   });
   return { chart, warnings };
 }

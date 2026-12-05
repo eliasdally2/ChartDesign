@@ -20,6 +20,8 @@ import { EditorPanel } from './ui/EditorPanel';
 import { useChartHistory } from './ui/history';
 import { MermaidPanel } from './ui/MermaidPanel';
 import { PreviewPanel } from './ui/PreviewPanel';
+import { TextListPanel } from './ui/TextListPanel';
+import { parseTextList } from './model/textList';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
@@ -87,7 +89,7 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusBox, setFocusBox] = useState<string | null>(null);
-  const [tab, setTab] = useState<'rows' | 'mermaid'>('rows');
+  const [tab, setTab] = useState<'rows' | 'texts' | 'mermaid'>('rows');
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
   const [busy, setBusy] = useState<string | null>(null);
@@ -254,6 +256,7 @@ export default function App() {
     },
   ];
 
+  const textCount = useMemo(() => parseTextList(chart.textList).length, [chart.textList]);
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
 
@@ -289,7 +292,8 @@ export default function App() {
             className="ghost"
             title="Start a new, empty chart (Undo brings the current one back)"
             onClick={() => {
-              reset(emptyChart());
+              // A new chart keeps the text list, so it can be pasted first.
+              reset({ ...emptyChart(), textList: chart.textList });
               setSelection(null);
               setTab('rows');
               setFocusBox('n1');
@@ -343,6 +347,10 @@ export default function App() {
             <button type="button" role="tab" aria-selected={tab === 'rows'} className={tab === 'rows' ? 'on' : ''} onClick={() => setTab('rows')}>
               Build
             </button>
+            <button type="button" role="tab" aria-selected={tab === 'texts'} className={tab === 'texts' ? 'on' : ''} onClick={() => setTab('texts')}>
+              Text list
+              {textCount > 0 && <span className="tab-count">{textCount}</span>}
+            </button>
             <button type="button" role="tab" aria-selected={tab === 'mermaid'} className={tab === 'mermaid' ? 'on' : ''} onClick={() => setTab('mermaid')}>
               Mermaid code
             </button>
@@ -357,6 +365,8 @@ export default function App() {
                 focusBox={focusBox}
                 setFocusBox={setFocusBox}
               />
+            ) : tab === 'texts' ? (
+              <TextListPanel chart={chart} apply={apply} />
             ) : (
               <MermaidPanel chart={chart} onImport={(c, w) => importChart(c, w, 'Mermaid code')} />
             )}

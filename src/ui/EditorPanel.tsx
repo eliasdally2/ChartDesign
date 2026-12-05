@@ -15,8 +15,9 @@ import {
   updateArrow,
   updateBoxText,
 } from '../model/ops';
+import { parseTextList, usedTexts } from '../model/textList';
 import type { Arrow, Box, Chart } from '../model/types';
-import { boxCaption, Icon, KindPicker, type Selection } from './controls';
+import { boxCaption, Icon, KindPicker, TextPicker, type Selection } from './controls';
 import type { Apply } from './history';
 
 interface Props {
@@ -31,6 +32,7 @@ interface Props {
 
 export function EditorPanel({ chart, apply, selection, select, focusBox, setFocusBox }: Props) {
   const idx = indexChart(chart);
+  const texts = { items: parseTextList(chart.textList), used: usedTexts(chart) };
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const selectedBoxId =
     selection?.type === 'box' ? selection.id : selection?.type === 'arrow' ? chart.arrows.find((a) => a.id === selection.id)?.to : undefined;
@@ -86,6 +88,7 @@ export function EditorPanel({ chart, apply, selection, select, focusBox, setFocu
                 rowIndex={r}
                 position={i}
                 incoming={idx.incoming.get(box.id) ?? []}
+                texts={texts}
                 apply={apply}
                 selected={selectedBoxId === box.id}
                 selectedArrow={selection?.type === 'arrow' ? selection.id : undefined}
@@ -118,6 +121,8 @@ interface CardProps {
   rowIndex: number;
   position: number;
   incoming: Arrow[];
+  /** The chart's text list, and which of its items are already used. */
+  texts: { items: string[]; used: Set<string> };
   apply: Apply;
   selected: boolean;
   selectedArrow?: string;
@@ -197,15 +202,23 @@ function BoxCard(p: CardProps) {
           <Icon name="trash" />
         </button>
       </div>
-      <textarea
-        ref={textRef}
-        className="box-text"
-        value={box.text}
-        rows={1}
-        placeholder="Text in this box…"
-        aria-label={`Text of row ${rowIndex + 1}, box ${p.position + 1}`}
-        onChange={(e) => apply((c) => updateBoxText(c, box.id, e.target.value), `text:${box.id}`)}
-      />
+      <div className="text-row">
+        <textarea
+          ref={textRef}
+          className="box-text"
+          value={box.text}
+          rows={1}
+          placeholder="Text in this box…"
+          aria-label={`Text of row ${rowIndex + 1}, box ${p.position + 1}`}
+          onChange={(e) => apply((c) => updateBoxText(c, box.id, e.target.value), `text:${box.id}`)}
+        />
+        <TextPicker
+          items={p.texts.items}
+          used={p.texts.used}
+          what="box text"
+          onPick={(t) => apply((c) => updateBoxText(c, box.id, t))}
+        />
+      </div>
       {rowIndex > 0 && (
         <div className="arrows-in">
           {p.incoming.length === 0 && <div className="hint">No arrow comes into this box.</div>}
@@ -251,6 +264,15 @@ function BoxCard(p: CardProps) {
                   aria-label="Arrow label"
                   onFocus={() => p.select({ type: 'arrow', id: a.id })}
                   onChange={(e) => apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`)}
+                />
+                <TextPicker
+                  items={p.texts.items}
+                  used={p.texts.used}
+                  what="label"
+                  onPick={(t) => {
+                    apply((c) => updateArrow(c, a.id, { label: t }));
+                    p.select({ type: 'arrow', id: a.id });
+                  }}
                 />
               </div>
             </div>
