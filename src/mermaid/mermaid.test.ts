@@ -122,6 +122,15 @@ describe('mermaid', () => {
     expect(fromMermaid(`${code}\n%% cd:nl {"text": 3}`).chart.nl).toBeUndefined();
   });
 
+  it('writes the lines as they follow the chart after an edit in another tab', () => {
+    const c = buildFromNL('a → b\nb → c', {}, emptyChart()).chart!;
+    const id = c.rows[1].boxes[0].id;
+    const edited = updateBoxText(c, id, 'b renamed');
+    const back = fromMermaid(toMermaid(edited));
+    expect(back.chart.nl!.text).toContain('b renamed');
+    expect(nlInSync(back.chart)).toBe(true);
+  });
+
   it('keeps linkStyle colours when invisible links come first', () => {
     const { chart } = fromMermaid(`flowchart TD
   a ~~~ z

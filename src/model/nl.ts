@@ -595,6 +595,16 @@ export function nlInSync(chart: Chart): boolean {
   return !chart.nl || chart.nl.sig === nlSignature(normalize(chart));
 }
 
+/**
+ * The lines that describe the chart now: the typed ones while nothing else
+ * has changed the chart, otherwise the chart written as lines. Edits made in
+ * another tab so show up in the lines at once, and typing goes on from them.
+ */
+export function currentLines(chart: Chart): NaturalText {
+  if (chart.nl && nlInSync(chart)) return chart.nl;
+  return chartToNL(chart, { newBelow: chart.nl?.newBelow }).nl;
+}
+
 /* ---------- writing lines from a chart ---------- */
 
 /** A box's text for a line: in double quotes where it would otherwise read differently (an arrow in it, say). */

@@ -372,16 +372,31 @@ async function openMore(page, name) {
   await openMore(page, 'Mermaid code');
   const mm = await page.getByLabel('Generated Mermaid code').inputValue();
   check(mm.includes('%% cd:nl') && /-->\|"⊖"\|/.test(mm), 'natural language: Mermaid code follows the lines');
-  // A change in another tab: the lines say they no longer match, until rewritten.
+  // A change in another tab: the lines follow it at once.
   await page.getByRole('tab', { name: 'Build' }).click();
   await page.locator('.card textarea.box-text').first().fill('E renamed');
   await page.getByRole('tab', { name: 'Lines' }).click();
-  check((await page.locator('.nl-banner').count()) === 1, 'natural language: notices a change made in Build');
-  await page.getByRole('button', { name: 'Rewrite the lines from the chart' }).click();
   check(
     (await page.locator('.nl-banner').count()) === 0 && (await nlInput.inputValue()).includes('E renamed'),
-    'natural language: lines rewritten from the chart',
+    'natural language: the lines follow a change made in Build',
   );
+  // Typing in the lines after it keeps that change.
+  await nlInput.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\nE renamed → g');
+  await page.waitForTimeout(100);
+  const boxNamed = (t) => page.locator('.chart-svg [data-box]').filter({ hasText: new RegExp(`^\\s*${t}\\s*$`) }).count();
+  check((await boxNamed('E renamed')) === 1 && (await boxNamed('g')) === 1, 'natural language: typing after a Build change keeps it');
+  // Two boxes with the same text: Build marks them and joins them on request.
+  await page.getByRole('tab', { name: 'Build' }).click();
+  const boxesBefore = await boxes();
+  const cardTexts = page.locator('.card textarea.box-text');
+  await cardTexts.nth((await cardTexts.evaluateAll((ts) => ts.map((t) => t.value))).indexOf('g')).fill('f');
+  check((await page.locator('.dup-note').count()) === 2, 'Build marks two boxes with the same text');
+  await page.locator('.dup-note').first().getByRole('button', { name: 'Join them' }).click();
+  await page.waitForTimeout(100);
+  check((await boxes()) === boxesBefore - 1 && (await page.locator('.dup-note').count()) === 0, 'Join them makes them one box');
+  await page.getByRole('tab', { name: 'Lines' }).click();
   await page.screenshot({ path: path.join(OUT, 'natural-language.png') });
 
   // Arrow words typed in the line; new boxes below when set so.

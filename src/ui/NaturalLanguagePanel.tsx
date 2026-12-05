@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { boxKey, buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
+import { boxKey, buildFromNL, currentLines, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
+import { duplicateTexts, joinSameText } from '../model/terms';
 import { emptyChart } from '../model/ops';
 import type { Chart, NaturalText } from '../model/types';
 import { Icon } from './controls';
@@ -13,11 +14,10 @@ function isBlank(c: Chart): boolean {
   return !c.arrows.length && boxes.length <= 1 && boxes.every((b) => !b.text.trim() || b.text === FIRST_BOX);
 }
 
-/** The lines for a chart: its own, or lines written from it the first time the tab is used. */
+/** The lines for a chart: as typed, or written from the chart when it was changed elsewhere. */
 function linesOf(c: Chart): NaturalText {
-  if (c.nl) return c.nl;
-  if (isBlank(c)) return { text: '', sig: nlSignature(c) };
-  return chartToNL(c).nl;
+  if (!c.nl && isBlank(c)) return { text: '', sig: nlSignature(c) };
+  return currentLines(c);
 }
 
 const settingsOf = (nl: NaturalText): NLSettings => ({ rows: nl.rows, dirs: nl.dirs, newBelow: nl.newBelow });
@@ -31,12 +31,6 @@ function rebuild(c: Chart, text: string, settings: NLSettings): Chart {
   const { sideBoxes: _s, nl: _n, ...rest } = c;
   const blank: Chart = { ...rest, rows: [{ id: 'r1', boxes: [{ id: 'n1', text: '', style: {} }] }], arrows: [] };
   return { ...blank, nl: { text, sig: nlSignature(blank) } };
-}
-
-/** Writes the chart as lines, and takes the chart built from them (boxes with the same text become one). */
-function rewrite(c: Chart): Chart {
-  const { nl } = chartToNL(c, { newBelow: c.nl?.newBelow });
-  return buildFromNL(nl.text, settingsOf(nl), c, nl.text).chart ?? { ...c, nl };
 }
 
 /** Where new boxes go, for lines typed from now on (nothing drawn moves). */
@@ -59,8 +53,7 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
   const nl = useMemo(() => linesOf(chart), [chart]);
   // The help is open to start with while there are no lines; after that it stays as the user leaves it.
   const [helpOpen] = useState(() => !nl.text.trim());
-  const inSync = useMemo(() => nlInSync(chart), [chart]);
-  const live = inSync || isBlank(chart);
+  const dups = useMemo(() => duplicateTexts(chart), [chart]);
   const info: NLBuild = useMemo(() => buildFromNL(nl.text, settingsOf(nl), chart, nl.text), [nl, chart]);
   const area = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<number | null>(null);
@@ -71,13 +64,8 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
     caret.current = null;
   });
 
-  const setText = (text: string) =>
-    apply((c) => {
-      const cur = linesOf(c);
-      // Changed in another tab: keep the typing, draw nothing until the user picks a side.
-      if (!nlInSync(c) && !isBlank(c)) return { ...c, nl: { ...cur, text } };
-      return rebuild(c, text, settingsOf(cur));
-    }, 'nl');
+  // Typing goes on from the lines as they are shown, edits from other tabs included.
+  const setText = (text: string) => apply((c) => rebuild(c, text, settingsOf(linesOf(c))), 'nl');
 
   const setSetting = (change: (s: NLSettings) => NLSettings) =>
     apply((c) => {
@@ -145,18 +133,19 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
           </p>
         </details>
 
-        {!inSync && chart.nl && !isBlank(chart) && (
+        {dups.length > 0 && (
           <div className="nl-banner" role="status">
             <p>
-              The chart was changed in another tab, so it no longer matches these lines. Your typing here is kept but not
-              drawn until you choose:
+              {dups.map((d, i) => (
+                <span key={d.key}>
+                  {i > 0 && ' '}“{d.text}” is in {d.count} boxes.
+                </span>
+              ))}{' '}
+              In these lines the same words are one box.
             </p>
             <div className="nl-banner-actions">
-              <button type="button" className="primary" onClick={() => apply(rewrite)}>
-                Rewrite the lines from the chart
-              </button>
-              <button type="button" onClick={() => apply((c) => rebuild(c, linesOf(c).text, settingsOf(linesOf(c))))}>
-                Rebuild the chart from these lines
+              <button type="button" className="primary" onClick={() => apply(joinSameText)}>
+                Join them
               </button>
             </div>
           </div>
@@ -200,7 +189,7 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
           <select
             aria-label="Where a new box pointing at a placed box goes"
             value={nl.newBelow ? 'below' : 'above'}
-            disabled={!live}
+           
             onChange={(e) => apply((c) => setNewBelow(c, e.target.value === 'below'))}
           >
             <option value="above">above it (a cause)</option>
@@ -227,9 +216,9 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
                   {l.boxes.map((t, i) => (
                     <span key={i} className="nl-step">
                       {i > 0 && l.edges.length === l.boxes.length - 1 && (
-                        <EdgeDir edge={l.edges[i - 1]} nl={nl} disabled={!live} onDir={setDir} />
+                        <EdgeDir edge={l.edges[i - 1]} nl={nl} onDir={setDir} />
                       )}
-                      <BoxRow text={t} info={info} nl={nl} disabled={!live} onRow={setRow} />
+                      <BoxRow text={t} info={info} nl={nl} onRow={setRow} />
                     </span>
                   ))}
                 </div>
@@ -259,13 +248,11 @@ function BoxRow({
   text,
   info,
   nl,
-  disabled,
   onRow,
 }: {
   text: string;
   info: NLBuild;
   nl: NaturalText;
-  disabled: boolean;
   onRow: (key: string, row: number | null) => void;
 }) {
   const key = boxKey(text);
@@ -279,7 +266,6 @@ function BoxRow({
         <select
           aria-label={`Row of “${text}”`}
           value={pinned ? String(set) : 'auto'}
-          disabled={disabled}
           onChange={(e) => onRow(key, e.target.value === 'auto' ? null : Number(e.target.value))}
         >
           <option value="auto">Row {row + 1} · auto</option>
@@ -298,12 +284,10 @@ function BoxRow({
 function EdgeDir({
   edge,
   nl,
-  disabled,
   onDir,
 }: {
   edge: NLEdgeInfo;
   nl: NaturalText;
-  disabled: boolean;
   onDir: (e: NLEdgeInfo, dir: Dir | null) => void;
 }) {
   const set = nl.dirs?.[pairKey(edge.tail, edge.head)];
@@ -315,7 +299,6 @@ function EdgeDir({
         aria-label={`Direction of the arrow from “${edge.tail}” to “${edge.head}”`}
         title={edge.label ? `Label: ${edge.label}` : undefined}
         value={set ?? 'auto'}
-        disabled={disabled}
         onChange={(e) => onDir(edge, e.target.value === 'auto' ? null : (e.target.value as Dir))}
       >
         <option value="auto">

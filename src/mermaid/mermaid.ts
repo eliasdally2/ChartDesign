@@ -14,7 +14,7 @@
  * skips rows).
  */
 import { arrowKey, normalize } from '../model/graph';
-import { readNaturalText } from '../model/nl';
+import { currentLines, readNaturalText } from '../model/nl';
 import { readTerms } from '../model/terms';
 import {
   ARROW_COLORS,
@@ -108,8 +108,8 @@ export function toMermaid(chart: Chart): string {
     out.push(`%% cd:join ${JSON.stringify(Object.fromEntries(joined.map((b) => [b.id, [b.join!.label, b.join!.kind]])))}`);
   }
   if (c.nl?.text.trim()) {
-    // The Natural language tab's lines, rows and directions set by hand.
-    out.push(`%% cd:nl ${JSON.stringify(c.nl)}`);
+    // The Lines tab's lines, rows and directions set by hand, as they follow the chart.
+    out.push(`%% cd:nl ${JSON.stringify(currentLines(c))}`);
   }
   const allBoxes: Box[] = [...c.rows.flatMap((r) => r.boxes), ...sides];
   const cats = c.categories ?? [];

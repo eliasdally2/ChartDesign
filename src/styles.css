@@ -666,6 +666,17 @@ select {
   flex-wrap: wrap;
   gap: 8px;
 }
+.dup-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid #e8c36a;
+  background: #fff8e6;
+  border-radius: var(--radius);
+}
 .nl-lines {
   margin: 0;
   padding: 0;

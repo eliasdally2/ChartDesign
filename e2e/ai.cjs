@@ -187,9 +187,10 @@ const CORS = {
   await page.getByRole('tab', { name: 'Lines' }).click();
   const lines = await page.getByLabel('Connections, one per line').inputValue();
   check(lines.includes('Hypothalamus → (stimulate: CRH) Anterior pituitary'), 'Lines tab holds the answer as lines');
-  check((await page.locator('.nl-banner').count()) === 1, 'Lines notice the edit made in Build');
-  await page.getByRole('button', { name: 'Rewrite the lines from the chart' }).click();
-  check((await page.getByLabel('Connections, one per line').inputValue()).includes('Blood glucose rises'), 'Lines rewritten with the edit');
+  check(
+    (await page.locator('.nl-banner').count()) === 0 && lines.includes('Blood glucose rises'),
+    'Lines show the edit made in Build at once',
+  );
 
   // Add a second paragraph to the chart.
   await page.getByRole('tab', { name: 'AI' }).click();

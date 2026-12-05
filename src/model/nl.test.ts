@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
-import { buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
+import { buildFromNL, chartToNL, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
 import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import type { Chart } from './types';
 import { randomFull } from '../test/randomCharts';
@@ -371,5 +371,37 @@ describe('writing lines from a chart', () => {
     const nl = roundTrip(c);
     expect(nl.text).toContain('Blood glucose falls → (inhibit: feedback) High blood glucose');
     expect(nl.rows).toEqual({ note: 4 });
+  });
+});
+
+describe('the lines follow the chart', () => {
+  const typed = 'Stress → Hypothalamus\nHypothalamus → (stimulate: CRH) Pituitary';
+
+  it('are the typed lines while nothing else changed the chart', () => {
+    const c = build(typed).chart!;
+    expect(currentLines(c)).toBe(c.nl);
+  });
+
+  it('show an edit made in another tab at once', () => {
+    const c = build(typed).chart!;
+    const pit = c.rows.flatMap((r) => r.boxes).find((b) => b.text === 'Pituitary')!;
+    const edited = updateBoxText(c, pit.id, 'Anterior pituitary');
+    expect(nlInSync(edited)).toBe(false);
+    expect(currentLines(edited).text).toBe('Stress → Hypothalamus\nHypothalamus → (stimulate: CRH) Anterior pituitary');
+  });
+
+  it('keep that edit when typing goes on from them', () => {
+    const c = build(typed).chart!;
+    const pit = c.rows.flatMap((r) => r.boxes).find((b) => b.text === 'Pituitary')!;
+    const edited = updateBoxText(c, pit.id, 'Anterior pituitary');
+    const cur = currentLines(edited);
+    const next = build(`${cur.text}\nA → B`, { rows: cur.rows, dirs: cur.dirs }, edited, cur.text).chart!;
+    expect(rows(next).flat()).toEqual(expect.arrayContaining(['Anterior pituitary', 'A', 'B']));
+    expect(rows(next).flat()).not.toContain('Pituitary');
+    expect(nlInSync(next)).toBe(true);
+  });
+
+  it('are written from a chart that never had lines', () => {
+    expect(currentLines(sampleChart()).text).toBe(chartToNL(sampleChart()).nl.text);
   });
 });

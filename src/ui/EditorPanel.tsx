@@ -22,6 +22,8 @@ import {
   updateJoin,
   updateSideBoxKind,
 } from '../model/ops';
+import { boxKey } from '../model/nl';
+import { duplicateTexts, joinSameText } from '../model/terms';
 import { parseTextList, usedTexts } from '../model/textList';
 import type { Arrow, Box, Chart, SideBox } from '../model/types';
 import { boxCaption, DirectionPicker, Icon, KindPicker, LevelStepper, LineStylePicker, TextPicker, type Selection } from './controls';
@@ -40,6 +42,7 @@ interface Props {
 export function EditorPanel({ chart, apply, selection, select, focusBox, setFocusBox }: Props) {
   const idx = indexChart(chart);
   const texts = { items: parseTextList(chart.textList), used: usedTexts(chart) };
+  const dups = new Set(duplicateTexts(chart).map((d) => d.key));
   const cardRefs = useRef(new Map<string, HTMLElement>());
   // A label box is edited in the card of its arrow's lower box.
   const selectedSide = selection?.type === 'box' ? chart.sideBoxes?.find((s) => s.id === selection.id) : undefined;
@@ -114,6 +117,7 @@ export function EditorPanel({ chart, apply, selection, select, focusBox, setFocu
                 joined={joined}
                 joinSelected={selection?.type === 'join' && selection.id === box.id}
                 texts={texts}
+                dups={dups}
                 apply={apply}
                 selected={selectedBoxId === box.id}
                 selfSelected={selection?.type === 'box' && selection.id === box.id}
@@ -156,6 +160,8 @@ interface CardProps {
   joinSelected: boolean;
   /** The chart's text list, and which of its items are already used. */
   texts: { items: string[]; used: Set<string> };
+  /** Texts (as keys) used by more than one box. */
+  dups: Set<string>;
   apply: Apply;
   /** This box, or one of its arrows or label boxes, is selected. */
   selected: boolean;
@@ -246,6 +252,14 @@ function BoxCard(p: CardProps) {
           onPick={(t) => apply((c) => updateBoxText(c, box.id, t))}
         />
       </div>
+      {p.dups.has(boxKey(box.text)) && (
+        <div className="dup-note" role="status">
+          <span className="hint">Another box has the same text. In Lines and for the AI they are one box.</span>
+          <button type="button" className="small" onClick={() => apply(joinSameText)}>
+            Join them
+          </button>
+        </div>
+      )}
       {rowIndex > 0 && (
         <div className="arrows-in">
           {p.arrows.length === 0 && <div className="hint">No arrow joins this box to a row above.</div>}
