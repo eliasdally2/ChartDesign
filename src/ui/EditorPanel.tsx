@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { indexChart, joinOf, otherEnd, type Join } from '../model/graph';
 import {
   addArrow,
@@ -390,6 +390,8 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
     .filter((g) => g.boxes.length > 0);
   const tree = sideTree(chart, a.id);
   const selectArrow = () => p.select({ type: 'arrow', id: a.id });
+  // The line's look is folded away until asked for, or while it is not the plain one.
+  const [styleOpen, setStyleOpen] = useState(() => !!a.line);
 
   return (
     <div className={`arrow-in${p.selectedArrow === a.id ? ' selected' : ''}`}>
@@ -440,21 +442,32 @@ function ArrowEditor(p: CardProps & { arrow: Arrow }) {
             selectArrow();
           }}
         />
+        <button
+          type="button"
+          className={`ghost small style-toggle${styleOpen ? ' on' : ''}`}
+          aria-expanded={styleOpen}
+          title="Line style: dashed or dotted, and how thick"
+          onClick={() => setStyleOpen(!styleOpen)}
+        >
+          Style
+        </button>
       </div>
-      <div className="arrow-line">
-        <LineStylePicker
-          kind={a.kind}
-          line={a.line}
-          onPreset={(kind, line) => {
-            apply((c) => updateArrow(c, a.id, { kind, line }));
-            selectArrow();
-          }}
-          onLine={(line) => {
-            apply((c) => updateArrow(c, a.id, { line }));
-            selectArrow();
-          }}
-        />
-      </div>
+      {styleOpen && (
+        <div className="arrow-line">
+          <LineStylePicker
+            kind={a.kind}
+            line={a.line}
+            onPreset={(kind, line) => {
+              apply((c) => updateArrow(c, a.id, { kind, line }));
+              selectArrow();
+            }}
+            onLine={(line) => {
+              apply((c) => updateArrow(c, a.id, { line }));
+              selectArrow();
+            }}
+          />
+        </div>
+      )}
       {p.joined.has(a.id) && (a.up ? a.from : a.to) !== box.id && (
         <button
           type="button"

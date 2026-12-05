@@ -413,3 +413,13 @@ describe('runSelfTest', () => {
     expect(down.every((r) => r.state === 'failed' && /not accepted/.test(r.error!))).toBe(true);
   });
 });
+
+describe('cost of a request', () => {
+  it('uses the list price and rounds for display', async () => {
+    const { requestCost, formatCost } = await import('./model');
+    expect(requestCost(1_000_000, 0)).toBe(4);
+    expect(requestCost(0, 1_000_000)).toBe(20);
+    expect(formatCost(requestCost(1300, 1900))).toBe('$0.04');
+    expect(formatCost(0.004)).toBe('under $0.01');
+  });
+});

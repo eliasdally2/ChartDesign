@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { boxKey, buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
 import { emptyChart } from '../model/ops';
 import type { Chart, NaturalText } from '../model/types';
+import { Icon } from './controls';
 import type { Apply } from './history';
 
 const FIRST_BOX = emptyChart().rows[0].boxes[0].text;
@@ -54,8 +55,10 @@ const INSERTS = [
 const EXAMPLE = 'High blood glucose → Insulin release\nInsulin release → (stimulate: GLUT4) Glucose uptake\nInsulin release → (inhibit) Hepatic glucose output\nGlucose uptake → Blood glucose falls\nBlood glucose falls → (inhibit) Insulin release';
 
 /** Plain lines such as "a → (stimulate) b" that build the chart as they are typed. */
-export function NaturalLanguagePanel({ chart, apply }: { chart: Chart; apply: Apply }) {
+export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; apply: Apply; onAI: () => void }) {
   const nl = useMemo(() => linesOf(chart), [chart]);
+  // The help is open to start with while there are no lines; after that it stays as the user leaves it.
+  const [helpOpen] = useState(() => !nl.text.trim());
   const inSync = useMemo(() => nlInSync(chart), [chart]);
   const live = inSync || isBlank(chart);
   const info: NLBuild = useMemo(() => buildFromNL(nl.text, settingsOf(nl), chart, nl.text), [nl, chart]);
@@ -119,21 +122,28 @@ export function NaturalLanguagePanel({ chart, apply }: { chart: Chart; apply: Ap
     <div className="nl-panel">
       <section className="panel-section">
         <header className="row-head">
-          <span className="row-title">Natural language</span>
+          <span className="row-title">Lines</span>
           {boxCount > 0 && (
             <span className="row-meta">
               {boxCount} box{boxCount === 1 ? '' : 'es'} · {info.rowCount} row{info.rowCount === 1 ? '' : 's'}
             </span>
           )}
+          <span className="spacer" />
+          <button type="button" className="ghost small" title="Let Claude write the lines from a paragraph" onClick={onAI}>
+            <Icon name="sparkle" /> Write them from a paragraph
+          </button>
         </header>
-        <p className="hint">
-          One connection per line: <code>Insulin → Glucose uptake</code> puts the first box above the second. The same
-          text is the same box, in any line order. If the second box is already higher up, the arrow points up to it.
-          Put <code>(stimulate)</code> after the arrow for a green ⊕ arrow, <code>(inhibit)</code> for a red ⊖ one, and
-          add a label after a colon: <code>(inhibit: gluconeogenesis)</code>. <code>-&gt;</code> works as an arrow too.
-          Words work as well: <code>a → stimulates → b</code> is one green arrow, and <code>a → leads to b</code> a green
-          arrow labelled “leads to” (also <i>causes, triggers, increases</i>; red: <i>inhibits, prevents, reduces</i>…).
-        </p>
+        <details className="help" open={helpOpen}>
+          <summary>How to write lines</summary>
+          <p className="hint">
+            One connection per line: <code>Insulin → Glucose uptake</code> puts the first box above the second. The same
+            text is the same box, in any line order. If the second box is already higher up, the arrow points up to it.
+            Put <code>(stimulate)</code> after the arrow for a green ⊕ arrow, <code>(inhibit)</code> for a red ⊖ one, and
+            add a label after a colon: <code>(inhibit: gluconeogenesis)</code>. <code>-&gt;</code> works as an arrow too.
+            Words work as well: <code>a → stimulates → b</code> is one green arrow, and <code>a → leads to b</code> a green
+            arrow labelled “leads to” (also <i>causes, triggers, increases</i>; red: <i>inhibits, prevents, reduces</i>…).
+          </p>
+        </details>
 
         {!inSync && chart.nl && !isBlank(chart) && (
           <div className="nl-banner" role="status">

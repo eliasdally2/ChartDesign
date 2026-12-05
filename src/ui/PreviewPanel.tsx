@@ -35,6 +35,9 @@ interface Props {
   select: (s: Selection) => void;
   editing: string | null;
   setEditing: (id: string | null) => void;
+  /** The editor on the left is hidden, so the chart has the whole width. */
+  editorHidden: boolean;
+  onToggleEditor: () => void;
 }
 
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -48,7 +51,7 @@ function renderPrim(p: Prim, key: number): ReactNode {
 /** Two taps (or clicks) on the same thing within this many ms count as a double tap. */
 const DOUBLE_TAP_MS = 450;
 
-export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing }: Props) {
+export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<'fit' | number>('fit');
@@ -280,7 +283,17 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
           </div>
         </div>
       </div>
-      <div className="zoom" role="group" aria-label="Zoom">
+      <div className="zoom" role="group" aria-label="View">
+        <button
+          type="button"
+          className={`ghost small${editorHidden ? ' on' : ''}`}
+          title={editorHidden ? 'Show the editor beside the chart' : 'Hide the editor, so the chart has the whole width'}
+          aria-pressed={editorHidden}
+          onClick={onToggleEditor}
+        >
+          <Icon name="panel" /> {editorHidden ? 'Show editor' : 'Full width'}
+        </button>
+        <span className="zoom-sep" />
         <button type="button" className="ghost icon" title="Zoom out" aria-label="Zoom out" onClick={() => setScale(scale / 1.2)}>
           <Icon name="zoom-out" />
         </button>

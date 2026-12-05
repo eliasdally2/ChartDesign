@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "e2e": "node e2e/smoke.cjs",
     "e2e:ipad": "node e2e/ipad.cjs",
+    "e2e:ai": "node e2e/ai.cjs",
     "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {

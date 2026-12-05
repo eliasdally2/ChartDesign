@@ -1,0 +1,551 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { AIErrorCode, ExtractResult, Progress } from '../ai/client';
+import { applyExtraction, isBlankChart, orderedConnections, type Applied, type Extraction, type LinkType } from '../ai/extraction';
+import { FIXTURES } from '../ai/fixtures';
+import { AI_MODEL, AI_MODEL_NAME, formatCost, requestCost } from '../ai/model';
+import type { FixtureRun } from '../ai/selftest';
+import type { Chart } from '../model/types';
+import { Icon } from './controls';
+import type { Apply } from './history';
+import { API_KEY_STORE, PARAGRAPH_STORE, useStored } from './stored';
+
+type Mode = 'replace' | 'add';
+
+type Run =
+  | { state: 'idle' }
+  | { state: 'running'; mode: Mode; started: number; progress: Progress; ctrl: AbortController }
+  | { state: 'done'; mode: Mode; result: ExtractResult; applied: Applied; seconds: number; wasBlank: boolean }
+  | { state: 'failed'; mode: Mode; message: string; code: AIErrorCode };
+
+const EXAMPLE = FIXTURES[0].paragraph;
+const KEYS_URL = 'https://platform.claude.com/settings/keys';
+/** The client refuses longer text with a message saying so. */
+const MAX_CHARS = 20000;
+
+interface Props {
+  chart: Chart;
+  apply: Apply;
+  undo: () => void;
+  /** Opens another tab to edit what was made. */
+  goTo: (tab: 'rows' | 'nl') => void;
+  /** Changes when the paragraph field should take focus (from the start screen). */
+  focusRequest: number;
+  /** A request is running, or has stopped. */
+  onRunning: (running: boolean) => void;
+  /** A request finished while another tab may be open: a line to show. */
+  onFinished: (text: string, error?: boolean) => void;
+}
+
+/**
+ * The AI tab: a paragraph in, a chart out. Claude finds the boxes and the
+ * cause → effect connections; they go into the chart through its lines, so
+ * they can be changed in Build, in Lines, or on the chart like anything else.
+ */
+export function AIPanel({ chart, apply, undo, goTo, focusRequest, onRunning, onFinished }: Props) {
+  const [apiKey, setApiKey] = useStored(API_KEY_STORE);
+  const [text, setText] = useStored(PARAGRAPH_STORE);
+  const [run, setRun] = useState<Run>({ state: 'idle' });
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [, tick] = useState(0);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const keyInput = useRef<HTMLInputElement>(null);
+  // The chart as it is when an answer arrives, which may be after edits made while waiting.
+  const latest = useRef(chart);
+  latest.current = chart;
+  const blank = isBlankChart(chart);
+  const running = run.state === 'running';
+
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+
+  // A new key: an error about the old one no longer applies.
+  useEffect(() => {
+    setRun((r) => (r.state === 'failed' ? { state: 'idle' } : r));
+  }, [apiKey]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    (apiKey ? area.current : keyInput.current)?.focus();
+  }, [focusRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const go = async (mode: Mode) => {
+    if (running || !text.trim()) return;
+    if (!apiKey) {
+      setKeyOpen(true);
+      keyInput.current?.focus();
+      return;
+    }
+    const ctrl = new AbortController();
+    const started = Date.now();
+    setRun({ state: 'running', mode, started, progress: { phase: 'thinking', connections: 0 }, ctrl });
+    onRunning(true);
+    try {
+      const { extractChart } = await import('../ai/client');
+      const result = await extractChart(text, {
+        apiKey,
+        signal: ctrl.signal,
+        onProgress: (progress) => setRun((r) => (r.state === 'running' && r.ctrl === ctrl ? { ...r, progress } : r)),
+      });
+      const before = latest.current;
+      const wasBlank = isBlankChart(before);
+      const applied = applyExtraction(before, result.extraction, mode);
+      apply(() => applied.chart);
+      setRun({ state: 'done', mode, result, applied, seconds: (Date.now() - started) / 1000, wasBlank });
+      onFinished(summary(mode, wasBlank, applied, result.extraction));
+    } catch (e) {
+      const err = e as Error & { code?: AIErrorCode };
+      const code: AIErrorCode = err.code ?? 'other';
+      setRun({ state: 'failed', mode, message: err.message || String(e), code });
+      if (code !== 'aborted') onFinished(err.message, true);
+    } finally {
+      onRunning(false);
+    }
+  };
+
+  const stop = () => run.state === 'running' && run.ctrl.abort();
+  const keyMissing = !apiKey;
+  const showKeyForm = keyMissing || keyOpen;
+
+  return (
+    <div className="ai-panel">
+      {showKeyForm && keyMissing && <KeyForm apiKey={apiKey} setApiKey={setApiKey} onDone={() => setKeyOpen(false)} inputRef={keyInput} />}
+
+      <section className="panel-section">
+        <header className="row-head">
+          <Icon name="sparkle" />
+          <span className="row-title">Chart from your notes</span>
+        </header>
+        <p className="hint">
+          Paste a paragraph from your notes. Claude picks out the key steps as boxes and joins each cause to its effect:
+          green ⊕ when it stimulates, red ⊖ when it inhibits, with a label where the text says how. The chart appears on
+          the right and in the Build tab, ready to edit.
+        </p>
+        <textarea
+          ref={area}
+          className="ai-input"
+          value={text}
+          spellCheck
+          aria-label="Paragraph to make a chart from"
+          placeholder={`For example:\n\n${EXAMPLE}`}
+          disabled={running}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              go('replace');
+            }
+          }}
+        />
+        {text.length > MAX_CHARS * 0.8 && (
+          <p className={text.length > MAX_CHARS ? 'error' : 'hint'}>
+            {text.length.toLocaleString()} of {MAX_CHARS.toLocaleString()} characters
+            {text.length > MAX_CHARS ? ': split the text into parts.' : '.'}
+          </p>
+        )}
+        <div className="ai-actions">
+          <button
+            type="button"
+            className="primary big"
+            disabled={running || !text.trim() || keyMissing}
+            title={blank ? 'Make the chart from this paragraph' : 'Make a new chart from this paragraph, in place of the one on the right (Undo brings it back)'}
+            onClick={() => go('replace')}
+          >
+            <Icon name="sparkle" /> Make chart
+          </button>
+          {!blank && (
+            <button
+              type="button"
+              className="big"
+              disabled={running || !text.trim() || keyMissing}
+              title="Add the boxes and arrows to the chart on the right; a box with the same text as one already there becomes that box"
+              onClick={() => go('add')}
+            >
+              <Icon name="plus" /> Add to chart
+            </button>
+          )}
+          <span className="spacer" />
+          {text.trim() ? (
+            <button type="button" className="ghost small" disabled={running} onClick={() => setText('')}>
+              Clear
+            </button>
+          ) : (
+            <button type="button" className="ghost small" onClick={() => setText(EXAMPLE)}>
+              Try an example
+            </button>
+          )}
+        </div>
+        {keyMissing ? (
+          <p className="hint">Connect to Claude above to start.</p>
+        ) : (
+          !blank &&
+          run.state === 'idle' && (
+            <p className="hint">
+              <b>Make chart</b> replaces the chart on the right (Undo brings it back). <b>Add to chart</b> adds to it, joining
+              boxes with the same text.
+            </p>
+          )
+        )}
+
+        {run.state === 'running' && (
+          <div className="ai-status" role="status">
+            <span className="spinner" aria-hidden />
+            <span className="ai-status-text">
+              {run.progress.phase === 'thinking'
+                ? 'Reading the paragraph…'
+                : `Writing the chart: ${run.progress.connections} connection${run.progress.connections === 1 ? '' : 's'} so far…`}
+              <span className="hint"> {Math.round((Date.now() - run.started) / 1000)} s</span>
+            </span>
+            <span className="spacer" />
+            <button type="button" className="small" onClick={stop}>
+              <Icon name="stop" /> Stop
+            </button>
+          </div>
+        )}
+
+        {run.state === 'failed' && (
+          <div className={`ai-status ${run.code === 'aborted' ? '' : 'failed'}`} role={run.code === 'aborted' ? 'status' : 'alert'}>
+            <span className="ai-status-text">{run.message}</span>
+            <span className="spacer" />
+            {run.code === 'key' ? (
+              <button type="button" className="small" onClick={() => setKeyOpen(true)}>
+                <Icon name="key" /> Change key
+              </button>
+            ) : (
+              run.code !== 'refusal' &&
+              run.code !== 'credit' && (
+                <button type="button" className="small" onClick={() => go(run.mode)}>
+                  Try again
+                </button>
+              )
+            )}
+          </div>
+        )}
+
+        {run.state === 'done' && (
+          <Result
+            run={run}
+            canUndo={chart === run.applied.chart}
+            onUndo={() => {
+              undo();
+              setRun({ state: 'idle' });
+            }}
+            goTo={goTo}
+          />
+        )}
+      </section>
+
+      {!keyMissing &&
+        (keyOpen ? (
+          <KeyForm apiKey={apiKey} setApiKey={setApiKey} onDone={() => setKeyOpen(false)} inputRef={keyInput} />
+        ) : (
+          <div className="ai-key-line hint">
+            <Icon name="key" />
+            <span>
+              API key saved in this browser: <code>{maskKey(apiKey)}</code>
+            </span>
+            <button type="button" className="ghost small" onClick={() => setKeyOpen(true)}>
+              Change
+            </button>
+            <button
+              type="button"
+              className="ghost small danger"
+              onClick={() => {
+                setApiKey('');
+                setKeyOpen(false);
+              }}
+            >
+              Forget key
+            </button>
+          </div>
+        ))}
+
+      <SelfTest apiKey={apiKey} apply={apply} />
+    </div>
+  );
+}
+
+function summary(mode: Mode, wasBlank: boolean, a: Applied, ex: Extraction): string {
+  const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+  if (mode === 'replace' || wasBlank) {
+    return `Made “${a.chart.name || ex.title}”: ${n(a.newBoxes, 'box', 'boxes')} and ${n(a.newArrows, 'arrow')}.`;
+  }
+  const joined = a.sharedBoxes ? `, joined to ${n(a.sharedBoxes, 'box', 'boxes')} already in the chart` : '';
+  return `Added ${n(a.newBoxes, 'box', 'boxes')} and ${n(a.newArrows, 'arrow')}${joined}.`;
+}
+
+const SYMBOL: Record<LinkType, string> = { plain: '', stimulates: '⊕', inhibits: '⊖' };
+
+function Result({
+  run,
+  canUndo,
+  onUndo,
+  goTo,
+}: {
+  run: Extract<Run, { state: 'done' }>;
+  canUndo: boolean;
+  onUndo: () => void;
+  goTo: (tab: 'rows' | 'nl') => void;
+}) {
+  const { result, applied } = run;
+  const ex = result.extraction;
+  const textOf = new Map(ex.boxes.map((b) => [b.id, b.text]));
+  const linked = new Set(ex.connections.flatMap((c) => [c.cause, c.effect]));
+  const alone = ex.boxes.filter((b) => !linked.has(b.id));
+  const fellBack = result.model !== AI_MODEL;
+  return (
+    <div className="ai-result" role="status">
+      <div className="ai-result-head">
+        <span className="ai-ok">
+          <Icon name="check" />
+        </span>
+        <b>{summary(run.mode, run.wasBlank, applied, ex)}</b>
+      </div>
+      <ol className="ai-links" aria-label="Connections found">
+        {orderedConnections(ex).map((c, i) => (
+          <li key={i}>
+            <span className="ai-box">{textOf.get(c.cause)}</span>
+            <span className={`ai-arrow ${c.type}`}>
+              →{SYMBOL[c.type] && ` ${SYMBOL[c.type]}`}
+              {c.label && <span className="ai-label"> {c.label}</span>}
+            </span>
+            <span className="ai-box">{textOf.get(c.effect)}</span>
+          </li>
+        ))}
+      </ol>
+      {alone.length > 0 && <p className="hint">Also a box on its own: {alone.map((b) => b.text).join(', ')}.</p>}
+      {result.problems.length > 0 && (
+        <details className="ai-problems">
+          <summary className="hint">
+            Tidied {result.problems.length} thing{result.problems.length === 1 ? '' : 's'} in the answer
+          </summary>
+          <ul className="hint">
+            {result.problems.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="ai-result-actions">
+        <button type="button" onClick={() => goTo('rows')}>
+          <Icon name="build" /> Edit in Build
+        </button>
+        <button type="button" onClick={() => goTo('nl')}>
+          <Icon name="lines" /> Edit as lines
+        </button>
+        {canUndo && (
+          <button type="button" className="ghost" onClick={onUndo}>
+            <Icon name="undo" /> Undo
+          </button>
+        )}
+      </div>
+      <p className="hint ai-meta">
+        {fellBack
+          ? `Answered by ${result.model}: ${AI_MODEL_NAME} could not answer, so the API’s automatic fallback did`
+          : `${AI_MODEL_NAME}`}{' '}
+        · {Math.round(run.seconds)} s{!fellBack && ` · about ${formatCost(requestCost(result.inputTokens, result.outputTokens))}`}
+      </p>
+    </div>
+  );
+}
+
+function maskKey(k: string): string {
+  return k.length > 12 ? `${k.slice(0, 7)}…${k.slice(-4)}` : '…';
+}
+
+function KeyForm({
+  apiKey,
+  setApiKey,
+  onDone,
+  inputRef,
+}: {
+  apiKey: string;
+  setApiKey: (k: string) => void;
+  onDone: () => void;
+  inputRef: RefObject<HTMLInputElement | null>;
+}) {
+  const [draft, setDraft] = useState('');
+  const clean = draft.replace(/\s+/g, '');
+  const save = () => {
+    if (!clean) return;
+    setApiKey(clean);
+    setDraft('');
+    onDone();
+  };
+  return (
+    <section className="panel-section ai-key" aria-label={apiKey ? 'Change the API key' : 'Connect to Claude'}>
+      <header className="row-head">
+        <Icon name="key" />
+        <span className="row-title">{apiKey ? 'Change the API key' : 'Connect to Claude'}</span>
+      </header>
+      <ol className="ai-steps">
+        <li>
+          Sign in at{' '}
+          <a href={KEYS_URL} target="_blank" rel="noreferrer">
+            platform.claude.com
+          </a>{' '}
+          and make an API key (Settings → API keys). The account needs some credit.
+        </li>
+        <li>Paste the key here and save it.</li>
+      </ol>
+      {/* Not a <form>: Safari offers to save a password when a form with a password field is sent. */}
+      <div className="ai-key-row">
+        <input
+          ref={inputRef}
+          type="password"
+          value={draft}
+          placeholder="sk-ant-…"
+          aria-label="Anthropic API key"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore
+          data-lpignore="true"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              save();
+            }
+          }}
+        />
+        <button type="button" className="primary" disabled={!clean} onClick={save}>
+          Save key
+        </button>
+        {apiKey && (
+          <button type="button" onClick={onDone}>
+            Cancel
+          </button>
+        )}
+      </div>
+      {clean && !clean.startsWith('sk-ant-') && <p className="error">Anthropic API keys start with “sk-ant-”. Check that it is copied in full.</p>}
+      <p className="hint">
+        The key is kept in this browser on this device, and is sent only to Anthropic’s API (api.anthropic.com) when you
+        make a chart. A chart costs a few US cents from your Anthropic account; the cost of each one is shown after it.
+        On a shared device, use Forget key when you are done.
+      </p>
+    </section>
+  );
+}
+
+type SelfTestModule = typeof import('../ai/selftest');
+
+/** Sends the test paragraphs and shows how each answer scored. */
+function SelfTest({ apiKey, apply }: { apiKey: string; apply: Apply }) {
+  const [runs, setRuns] = useState<FixtureRun[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ctrl = useRef<AbortController | null>(null);
+  const mod = useRef<SelfTestModule | null>(null);
+
+  const start = async () => {
+    const c = new AbortController();
+    ctrl.current = c;
+    setBusy(true);
+    setCopied(false);
+    try {
+      mod.current ??= await import('../ai/selftest');
+      await mod.current.runSelfTest({ apiKey, signal: c.signal, onUpdate: setRuns });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const done = runs?.filter((r) => r.state !== 'running') ?? [];
+  const passed = done.filter((r) => r.score?.pass).length;
+  const checks = done.reduce((s, r) => s + (r.score?.passed ?? 0), 0);
+  const total = done.reduce((s, r) => s + (r.score?.total ?? 0), 0);
+
+  return (
+    <details className="panel-section ai-test">
+      <summary>
+        <span className="row-title">Check the AI’s answers</span>
+      </summary>
+      <p className="hint">
+        Sends four test paragraphs (stress hormones, blood pressure, insulin, inflammation) and checks each answer: every key step is a box, each cause leads to its effect with the right sign, and nothing is
+        added that the text does not say. It costs about as much as four charts.
+      </p>
+      <div className="ai-actions">
+        <button type="button" disabled={!apiKey || busy} onClick={start}>
+          <Icon name="check" /> {runs ? 'Run the check again' : 'Run the check'}
+        </button>
+        {busy && (
+          <button type="button" className="small" onClick={() => ctrl.current?.abort()}>
+            <Icon name="stop" /> Stop
+          </button>
+        )}
+        {!apiKey && <span className="hint">Needs your API key.</span>}
+        <span className="spacer" />
+        {!busy && runs && mod.current && (
+          <button
+            type="button"
+            className="ghost small"
+            onClick={() => {
+              navigator.clipboard?.writeText(mod.current!.selfTestReport(runs)).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              );
+            }}
+          >
+            <Icon name="copy" /> {copied ? 'Copied' : 'Copy report'}
+          </button>
+        )}
+      </div>
+      {runs && !busy && done.length === runs.length && (
+        <p className={passed === runs.length ? 'ai-pass' : 'ai-fail'} role="status">
+          {passed === runs.length ? 'All' : `${passed} of`} {runs.length} answers passed every check ({checks}/{total} checks).
+        </p>
+      )}
+      {runs && (
+        <ul className="ai-runs">
+          {runs.map((r) => (
+            <li key={r.fixture.id} className={`ai-run ${r.state}`}>
+              <div className="ai-run-head">
+                {r.state === 'running' ? (
+                  <span className="spinner" aria-label="Running" />
+                ) : (
+                  <span className={r.score?.pass ? 'ai-ok' : 'ai-bad'} aria-label={r.score?.pass ? 'Passed' : 'Did not pass'}>
+                    <Icon name={r.score?.pass ? 'check' : 'x'} />
+                  </span>
+                )}
+                <b>{r.fixture.title}</b>
+                {r.score && (
+                  <span className="hint">
+                    {r.score.passed}/{r.score.total} checks · {Math.round(r.seconds ?? 0)} s
+                  </span>
+                )}
+                <span className="spacer" />
+                {r.result && (
+                  <button
+                    type="button"
+                    className="ghost small"
+                    title="Put this answer in the chart on the right (Undo brings your chart back)"
+                    onClick={() => apply((c) => applyExtraction(c, r.result!.extraction, 'replace').chart)}
+                  >
+                    Show chart
+                  </button>
+                )}
+              </div>
+              {r.error && <p className="error">{r.error}</p>}
+              {r.score && (
+                <details>
+                  <summary className="hint">The checks</summary>
+                  <ul className="ai-checks">
+                    {r.score.checks.map((c, i) => (
+                      <li key={i} className={c.pass ? 'pass' : 'fail'}>
+                        {c.pass ? '✓' : '✗'} {c.name} <span className="hint">— {c.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}

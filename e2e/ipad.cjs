@@ -44,6 +44,20 @@ async function topbarFits(page) {
   });
 }
 
+/** Every tab is on screen, none cut off. */
+async function tabsFit(page) {
+  return page.evaluate(() => {
+    const bar = document.querySelector('.tabs');
+    const tabs = [...bar.querySelectorAll('[role=tab]')];
+    const labels = [...bar.querySelectorAll('.tab-label')];
+    return (
+      tabs.length === 6 &&
+      bar.scrollWidth <= bar.clientWidth + 1 &&
+      labels.every((l) => l.scrollWidth <= l.clientWidth + 1 && l.getBoundingClientRect().width <= l.parentElement.getBoundingClientRect().width + 1)
+    );
+  });
+}
+
 const inspectorTitle = (page) => page.locator('.insp-title').textContent();
 
 (async () => {
@@ -58,6 +72,8 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
         [...document.querySelectorAll('.pane')].map((p) => Math.round(p.getBoundingClientRect().width)),
       );
       check(panes.length === 2 && panes.every((w) => w > 350), `portrait: two halves side by side (${panes})`);
+      check(await tabsFit(page), 'portrait: the tabs fit');
+      await page.getByRole('tab', { name: 'Build' }).tap();
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-portrait.png') });
 
       const box = page.locator('.chart-svg [data-box]').nth(1);
@@ -121,7 +137,7 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
 
       // Natural language by touch: the tab is reachable, and the insert buttons
       // leave the cursor (and so the keyboard) in the text.
-      const nlTab = page.getByRole('tab', { name: 'Natural language' });
+      const nlTab = page.getByRole('tab', { name: 'Lines' });
       await nlTab.scrollIntoViewIfNeeded();
       await nlTab.tap();
       const nl = page.getByLabel('Connections, one per line');
@@ -152,6 +168,7 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
     {
       const { context, page } = await openAt(browser, 744, 1133);
       check(await topbarFits(page), 'iPad mini: top bar fits');
+      check(await tabsFit(page), 'iPad mini: the tabs fit');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-mini.png') });
       await context.close();
     }
@@ -165,6 +182,14 @@ const inspectorTitle = (page) => page.locator('.insp-title').textContent();
         return b.top >= a.bottom - 1 && a.width > 300 && b.width > 300;
       });
       check(stacked, 'narrow: editor above, chart below');
+      check(await tabsFit(page), 'narrow: the tabs fit');
+      // The start screen by touch, in the small chart half.
+      await page.getByRole('button', { name: 'New' }).tap();
+      const start = page.getByRole('region', { name: 'Start a chart' });
+      const fits = await start.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+      check(fits, 'narrow: the start screen fits across');
+      await start.getByRole('button', { name: /Type lines/ }).tap();
+      check((await page.getByRole('tab', { name: 'Lines' }).getAttribute('aria-selected')) === 'true', 'narrow: start screen opens Lines');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-narrow.png') });
       check(errors.length === 0, 'narrow: no page errors');
       await context.close();

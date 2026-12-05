@@ -16,7 +16,9 @@ import { readNaturalText } from './model/nl';
 import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, removeArrow, removeBox, removeJoin, sampleChart } from './model/ops';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
-import { Icon, type Selection } from './ui/controls';
+import { isBlankChart } from './ai/extraction';
+import { AIPanel } from './ui/AIPanel';
+import { Icon, type IconName, type Selection } from './ui/controls';
 import { EditorPanel } from './ui/EditorPanel';
 import { useChartHistory } from './ui/history';
 import { MermaidPanel } from './ui/MermaidPanel';
@@ -28,8 +30,23 @@ import { checkChart } from './model/writing';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TextListPanel } from './ui/TextListPanel';
 import { parseTextList } from './model/textList';
+import { StartScreen, type StartWay } from './ui/StartScreen';
+import { TAB_STORE, writeStored } from './ui/stored';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
+
+type Tab = 'ai' | 'rows' | 'nl' | 'cats' | 'writing' | 'texts' | 'mermaid';
+const TABS: Tab[] = ['ai', 'rows', 'nl', 'cats', 'writing', 'texts', 'mermaid'];
+
+function loadTab(): Tab {
+  try {
+    const t = localStorage.getItem(TAB_STORE) as Tab | null;
+    if (t && TABS.includes(t)) return t;
+  } catch {
+    /* no storage */
+  }
+  return 'ai';
+}
 
 function loadSaved(): Chart {
   try {
@@ -96,7 +113,21 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusBox, setFocusBox] = useState<string | null>(null);
-  const [tab, setTab] = useState<'rows' | 'nl' | 'cats' | 'texts' | 'writing' | 'mermaid'>('rows');
+  const [tab, setTabState] = useState<Tab>(loadTab);
+  const setTab = useCallback((t: Tab) => {
+    setTabState(t);
+    writeStored(TAB_STORE, t);
+  }, []);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiFocus, setAiFocus] = useState(0);
+  /** The editor is hidden, so the chart has the whole width. */
+  const [editorHidden, setEditorHidden] = useState(false);
+  const hiddenRef = useRef(editorHidden);
+  hiddenRef.current = editorHidden;
+  /** The start screen was closed for this empty chart. */
+  const [startClosed, setStartClosed] = useState(false);
   const { ignored: writingIgnored } = useWritingIgnore();
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
@@ -271,6 +302,26 @@ export default function App() {
   const writingCount = useMemo(() => checkChart(chart, writingIgnored).length, [chart, writingIgnored]);
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
+  const blank = useMemo(() => isBlankChart(chart), [chart]);
+
+  /** A way to start, picked on the start screen. */
+  const start = (way: StartWay) => {
+    if (way === 'open') {
+      fileInput.current?.click();
+      return;
+    }
+    setStartClosed(true);
+    setEditorHidden(false);
+    setTab(way);
+    if (way === 'ai') setAiFocus((n) => n + 1);
+    if (way === 'rows') {
+      const first = chart.rows[0]?.boxes[0];
+      if (first) {
+        setSelection({ type: 'box', id: first.id });
+        setFocusBox(first.id);
+      }
+    }
+  };
 
   return (
     <div className="app">
@@ -307,8 +358,8 @@ export default function App() {
               // A new chart keeps the text list, so it can be pasted first.
               reset({ ...emptyChart(), textList: chart.textList });
               setSelection(null);
-              setTab('rows');
-              setFocusBox('n1');
+              setEditing(null);
+              setStartClosed(false);
             }}
           >
             <Icon name="new" /> <span className="btn-text">New</span>
@@ -341,9 +392,11 @@ export default function App() {
         className={`main${narrow ? ' stacked' : ''}`}
         ref={mainRef}
         style={
-          narrow
-            ? { gridTemplateRows: `${split}fr 6px ${1 - split}fr`, gridTemplateColumns: '1fr' }
-            : { gridTemplateColumns: `${split}fr 6px ${1 - split}fr` }
+          editorHidden
+            ? { gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }
+            : narrow
+              ? { gridTemplateRows: `${split}fr 6px ${1 - split}fr`, gridTemplateColumns: '1fr' }
+              : { gridTemplateColumns: `${split}fr 6px ${1 - split}fr` }
         }
         onPointerMove={(e) => {
           if (!dragging.current || !mainRef.current) return;
@@ -354,55 +407,55 @@ export default function App() {
         onPointerUp={() => (dragging.current = false)}
         onPointerLeave={() => (dragging.current = false)}
       >
-        <div className="pane left">
-          <nav className="tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'rows'} className={tab === 'rows' ? 'on' : ''} onClick={() => setTab('rows')}>
-              Build
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'nl'} className={tab === 'nl' ? 'on' : ''} onClick={() => setTab('nl')}>
-              Natural language
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'cats'} className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>
-              Categories
-              {(chart.categories?.length ?? 0) > 0 && <span className="tab-count">{chart.categories!.length}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'texts'} className={tab === 'texts' ? 'on' : ''} onClick={() => setTab('texts')}>
-              Text list
-              {textCount > 0 && <span className="tab-count">{textCount}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'writing'} className={tab === 'writing' ? 'on' : ''} onClick={() => setTab('writing')}>
-              Writing
-              {writingCount > 0 && <span className="tab-count">{writingCount}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'mermaid'} className={tab === 'mermaid' ? 'on' : ''} onClick={() => setTab('mermaid')}>
-              Mermaid code
-            </button>
-          </nav>
-          <div className="pane-body">
-            {tab === 'rows' ? (
-              <EditorPanel
-                chart={chart}
-                apply={apply}
-                selection={selection}
-                select={select}
-                focusBox={focusBox}
-                setFocusBox={setFocusBox}
-              />
-            ) : tab === 'nl' ? (
-              <NaturalLanguagePanel chart={chart} apply={apply} />
-            ) : tab === 'cats' ? (
-              <CategoriesPanel chart={chart} apply={apply} />
-            ) : tab === 'texts' ? (
-              <TextListPanel chart={chart} apply={apply} />
-            ) : tab === 'writing' ? (
-              <WritingPanel chart={chart} apply={apply} select={select} />
-            ) : (
-              <MermaidPanel chart={chart} onImport={(c, w) => importChart(c, w, 'Mermaid code')} />
-            )}
+        <div className="pane left" hidden={editorHidden}>
+          <TabBar
+            tab={tab}
+            setTab={setTab}
+            counts={{ cats: chart.categories?.length ?? 0, writing: writingCount, texts: textCount }}
+            aiRunning={aiRunning}
+          />
+          {/* The AI tab stays open behind the others, so a request keeps going while you look elsewhere. */}
+          <div className="pane-body" hidden={tab !== 'ai'}>
+            <AIPanel
+              chart={chart}
+              apply={apply}
+              undo={undo}
+              goTo={setTab}
+              focusRequest={aiFocus}
+              onRunning={setAiRunning}
+              onFinished={(text, error) => {
+                if (tabRef.current !== 'ai' || hiddenRef.current) setToast({ kind: error ? 'error' : 'info', text });
+              }}
+            />
           </div>
+          {tab !== 'ai' && (
+            <div className="pane-body">
+              {tab === 'rows' ? (
+                <EditorPanel
+                  chart={chart}
+                  apply={apply}
+                  selection={selection}
+                  select={select}
+                  focusBox={focusBox}
+                  setFocusBox={setFocusBox}
+                />
+              ) : tab === 'nl' ? (
+                <NaturalLanguagePanel chart={chart} apply={apply} onAI={() => setTab('ai')} />
+              ) : tab === 'cats' ? (
+                <CategoriesPanel chart={chart} apply={apply} />
+              ) : tab === 'texts' ? (
+                <TextListPanel chart={chart} apply={apply} />
+              ) : tab === 'writing' ? (
+                <WritingPanel chart={chart} apply={apply} select={select} />
+              ) : (
+                <MermaidPanel chart={chart} onImport={(c, w) => importChart(c, w, 'Mermaid code')} />
+              )}
+            </div>
+          )}
         </div>
         <div
           className="splitter"
+          hidden={editorHidden}
           role="separator"
           aria-orientation={narrow ? 'horizontal' : 'vertical'}
           title="Drag to resize"
@@ -426,7 +479,10 @@ export default function App() {
             select={select}
             editing={editing}
             setEditing={setEditing}
+            editorHidden={editorHidden}
+            onToggleEditor={() => setEditorHidden(!editorHidden)}
           />
+          {blank && !startClosed && <StartScreen onPick={start} onClose={() => setStartClosed(true)} />}
         </div>
       </main>
 
@@ -449,15 +505,8 @@ export default function App() {
   );
 }
 
-function DownloadMenu({
-  items,
-  busy,
-  run,
-}: {
-  items: { label: string; note: string; action: () => Promise<void> | void; divider?: boolean }[];
-  busy: string | null;
-  run: (label: string, fn: () => Promise<void> | void) => Promise<void>;
-}) {
+/** Closes a popup on a tap outside it or on Escape. */
+function usePopup() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -473,6 +522,112 @@ function DownloadMenu({
       document.removeEventListener('keydown', esc);
     };
   }, [open]);
+  return { open, setOpen, ref };
+}
+
+const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
+  { id: 'ai', label: 'AI', icon: 'sparkle', title: 'Make a chart from a paragraph of your notes' },
+  { id: 'rows', label: 'Build', icon: 'build', title: 'Rows, boxes and arrows, one by one' },
+  { id: 'nl', label: 'Lines', icon: 'lines', title: 'Type the chart as lines, like “Stress → Cortisol”' },
+  { id: 'cats', label: 'Categories', icon: 'tag', title: 'Colour boxes by what part of the chart they belong to' },
+  { id: 'writing', label: 'Writing', icon: 'pen', title: 'Check the spelling and wording in the boxes and labels' },
+];
+const MORE_TABS: { id: Tab; label: string; icon: IconName; note: string }[] = [
+  { id: 'texts', label: 'Text list', icon: 'list', note: 'Paste your words once, then pick them for boxes and labels.' },
+  { id: 'mermaid', label: 'Mermaid code', icon: 'code', note: 'The chart as Mermaid code, to copy or to paste in.' },
+];
+
+function TabBar({
+  tab,
+  setTab,
+  counts,
+  aiRunning,
+}: {
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  counts: Partial<Record<Tab, number>>;
+  aiRunning: boolean;
+}) {
+  const { open, setOpen, ref } = usePopup();
+  const more = MORE_TABS.find((t) => t.id === tab);
+  return (
+    <nav className="tabs" role="tablist" aria-label="Editor">
+      {MAIN_TABS.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={tab === t.id}
+          className={tab === t.id ? 'on' : ''}
+          title={t.title}
+          onClick={() => setTab(t.id)}
+        >
+          <span className="tab-icon">
+            <Icon name={t.icon} size={18} />
+            {t.id === 'ai' && aiRunning && <span className="tab-busy" aria-hidden />}
+          </span>
+          <span className="tab-label">
+            {t.label}
+            {!!counts[t.id] && <span className="tab-count">{counts[t.id]}</span>}
+          </span>
+        </button>
+      ))}
+      <div className="menu tab-more" ref={ref}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!!more}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          className={more ? 'on' : ''}
+          title="More: text list, Mermaid code"
+          onClick={() => setOpen(!open)}
+        >
+          <span className="tab-icon">
+            <Icon name={more?.icon ?? 'more'} size={18} />
+          </span>
+          <span className="tab-label">
+            {more?.label ?? 'More'}
+            {more && !!counts[more.id] && <span className="tab-count">{counts[more.id]}</span>}
+          </span>
+        </button>
+        {open && (
+          <div className="menu-list right" role="menu">
+            {MORE_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  setOpen(false);
+                  setTab(t.id);
+                }}
+              >
+                <span className="menu-label">
+                  {t.label}
+                  {!!counts[t.id] && <span className="tab-count">{counts[t.id]}</span>}
+                </span>
+                <span className="menu-note">{t.note}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </nav>
+  );
+}
+
+function DownloadMenu({
+  items,
+  busy,
+  run,
+}: {
+  items: { label: string; note: string; action: () => Promise<void> | void; divider?: boolean }[];
+  busy: string | null;
+  run: (label: string, fn: () => Promise<void> | void) => Promise<void>;
+}) {
+  const { open, setOpen, ref } = usePopup();
   return (
     <div className="menu" ref={ref}>
       <button

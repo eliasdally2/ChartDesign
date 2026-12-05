@@ -20,6 +20,12 @@ const check = (ok, msg) => {
   if (!ok) failures++;
 };
 
+/** Opens a tab kept under More (Text list, Mermaid code). */
+async function openMore(page, name) {
+  await page.getByRole('tab', { name: /More|Text list|Mermaid code/ }).click();
+  await page.getByRole('menuitem', { name: new RegExp(name) }).click();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
@@ -38,6 +44,7 @@ const check = (ok, msg) => {
 
   // Start fresh and build a chart from the left panel.
   await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('region', { name: 'Start a chart' }).getByRole('button', { name: /Box by box/ }).click();
   await page.keyboard.type('Stimulus');
   await page.getByRole('button', { name: 'Add row' }).click();
   await page.keyboard.type('Receptor');
@@ -68,7 +75,7 @@ const check = (ok, msg) => {
   check(greenLines > 0, 'green arrow drawn');
 
   // Text list: paste once, then pick box texts and labels from it.
-  await page.getByRole('tab', { name: /Text list/ }).click();
+  await openMore(page, 'Text list');
   await page.getByLabel('Text list, one item per line').fill('- Ligand binding\n• Signal relay\n\n1. phosphorylation\nLigand binding');
   check((await page.locator('.textlist-items li').count()) === 3, 'text list: one item per line, cleaned up');
   check((await page.getByRole('tab', { name: /Text list/ }).innerText()).includes('3'), 'text list: count on the tab');
@@ -294,7 +301,7 @@ const check = (ok, msg) => {
   check(fs.readFileSync(mmd, 'utf8').includes('flowchart TD'), 'Mermaid .mmd download');
 
   // Mermaid itself accepts the generated code.
-  await page.getByRole('tab', { name: 'Mermaid code' }).click();
+  await openMore(page, 'Mermaid code');
   await page.getByLabel('Show how a plain Mermaid app would draw this code').check();
   await page.waitForSelector('.plain-mermaid svg, .plain-mermaid .error', { timeout: 20000 });
   check((await page.locator('.plain-mermaid .error').count()) === 0, 'Mermaid renders the generated code');
@@ -319,7 +326,7 @@ const check = (ok, msg) => {
 
   // Natural language: lines build the chart as they are typed, in any order.
   await page.getByRole('button', { name: 'New' }).click();
-  await page.getByRole('tab', { name: 'Natural language' }).click();
+  await page.getByRole('tab', { name: 'Lines' }).click();
   const nlInput = page.getByLabel('Connections, one per line');
   check((await nlInput.inputValue()) === '', 'natural language: a new chart has no lines');
   await nlInput.fill('a -> b\na -> c\nb -> d\nd -> c\na -> e');
@@ -362,13 +369,13 @@ const check = (ok, msg) => {
   check(y.e < y.a && (await dirText('a', 'e')).startsWith('↑'), 'natural language: row set by hand turns the arrow up');
   check((await page.getByLabel('Row of “e”').first().locator('option:checked').innerText()) === 'Row 1', 'natural language: the row set shows');
   // The Mermaid code follows the lines.
-  await page.getByRole('tab', { name: 'Mermaid code' }).click();
+  await openMore(page, 'Mermaid code');
   const mm = await page.getByLabel('Generated Mermaid code').inputValue();
   check(mm.includes('%% cd:nl') && /-->\|"⊖"\|/.test(mm), 'natural language: Mermaid code follows the lines');
   // A change in another tab: the lines say they no longer match, until rewritten.
   await page.getByRole('tab', { name: 'Build' }).click();
   await page.locator('.card textarea.box-text').first().fill('E renamed');
-  await page.getByRole('tab', { name: 'Natural language' }).click();
+  await page.getByRole('tab', { name: 'Lines' }).click();
   check((await page.locator('.nl-banner').count()) === 1, 'natural language: notices a change made in Build');
   await page.getByRole('button', { name: 'Rewrite the lines from the chart' }).click();
   check(
@@ -426,13 +433,13 @@ const check = (ok, msg) => {
   await str.getByRole('checkbox', { name: 'Stress' }).check();
   f = await fills();
   check(f.Stress === '#ede9fe', 'categories: colour picked from the presets');
-  await page.getByRole('tab', { name: 'Mermaid code' }).click();
+  await openMore(page, 'Mermaid code');
   check((await page.getByLabel('Generated Mermaid code').inputValue()).includes('%% cd:cat'), 'categories: kept in the Mermaid code');
   await page.screenshot({ path: path.join(OUT, 'categories.png') });
 
   // Writing check: slips found in the chart's text, fixed by a tap, or ignored.
   await page.getByRole('button', { name: 'New' }).click();
-  await page.getByRole('tab', { name: 'Natural language' }).click();
+  await page.getByRole('tab', { name: 'Lines' }).click();
   await nlInput.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
   await page.waitForTimeout(100);
   const writingTab = page.getByRole('tab', { name: /Writing/ });
@@ -449,7 +456,7 @@ const check = (ok, msg) => {
     'writing: Fix all corrects capitals and spelling',
   );
   check((await page.locator('.writing-ok').count()) === 1, 'writing: nothing left to fix');
-  await page.getByRole('tab', { name: 'Natural language' }).click();
+  await page.getByRole('tab', { name: 'Lines' }).click();
   check(
     (await nlInput.inputValue()).startsWith('The hypothalamus → (stimulate) Pituitary') && (await page.locator('.nl-banner').count()) === 0,
     'writing: the natural language lines follow the fixes',

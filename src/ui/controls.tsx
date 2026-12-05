@@ -279,10 +279,41 @@ export function boxCaption(box: Box | undefined, max = 32): string {
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
-export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'child' | 'undo' | 'redo' | 'download' | 'open' | 'new' | 'x' | 'zoom-in' | 'zoom-out' | 'fit' | 'insert-above' | 'list' | 'check' }) {
+export type IconName =
+  | 'left'
+  | 'right'
+  | 'trash'
+  | 'plus'
+  | 'child'
+  | 'undo'
+  | 'redo'
+  | 'download'
+  | 'open'
+  | 'new'
+  | 'x'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'fit'
+  | 'insert-above'
+  | 'list'
+  | 'check'
+  | 'sparkle'
+  | 'build'
+  | 'lines'
+  | 'tag'
+  | 'pen'
+  | 'more'
+  | 'panel'
+  | 'key'
+  | 'stop'
+  | 'copy'
+  | 'code'
+  | 'chevron';
+
+export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const p = {
-    width: 16,
-    height: 16,
+    width: size,
+    height: size,
     viewBox: '0 0 16 16',
     fill: 'none',
     stroke: 'currentColor',
@@ -326,5 +357,29 @@ export function Icon({ name }: { name: 'left' | 'right' | 'trash' | 'plus' | 'ch
       return <svg {...p}><path d="M5.5 4h8M5.5 8h8M5.5 12h8" /><circle cx="2.5" cy="4" r=".6" fill="currentColor" /><circle cx="2.5" cy="8" r=".6" fill="currentColor" /><circle cx="2.5" cy="12" r=".6" fill="currentColor" /></svg>;
     case 'fit':
       return <svg {...p}><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>;
+    case 'sparkle':
+      return <svg {...p}><path d="M7 1.5l1.3 3.7L12 6.5 8.3 7.8 7 11.5 5.7 7.8 2 6.5l3.7-1.3z" /><path d="M12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" /></svg>;
+    case 'build':
+      return <svg {...p}><rect x="4.5" y="1.5" width="7" height="3.5" rx="1" /><rect x="1.5" y="11" width="5.5" height="3.5" rx="1" /><rect x="9" y="11" width="5.5" height="3.5" rx="1" /><path d="M8 5v3M4.2 11V8h7.6v3" /></svg>;
+    case 'lines':
+      return <svg {...p}><path d="M2 4h4.5M9.5 4H14M2 8h3M8 8h6M2 12h6M11 12h3" /><path d="M6.5 2.8 7.8 4 6.5 5.2M5 6.8 6.3 8 5 9.2M8 10.8 9.3 12 8 13.2" /></svg>;
+    case 'tag':
+      return <svg {...p}><path d="M2 2.5h5.5l6.5 6.5-5 5L2.5 7.5z" /><circle cx="5.3" cy="5.5" r="1" /></svg>;
+    case 'pen':
+      return <svg {...p}><path d="M10.5 2.5l3 3-8 8H2.5v-3z" /><path d="M9 4l3 3" /></svg>;
+    case 'more':
+      return <svg {...p}><circle cx="3.5" cy="8" r=".9" fill="currentColor" /><circle cx="8" cy="8" r=".9" fill="currentColor" /><circle cx="12.5" cy="8" r=".9" fill="currentColor" /></svg>;
+    case 'panel':
+      return <svg {...p}><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M6 2.5v11" /></svg>;
+    case 'key':
+      return <svg {...p}><circle cx="5" cy="10.5" r="3" /><path d="M7.2 8.3 13.5 2M11 4.5l2 2M9.5 6l1.5 1.5" /></svg>;
+    case 'stop':
+      return <svg {...p}><rect x="4" y="4" width="8" height="8" rx="1" /></svg>;
+    case 'copy':
+      return <svg {...p}><rect x="5" y="5" width="8.5" height="8.5" rx="1.2" /><path d="M11 5V3.2A.7.7 0 0 0 10.3 2.5H3.2a.7.7 0 0 0-.7.7v7.1a.7.7 0 0 0 .7.7H5" /></svg>;
+    case 'code':
+      return <svg {...p}><path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4" /></svg>;
+    case 'chevron':
+      return <svg {...p}><path d="M4 6l4 4 4-4" /></svg>;
   }
 }

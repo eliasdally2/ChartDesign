@@ -6,10 +6,10 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { checkExtraction, EXTRACTION_SCHEMA, type Checked } from './extraction';
+import { AI_MODEL } from './model';
 import { SYSTEM_PROMPT, userMessage } from './prompt';
 
-export const AI_MODEL = 'claude-opus-5-5';
-export const AI_MODEL_NAME = 'Claude Opus 5.5';
+export { AI_MODEL, AI_MODEL_NAME } from './model';
 
 export type AIErrorCode = 'key' | 'credit' | 'refusal' | 'network' | 'busy' | 'limit' | 'too-long' | 'bad-answer' | 'aborted' | 'other';
 

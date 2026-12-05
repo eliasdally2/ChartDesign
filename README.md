@@ -2,7 +2,7 @@
 
 A web app for building simple medical flowcharts without writing Mermaid by hand.
 
-You build the chart **row by row** on the left. On the right, the chart is **drawn live**, and you can restyle and retype it there. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
+Paste a paragraph of your notes and **Claude** picks out the causes and effects and draws them, or build the chart yourself **row by row** or **as lines of text** on the left. On the right, the chart is **drawn live**, and you can restyle and retype it there. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
 
 ![Builder on the left, live chart on the right](media/screenshot.png)
 
@@ -10,7 +10,7 @@ You build the chart **row by row** on the left. On the right, the chart is **dra
 
 **https://eliasdally2.github.io/ChartDesign/**
 
-It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device.
+It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device, except the paragraphs you send to Claude from the AI tab.
 
 The site is served by GitHub Pages from the `docs/` folder. To turn it on once: on GitHub, open the repository's **Settings → Pages**. Under *Build and deployment*, set *Source* to **Deploy from a branch**, pick the branch that holds this code and the **/docs** folder, then **Save**. The address above is live a minute or two later.
 
@@ -20,7 +20,7 @@ After changing the code, rebuild the site with `npm run build:pages` and commit 
 
 - **Tap** a box or an arrow to select it; **double-tap** a box to type its text right on the chart.
 - **Pinch** on the chart to zoom it.
-- Drag the line between the two halves to give either side more room. In a narrow Split View window the halves stack, with the editor above the chart.
+- Drag the line between the two halves to give either side more room. In a narrow Split View window the halves stack, with the editor above the chart. **Full width** (bottom right of the chart) hides the editor; **Show editor** brings it back.
 - **Download** saves to the *Downloads* folder in the Files app. Safari asks first. From Files, open the `.md` in your Markdown-to-PDF app.
 - **Open** reads a `.md` made here (or a Mermaid file) from Files.
 - *Share → Add to Home Screen* gives it an app icon.
@@ -48,7 +48,26 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 
 ## Using it
 
-### Left half: build the structure
+The editor on the left has five tabs: **AI**, **Build**, **Lines**, **Categories** and **Writing**, with **Text list** and **Mermaid code** under **More**. A chart made in any of them shows up in all the others, and on the right. **New** starts an empty chart and offers the ways to begin: from your notes, typing lines, box by box, or opening a file (Undo brings the old chart back).
+
+### AI: a chart from your notes
+
+Paste a paragraph and tap **Make chart**. Claude (the Claude Opus 5.5 model) reads it and finds:
+
+- the **key steps** as boxes: short (a few words), in the paragraph's own terms, one box per thing;
+- each **cause → effect** connection, including feedback back up the chain: **stimulates** becomes a green ⊕ arrow, **inhibits** (suppresses, blocks, negative feedback…) a red ⊖ arrow, and anything else a black arrow;
+- an **arrow label** where the text names how one leads to the other, such as the hormone or enzyme in between (*CRH*, *ACE in the lungs*), and none where it doesn't;
+- a short **title**, which names the chart.
+
+It keeps to what the paragraph says: no steps from outside the text, and side remarks (history, dates) left out. While it works, the tab shows what it is doing and how long it has taken; **Stop** cancels. The chart appears on the right, in **Build** and as **Lines**, all editable as if you had made it by hand. Causes sit above their effects, and feedback arrows run around the outside. The tab lists every connection found and anything it had to tidy in the answer (a repeated box, an arrow to itself…), with **Edit in Build**, **Edit as lines** and **Undo**.
+
+- **Make chart** replaces the chart on the right; **Add to chart** adds to it, and a box with the same text as one already there becomes that box, so you can build a chart a paragraph at a time.
+- **Your API key.** The AI tab uses your own Anthropic API key. Make one at [platform.claude.com](https://platform.claude.com/settings/keys) (*Settings → API keys*; the account needs some credit), paste it in and tap **Save key**. It is kept in this browser on this device only and sent only to Anthropic's API (`api.anthropic.com`), straight from the page: there is no server in between. **Forget key** removes it.
+- **Cost.** Each chart is one request, charged to your Anthropic account at the model's list price ($4 per million tokens read, $20 per million written). A paragraph usually costs a few US cents; the tab shows the cost of each request after it.
+- If Claude Opus 5.5 can't answer a request, the API's **automatic fallback** answers it with another model, and the tab says which.
+- **Check the AI's answers** sends four test paragraphs (stress hormones, blood pressure, insulin, inflammation) and scores each answer against what that chart must show: every key step is a box, each cause leads to its effect with the right sign (through at most one box in between), the hormones that should be named are named, and nothing from outside the text is added. Each answer can be opened as a chart, and **Copy report** copies the results. It costs about as much as four charts.
+
+### Build: the structure, box by box
 
 - **Row 1** holds the top box. **Add row** puts a new row below. A new row's box gets an arrow from the box above when there is only one box there.
 - **Add box to row N** adds another box to that row. It gets an arrow from the same parent as the row's other boxes, so it becomes their sibling.
@@ -56,7 +75,7 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 - Each box card lists the arrows that join it to a box higher up:
   - **↓ From / ↑ To**: the arrow's direction. *↓ From* means it comes down into this box from the box you pick. *↑ To* means it points up from this box to the box you pick. Either way the other box can be in any higher row.
   - The arrow type: **black**, **⊕ green** or **⊖ red**. A red (inhibiting) arrow ends in a **flat bar** (⊣) instead of an arrowhead, and keeps its ⊖.
-  - The **line**: a *Style* menu of presets (main pathway, thick; indirect, dashed; weak or indirect stimulation or inhibition, dashed; possible or proposed, dotted; and the three plain types), or solid / dashed / dotted and a *Width* of thin, normal, thick or heavy on their own. Where arrows share a stretch of line, it keeps a dash or width only if all of them have it.
+  - The **line** (under **Style**): a menu of presets (main pathway, thick; indirect, dashed; weak or indirect stimulation or inhibition, dashed; possible or proposed, dotted; and the three plain types), or solid / dashed / dotted and a *Width* of thin, normal, thick or heavy on their own. Where arrows share a stretch of line, it keeps a dash or width only if all of them have it.
   - An optional **label**.
   - **+ Box pointing to the label** adds a *label box*: a box beside the label with a short arrow pointing at it (for a note, a drug, a receptor…). It has its own text, its own arrow type, and can be styled like any box. On an arrow without a label it points at the line. Add as many as you like: they stack beside the label.
   - **+ Box pointing to this box** on a label box adds a box further out whose short arrow points at that label box, and so on, so a chain grows outward from the label. Each label box has a **Level** (− / +): its column out from the label, counted only within that label's own boxes. Raising a level moves the box, and the boxes pointing at it, a column further out; a box can't come nearer than the box it points at.
@@ -66,7 +85,7 @@ Your chart is saved in the browser automatically (local storage) and comes back 
   - Between neighbouring rows an arrow runs straight between the two rows. An arrow that **skips rows** runs around the outside of the chart instead: it leaves the bottom of the box it starts from and comes down into the top of the box it points at. Pointing up, that is a **feedback loop**.
 - **‹ ›** reorder boxes within a row. Boxes always stay grouped under their parent, so arrows never cross, and moves that would break that are greyed out.
 - **Row above** inserts a row. Arrows that crossed that gap now pass through its new box (A → B becomes A → new → B). Deleting a row joins the rows above and below the same way.
-- The **Natural language** tab builds the chart from plain lines, redrawing it as you type. Write one connection per line:
+- The **Lines** tab builds the chart from plain lines, redrawing it as you type. (The AI tab writes its answer as these lines too.) Write one connection per line:
   ```
   a → b
   a → c
@@ -78,14 +97,15 @@ Your chart is saved in the browser automatically (local storage) and comes back 
   - `(stimulate)` right after the arrow makes it **green ⊕**, `(inhibit)` **red ⊖**. Add a label after a colon: `(inhibit: gluconeogenesis)`, or `(label: text)` for a black arrow with a label. `->` and `←` work too, and so do chains (`a → b → c`). A line with no arrow is a box on its own; `//` starts a comment. Put a box's text in double quotes if it contains an arrow.
   - **Arrow words** work too. A word between two arrows sets the type and is not a box: `a → stimulates → b` is one green ⊕ arrow (also *activates, promotes, enhances, induces, upregulates*), `a → inhibits → b` one red ⊖ arrow (also *suppresses, blocks, downregulates*). A phrase right after the arrow becomes the label and sets the colour: `a → leads to b` is a green arrow labelled *leads to* (also *causes, results in, triggers, produces, increases, raises, drives…*), `a → reduces b` a red one (also *prevents, decreases, lowers, impairs, opposes, limits…*). At the start of a box's text, nouns such as *increase in heart rate* stay text.
   - `b → a` after `a → b` adds the arrow **back up**, around the outside of the chart.
+  - **How to write lines** opens and closes this help.
   - The setting **A new box pointing at a box already in the chart goes**: *above it* (the default: a cause sits above its effect) or *below it, the arrow pointing up* (for feedback). It applies to lines typed from then on; nothing already drawn moves.
   - The buttons above the text insert `→`, `(stimulate)`, `(inhibit)` and `(label: …)` at the cursor, so there's no need to find an arrow on the iPad keyboard.
   - Under the text, each line lists its boxes and arrows. Each box has a **row** menu (*auto* shows the row the app picked) and each arrow a **direction** menu (↓ down / ↑ up). Setting a box's row by hand turns its arrows to match (a box set above the box it was pointing at gets an upward arrow); *auto* goes back to the app's choice.
   - Box colours, label boxes and joined-line labels set in the other tabs are kept as long as the box (same text) and the arrow (same two boxes) are still in the lines. The arrow's type and label come from its line. If you change the boxes or arrows in another tab, the tab says so and offers to **rewrite the lines from the chart** or **rebuild the chart from the lines**; until you choose, what you type is kept but not drawn.
   - The lines are saved with the chart and in the `.md` and `.mmd` downloads.
-- The **Text list** tab holds the texts a chart needs: type or paste them once, **one per line** (blank lines, bullets and numbers at the start of a line are left out). Then the **list button** next to any box text or arrow label, on the left or on the chart, picks one from a dropdown instead of typing it again. Items already in the chart are ticked. The list is saved with the chart (also inside the `.md` and `.mmd` downloads), and **New** keeps it, so you can paste the list first.
+- The **Text list** tab (under **More**) holds the texts a chart needs: type or paste them once, **one per line** (blank lines, bullets and numbers at the start of a line are left out). Then the **list button** next to any box text or arrow label, on the left or on the chart, picks one from a dropdown instead of typing it again. Items already in the chart are ticked. The list is saved with the chart (also inside the `.md` and `.mmd` downloads), and **New** keeps it, so you can paste the list first.
 - The **Categories** tab groups the chart into main parts, such as *Physiology* or *Treatment*. Name a category, pick its colour (nine presets, or any colour) and tick its boxes: they take that background colour, and a **legend** under the chart names each category in use. A box is in one category at most (boxes already in another category are greyed out in the list). A box's category can also be set from the chart toolbar. Categories are kept in the downloads and the Mermaid code (as `classDef` colours).
-- The **Writing** tab checks all the chart's text: boxes, label boxes, arrow and joined-line labels, category names, the title and the text list, and so the natural language lines and the Mermaid code made from them. It finds:
+- The **Writing** tab checks all the chart's text: boxes, label boxes, arrow and joined-line labels, category names, the title and the text list, and so the Lines and the Mermaid code made from them. It finds:
   - a box that starts with a small letter, and a small letter after a full stop (not after *e.g.*, *etc.*, *et al.*…);
   - a lone `i` (as dictation writes it), and capitals in the middle of a known word (`HEart`);
   - spacing slips (spaces at the start or end, two spaces, a space before a comma, no space after one), a word written twice, doubled punctuation;
@@ -93,8 +113,8 @@ Your chart is saved in the browser automatically (local storage) and comes back 
   - arrows and signs typed with keys: `->` → `→`, `>=` → `≥`, `<=` → `≤`, `+/-` → `±`, `5 ug` → `5 µg`, `^` → `↑`; chemical formulas such as `CO2` → `CO₂`, `HCO3` → `HCO₃`, `PaO2` → `PaO₂`;
   - misspellings of common and medical words (*hypothalmus*, *pituatary*, *seratonin*, *myocardial infraction*…), from a word list built into the app. Nothing is sent anywhere, so it works offline.
 
-  Each finding shows the text with the slip marked, and has **Fix** (changes that stretch only) and **Ignore** (not flagged again on this iPad; *Check ignored again* brings them back). **Fix all** does every fix at once, as one step you can undo. When the natural language lines are in step with the chart, they are fixed too. Terms with odd capitals (cAMP, mRNA, pH, iNOS, HbA1c, IgG…), gene and ion names (p53, Ca2+, Na+/K+) and British spellings are left alone. The lines box in the Natural language tab also underlines misspelt words, without changing anything.
-- The **Mermaid code** tab shows the chart's code live, can paste in an existing Mermaid flowchart, and can show how a plain Mermaid renderer would draw the code.
+  Each finding shows the text with the slip marked, and has **Fix** (changes that stretch only) and **Ignore** (not flagged again on this iPad; *Check ignored again* brings them back). **Fix all** does every fix at once, as one step you can undo. When the Lines are in step with the chart, they are fixed too. Terms with odd capitals (cAMP, mRNA, pH, iNOS, HbA1c, IgG…), gene and ion names (p53, Ca2+, Na+/K+) and British spellings are left alone. The lines box in the Lines tab also underlines misspelt words, without changing anything.
+- The **Mermaid code** tab (under **More**) shows the chart's code live, can paste in an existing Mermaid flowchart, and can show how a plain Mermaid renderer would draw the code.
 
 ### Right half: the live chart
 
@@ -149,6 +169,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 
 ```
 src/
+  ai/         the request to Claude, checking the answer, turning it into lines, test paragraphs and scoring
   model/      chart data, edit operations, row ordering (graph.ts), natural language lines (nl.ts)
   layout/     the layout engine (layout.ts) and text wrapping (text.ts)
   render/     layout → drawing primitives → SVG; shared by preview and exports
@@ -162,8 +183,9 @@ src/
 - **Gap zones.** Each gap between rows has zones above the arrows' horizontal runs, below them, and just above the next row. Lines run through the zones they really cross, and a label is only kept apart from what shares its zone, so labels above and below the runs never push boxes apart for nothing.
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
 - **Arrows that skip rows** sit outside the chart in their own lanes: each gap between rows has room at the top for those leaving the row above and at the bottom for those entering the row below, so their lines never run through labels.
-- **Natural language.** Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built, which is how the tab notices a change made elsewhere. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
-- **Writing check.** Rules run on each piece of text and return the stretch to change and its replacement, so a fix never touches anything else; a fix is skipped if the text changed since it was found. Word lists (`src/model/words.ts`) hold everyday words, a medical vocabulary, frequent misspellings and terms whose capitals are correct. A long word in neither list that is one edit (a wrong, missing, extra or swapped letter) from exactly one medical term, with the same first and last letter, is offered that term. When fixing a box or label that the natural language lines name, the same text is changed in the lines, and kept only if the lines still build the same chart.
+- **Lines.** Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built, which is how the tab notices a change made elsewhere. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
+- **AI.** The page calls the Messages API with the Anthropic TypeScript SDK, straight from the browser with the user's key (the API allows this from a page that asks for it). The request streams, which keeps Safari from dropping a long wait, and asks for **structured output**: JSON that must match a schema of boxes (id, text), connections (cause, effect, type, label) and a title, so the answer always parses. The answer is then checked and tidied (`checkExtraction`): boxes with the same text are merged, connections to unknown boxes or to themselves and repeats are dropped, labels that only repeat the type are cleared. Its connections are written as Lines-tab lines, causes before effects and feedback last (a depth-first pass marks the arrows that close a loop), and built like typed lines, so the chart has causes above effects and keeps the look of boxes and arrows already in it. The test paragraphs (`src/ai/fixtures.ts`) list the boxes, cause → effect paths with their sign, names and left-out steps each answer must have; `src/ai/score.ts` checks an answer against them.
+- **Writing check.** Rules run on each piece of text and return the stretch to change and its replacement, so a fix never touches anything else; a fix is skipped if the text changed since it was found. Word lists (`src/model/words.ts`) hold everyday words, a medical vocabulary, frequent misspellings and terms whose capitals are correct. A long word in neither list that is one edit (a wrong, missing, extra or swapped letter) from exactly one medical term, with the same first and last letter, is offered that term. When fixing a box or label that the Lines name, the same text is changed in the lines, and kept only if the lines still build the same chart.
 - **Fonts.** Everything uses Liberation Sans (SIL Open Font License, see `public/fonts/`), which has the same letter widths as Arial. Text is measured in the browser with that font, so wrapping is exact.
 
 ## Tests
@@ -173,4 +195,13 @@ npm test           # unit tests, including randomized checks of the layout rules
 npm run build && npx vite preview --port 4173 &
 npm run e2e        # drives the real app in Chromium (needs Playwright installed)
 npm run e2e:ipad   # touch and layout checks at iPad sizes (Chromium standing in for Safari)
+npm run e2e:ai     # the AI tab, with the API played by the test (saved answers; no key needed)
 ```
+
+The unit tests check the request the app sends and how it reads the answer, against a stand-in for the API that streams saved answers: a good answer for each test paragraph must pass every check, and a poor one (a step from outside the text, feedback drawn as stimulating, a missing box) must fail the right ones. To check Claude's real answers, run the live test with your own key (it makes four requests, a few cents in all):
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-... npm run test:ai
+```
+
+It sends the four test paragraphs and passes when every answer has all its boxes and cause → effect paths and passes at least 90% of all its checks. The AI tab's **Check the AI's answers** runs the same test on the iPad.
