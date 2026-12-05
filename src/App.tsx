@@ -1,0 +1,423 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  downloadBlob,
+  exportMarkdown,
+  exportMermaid,
+  exportPdf,
+  exportPng,
+  exportSvg,
+  fileBaseName,
+} from './export/exporters';
+import { mermaidFromMarkdown } from './export/markdown';
+import { computeLayout } from './layout/layout';
+import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
+import { fromMermaid } from './mermaid/mermaid';
+import { normalize } from './model/graph';
+import { emptyChart, removeArrow, removeBox, sampleChart } from './model/ops';
+import { DEFAULT_SETTINGS, type Chart } from './model/types';
+import { Icon, type Selection } from './ui/controls';
+import { EditorPanel } from './ui/EditorPanel';
+import { useChartHistory } from './ui/history';
+import { MermaidPanel } from './ui/MermaidPanel';
+import { PreviewPanel } from './ui/PreviewPanel';
+
+const STORAGE_KEY = 'chartdesign:chart:v1';
+
+function loadSaved(): Chart {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const c = JSON.parse(raw) as Chart;
+      if (c && c.version === 1 && Array.isArray(c.rows) && c.rows.length) {
+        return normalize({
+          ...c,
+          settings: { ...DEFAULT_SETTINGS, ...c.settings, boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...c.settings?.boxStyle } },
+        });
+      }
+    }
+  } catch {
+    /* ignore a broken save */
+  }
+  return sampleChart();
+}
+
+function useFontsReady(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const faces = ['normal 400', 'normal 700', 'italic 400', 'italic 700'].map((v) =>
+      document.fonts.load(`${v} 16px "${FONT_FAMILY}"`),
+    );
+    Promise.allSettled(faces).then(() => setReady(true));
+  }, []);
+  return ready;
+}
+
+type Toast = { kind: 'info' | 'error'; text: string; detail?: string[] };
+
+export default function App() {
+  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(loadSaved);
+  const fontsReady = useFontsReady();
+  const measure = useMemo(() => createCanvasMeasure(), [fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layout = useMemo(() => computeLayout(chart, measure), [chart, measure]);
+
+  const [selection, setSelection] = useState<Selection>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [focusBox, setFocusBox] = useState<string | null>(null);
+  const [tab, setTab] = useState<'rows' | 'mermaid'>('rows');
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [split, setSplit] = useState(0.5);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  // Drop a selection that no longer exists (after undo, delete, …).
+  useEffect(() => {
+    if (!selection) return;
+    const exists =
+      selection.type === 'box'
+        ? chart.rows.some((r) => r.boxes.some((b) => b.id === selection.id))
+        : chart.arrows.some((a) => a.id === selection.id);
+    if (!exists) setSelection(null);
+    if (editing && !chart.rows.some((r) => r.boxes.some((b) => b.id === editing))) setEditing(null);
+  }, [chart, selection, editing]);
+
+  // Autosave.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(chart));
+      } catch {
+        /* storage full or unavailable */
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [chart]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.detail?.length ? 12000 : 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Keyboard: undo/redo everywhere; Delete/Escape for the chart selection.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (mod && k === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      const t = e.target as HTMLElement;
+      const typing = t.closest('input, textarea, select, [contenteditable]');
+      if (typing) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+        e.preventDefault();
+        if (selection.type === 'box') apply((c) => removeBox(c, selection.id));
+        else apply((c) => removeArrow(c, selection.id));
+        setSelection(null);
+      } else if (e.key === 'Escape') {
+        setSelection(null);
+        setEditing(null);
+      } else if (e.key === 'Enter' && selection?.type === 'box') {
+        e.preventDefault();
+        setEditing(selection.id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo, apply, selection]);
+
+  const select = useCallback((s: Selection) => setSelection(s), []);
+
+  const importChart = (next: Chart, warnings: string[], what: string) => {
+    reset(next);
+    setSelection(null);
+    setEditing(null);
+    setTab('rows');
+    setToast(
+      warnings.length
+        ? { kind: 'info', text: `${what} opened with some changes:`, detail: warnings }
+        : { kind: 'info', text: `${what} opened.` },
+    );
+  };
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const openFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      let code = text;
+      if (/\.(md|markdown)$/i.test(file.name)) {
+        const found = mermaidFromMarkdown(text);
+        if (!found) throw new Error('No ChartDesign chart or ```mermaid block was found in this Markdown file.');
+        code = found;
+      } else if (/\.json$/i.test(file.name)) {
+        const c = JSON.parse(text) as Chart;
+        if (c?.version !== 1 || !Array.isArray(c.rows)) throw new Error('This JSON file is not a ChartDesign chart.');
+        importChart(normalize(c), [], `“${file.name}”`);
+        return;
+      }
+      const res = fromMermaid(code);
+      importChart(res.chart, res.warnings, `“${file.name}”`);
+    } catch (e) {
+      setToast({ kind: 'error', text: `Could not open “${file.name}”: ${(e as Error).message}` });
+    }
+  };
+
+  const run = async (label: string, fn: () => Promise<void> | void) => {
+    setBusy(label);
+    try {
+      await fn();
+    } catch (e) {
+      setToast({ kind: 'error', text: `${label} failed: ${(e as Error).message}` });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const base = fileBaseName(chart);
+  const downloads: { label: string; note: string; action: () => Promise<void> | void; divider?: boolean }[] = [
+    {
+      label: 'Markdown (.md)',
+      note: 'Exact drawing, embedded as an image. Works in most Markdown-to-PDF apps.',
+      action: async () => downloadBlob(await exportMarkdown(layout, chart, 'image'), `${base}.md`),
+    },
+    {
+      label: 'Markdown (.md), inline SVG',
+      note: 'Exact drawing as SVG markup, for apps that allow HTML but not data images.',
+      action: async () => downloadBlob(await exportMarkdown(layout, chart, 'inline-svg'), `${base}.md`),
+    },
+    {
+      label: 'Markdown (.md), Mermaid code only',
+      note: 'Your app draws it with Mermaid’s own layout, so placement will differ.',
+      action: async () => downloadBlob(await exportMarkdown(layout, chart, 'mermaid'), `${base}.md`),
+    },
+    {
+      label: 'SVG (vector)',
+      note: 'Scales to any size without losing quality.',
+      action: async () => downloadBlob(await exportSvg(layout, chart), `${base}.svg`),
+      divider: true,
+    },
+    {
+      label: 'PNG (high resolution)',
+      note: '3× resolution image.',
+      action: async () => downloadBlob(await exportPng(layout, chart), `${base}.png`),
+    },
+    {
+      label: 'PDF (vector)',
+      note: 'One page sized to the chart, text kept as text.',
+      action: async () => downloadBlob(await exportPdf(layout, chart), `${base}.pdf`),
+    },
+    {
+      label: 'Mermaid code (.mmd)',
+      note: 'The chart’s source file.',
+      action: () => downloadBlob(exportMermaid(chart), `${base}.mmd`),
+      divider: true,
+    },
+  ];
+
+  const dragging = useRef(false);
+  const mainRef = useRef<HTMLDivElement>(null);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand" aria-label="ChartDesign">
+          <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
+            <rect x="6" y="1.5" width="10" height="5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <rect x="1.5" y="15.5" width="8" height="5" rx="1.5" fill="none" stroke="#1a7f37" strokeWidth="1.5" />
+            <rect x="12.5" y="15.5" width="8" height="5" rx="1.5" fill="none" stroke="#d1242f" strokeWidth="1.5" />
+            <path d="M11 6.5v4M5.5 15.5v-5h11v5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          ChartDesign
+        </div>
+        <input
+          className="chart-name"
+          value={chart.name}
+          aria-label="Chart name (used as the file name)"
+          title="Chart name (used as the file name)"
+          onChange={(e) => apply((c) => ({ ...c, name: e.target.value }), 'name')}
+        />
+        <div className="toolbar">
+          <button type="button" className="ghost icon" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}>
+            <Icon name="undo" />
+          </button>
+          <button type="button" className="ghost icon" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}>
+            <Icon name="redo" />
+          </button>
+          <span className="divider" />
+          <button
+            type="button"
+            className="ghost"
+            title="Start a new, empty chart (Undo brings the current one back)"
+            onClick={() => {
+              reset(emptyChart());
+              setSelection(null);
+              setTab('rows');
+              setFocusBox('n1');
+            }}
+          >
+            <Icon name="new" /> New
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            title="Open a .md made here, a Mermaid .mmd file, or a .json chart"
+            onClick={() => fileInput.current?.click()}
+          >
+            <Icon name="open" /> Open
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".md,.markdown,.mmd,.mermaid,.txt,.json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) openFile(f);
+              e.target.value = '';
+            }}
+          />
+          <DownloadMenu items={downloads} busy={busy} run={run} />
+        </div>
+      </header>
+
+      <main
+        className="main"
+        ref={mainRef}
+        style={{ gridTemplateColumns: `${split}fr 6px ${1 - split}fr` }}
+        onPointerMove={(e) => {
+          if (!dragging.current || !mainRef.current) return;
+          const r = mainRef.current.getBoundingClientRect();
+          setSplit(Math.min(0.75, Math.max(0.25, (e.clientX - r.left) / r.width)));
+        }}
+        onPointerUp={() => (dragging.current = false)}
+        onPointerLeave={() => (dragging.current = false)}
+      >
+        <div className="pane left">
+          <nav className="tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === 'rows'} className={tab === 'rows' ? 'on' : ''} onClick={() => setTab('rows')}>
+              Build
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'mermaid'} className={tab === 'mermaid' ? 'on' : ''} onClick={() => setTab('mermaid')}>
+              Mermaid code
+            </button>
+          </nav>
+          <div className="pane-body">
+            {tab === 'rows' ? (
+              <EditorPanel
+                chart={chart}
+                apply={apply}
+                selection={selection}
+                select={select}
+                focusBox={focusBox}
+                setFocusBox={setFocusBox}
+              />
+            ) : (
+              <MermaidPanel chart={chart} onImport={(c, w) => importChart(c, w, 'Mermaid code')} />
+            )}
+          </div>
+        </div>
+        <div
+          className="splitter"
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize"
+          onPointerDown={(e) => {
+            dragging.current = true;
+            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          }}
+          onPointerUp={(e) => {
+            dragging.current = false;
+            (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+          }}
+          onDoubleClick={() => setSplit(0.5)}
+        />
+        <div className="pane right">
+          <PreviewPanel
+            chart={chart}
+            layout={layout}
+            apply={apply}
+            selection={selection}
+            select={select}
+            editing={editing}
+            setEditing={setEditing}
+          />
+        </div>
+      </main>
+
+      {toast && (
+        <div className={`toast ${toast.kind}`} role="status">
+          <div className="toast-text">{toast.text}</div>
+          {toast.detail && (
+            <ul>
+              {toast.detail.map((d, i) => (
+                <li key={i}>{d}</li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="ghost icon" aria-label="Dismiss" onClick={() => setToast(null)}>
+            <Icon name="x" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DownloadMenu({
+  items,
+  busy,
+  run,
+}: {
+  items: { label: string; note: string; action: () => Promise<void> | void; divider?: boolean }[];
+  busy: string | null;
+  run: (label: string, fn: () => Promise<void> | void) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return (
+    <div className="menu" ref={ref}>
+      <button type="button" className="primary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} disabled={!!busy}>
+        <Icon name="download" /> {busy ? 'Preparing…' : 'Download'}
+      </button>
+      {open && (
+        <div className="menu-list" role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              role="menuitem"
+              className={`menu-item${it.divider ? ' divided' : ''}`}
+              onClick={() => {
+                setOpen(false);
+                run(it.label, it.action);
+              }}
+            >
+              <span className="menu-label">{it.label}</span>
+              <span className="menu-note">{it.note}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

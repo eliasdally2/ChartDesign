@@ -1,0 +1,187 @@
+/**
+ * End-to-end smoke test: drives the real app in Chromium.
+ *
+ *   npm run build && npx vite preview --port 4173 &
+ *   node e2e/smoke.cjs            # APP_URL and OUT_DIR can be overridden
+ *
+ * Needs Playwright with a Chromium browser available to `require('playwright')`.
+ */
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const URL = process.env.APP_URL || 'http://localhost:4173/';
+const OUT = process.env.OUT_DIR || path.join(__dirname, '..', 'test-results');
+fs.mkdirSync(OUT, { recursive: true });
+
+let failures = 0;
+const check = (ok, msg) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`);
+  if (!ok) failures++;
+};
+
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const page = await context.newPage();
+  global.__page = page;
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+  await page.goto(URL);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+  check((await page.locator('.chart-svg [data-box]').count()) === 5, 'sample chart shows 5 boxes');
+
+  // Start fresh and build a chart from the left panel.
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.keyboard.type('Stimulus');
+  await page.getByRole('button', { name: 'Add row' }).click();
+  await page.keyboard.type('Receptor');
+  await page.getByRole('button', { name: 'Add box to row 2' }).click();
+  await page.keyboard.type('Second receptor');
+  const boxes = () => page.locator('.chart-svg [data-box]').count();
+  check((await boxes()) === 3, 'three boxes after adding a row and a sibling');
+
+  // The two row-2 boxes hang from the single row-1 box, mirrored.
+  const pos = await page.evaluate(() =>
+    [...document.querySelectorAll('.chart-svg [data-box]')].map((g) => {
+      const r = g.querySelector('rect');
+      return { x: +r.getAttribute('x'), w: +r.getAttribute('width'), y: +r.getAttribute('y') };
+    }),
+  );
+  const cx = pos.map((p) => p.x + p.w / 2);
+  check(Math.abs(cx[1] + cx[2] - 2 * cx[0]) < 0.05, 'children mirrored around the parent');
+  check(pos[1].w === pos[2].w, 'same width in a row');
+
+  // Change the second arrow to the green preset and label it, from the left panel.
+  const secondCard = page.locator('.card').nth(2);
+  await secondCard.getByRole('radio', { name: /Green/ }).click();
+  await secondCard.getByLabel('Arrow label').fill('activates');
+  await page.waitForTimeout(100);
+  const labelText = await page.locator('.chart-svg text', { hasText: 'activates' }).count();
+  check(labelText === 1, 'label appears in the preview');
+  const greenLines = await page.locator('.chart-svg line[stroke="#1a7f37"]').count();
+  check(greenLines > 0, 'green arrow drawn');
+
+  // Style a box from the preview.
+  await page.locator('.chart-svg [data-box]').first().click();
+  await page.getByRole('button', { name: 'Bold' }).click();
+  await page.getByRole('button', { name: 'Larger text' }).click();
+  const firstText = page.locator('.chart-svg [data-box]').first().locator('text').first();
+  check((await firstText.getAttribute('font-weight')) === 'bold', 'bold applied from the preview');
+  check((await firstText.getAttribute('font-size')) === '15', 'font size stepped up to 15');
+
+  // Edit text in place.
+  await page.locator('.chart-svg [data-box]').nth(1).dblclick();
+  await page.locator('.inline-editor').fill('Membrane receptor binding');
+  await page.keyboard.press('Escape');
+  check(
+    (await page.locator('.chart-svg text', { hasText: 'Membrane receptor' }).count()) >= 1,
+    'text edited in the preview',
+  );
+  check(
+    (await page.locator('.card textarea.box-text').nth(1).inputValue()) === 'Membrane receptor binding',
+    'edit mirrored in the left panel',
+  );
+
+  // Select an arrow in the preview and switch it to red.
+  const hit = page.locator('.chart-svg polyline.hit').first();
+  await hit.dispatchEvent('mousedown');
+  await page.locator('.inspector').getByRole('radio', { name: /Red/ }).click();
+  check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) > 0, 'arrow switched to red from the preview');
+
+  // Undo / redo.
+  await page.locator('.canvas-scroll').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) === 0, 'undo reverts the red arrow');
+  await page.keyboard.press('Control+Shift+z');
+  check((await page.locator('.chart-svg line[stroke="#d1242f"]').count()) > 0, 'redo restores it');
+
+  await page.screenshot({ path: path.join(OUT, 'built-chart.png') });
+
+  // Downloads.
+  const download = async (label) => {
+    await page.getByRole('button', { name: /Download/ }).click();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: label }).click()]);
+    const file = path.join(OUT, dl.suggestedFilename());
+    await dl.saveAs(file);
+    return file;
+  };
+  const svgFile = await download(/^SVG/);
+  const svg = fs.readFileSync(svgFile, 'utf8');
+  check(svg.startsWith('<svg') && svg.includes('@font-face') && svg.includes('Membrane receptor binding'), 'SVG download');
+  check(svg.length < 40000, `SVG is small with only the glyphs it needs (${svg.length} bytes)`);
+  {
+    // The browser must accept the embedded font subset (it rejects broken fonts silently).
+    const viewer = await context.newPage();
+    await viewer.goto('file://' + svgFile);
+    const faces = await viewer.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((r) => setTimeout(r, 300));
+      return [...document.fonts].map((f) => `${f.family} ${f.weight} ${f.status}`);
+    });
+    check(faces.length > 0 && faces.every((f) => f.endsWith('loaded')), `embedded fonts load: ${faces.join(', ')}`);
+    await viewer.screenshot({ path: path.join(OUT, 'exported-svg.png') });
+    await viewer.close();
+  }
+
+  const pngFile = await download(/^PNG/);
+  const png = fs.readFileSync(pngFile);
+  check(png.slice(1, 4).toString() === 'PNG' && png.length > 5000, `PNG download (${png.length} bytes)`);
+
+  const pdfFile = await download(/^PDF/);
+  const pdf = fs.readFileSync(pdfFile);
+  check(pdf.slice(0, 5).toString() === '%PDF-' && pdf.length > 5000, `PDF download (${pdf.length} bytes)`);
+
+  const mdFile = await download(/^Markdown \(\.md\)\s*Exact drawing, embedded/);
+  const md = fs.readFileSync(mdFile, 'utf8');
+  check(md.includes('chartdesign-source:v1:') && md.includes('](data:image/svg+xml;base64,'), 'Markdown (image) download');
+  check(md.length < 60000, `Markdown file stays small (${md.length} bytes)`);
+  fs.renameSync(mdFile, path.join(OUT, 'chart-image.md'));
+
+  const mdInline = await download(/inline SVG/);
+  check(fs.readFileSync(mdInline, 'utf8').includes('<svg'), 'Markdown (inline SVG) download');
+  fs.renameSync(mdInline, path.join(OUT, 'chart-inline.md'));
+
+  const mdMermaid = await download(/Mermaid code only/);
+  check(fs.readFileSync(mdMermaid, 'utf8').startsWith('```mermaid'), 'Markdown (Mermaid only) download');
+  fs.renameSync(mdMermaid, path.join(OUT, 'chart-mermaid.md'));
+
+  const mmd = await download(/^Mermaid code \(\.mmd\)/);
+  check(fs.readFileSync(mmd, 'utf8').includes('flowchart TD'), 'Mermaid .mmd download');
+
+  // Mermaid itself accepts the generated code.
+  await page.getByRole('tab', { name: 'Mermaid code' }).click();
+  await page.getByLabel('Show how a plain Mermaid app would draw this code').check();
+  await page.waitForSelector('.plain-mermaid svg, .plain-mermaid .error', { timeout: 20000 });
+  check((await page.locator('.plain-mermaid .error').count()) === 0, 'Mermaid renders the generated code');
+  await page.screenshot({ path: path.join(OUT, 'mermaid-tab.png') });
+
+  // Open a hand-written Mermaid chart.
+  await page.getByLabel('Mermaid code to open').fill('graph TD\n  A[Stress] --> B[Hypothalamus]\n  B -->|⊕ CRH| C[Pituitary]\n  B -->|⊖ x| D[Other]');
+  await page.getByRole('button', { name: 'Open this code' }).click();
+  await page.waitForTimeout(100);
+  check((await boxes()) === 4, 'pasted Mermaid code opened');
+
+  // Re-open the exported Markdown file: the chart comes back exactly.
+  await page.locator('input[type=file]').setInputFiles(path.join(OUT, 'chart-image.md'));
+  await page.waitForTimeout(200);
+  check((await boxes()) === 3, 'exported .md reopens');
+  check(
+    (await page.locator('.chart-svg text', { hasText: 'Membrane receptor' }).count()) >= 1,
+    'reopened chart keeps its text',
+  );
+
+  check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await browser.close();
+  console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
+  process.exit(failures ? 1 : 0);
+})().catch(async (e) => {
+  console.error(e);
+  await global.__page?.screenshot({ path: path.join(OUT, 'failure.png') }).catch(() => {});
+  process.exit(1);
+});

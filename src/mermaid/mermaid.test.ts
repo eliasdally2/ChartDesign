@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { buildMarkdown, mermaidFromMarkdown } from '../export/markdown';
+import { addChildBox, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText } from '../model/ops';
+import type { Chart } from '../model/types';
+import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
+
+const strip = (c: Chart) => ({
+  name: c.name,
+  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style }))),
+  arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label })),
+  settings: c.settings,
+});
+
+describe('mermaid', () => {
+  it('round-trips the sample chart exactly', () => {
+    const c = sampleChart();
+    const back = fromMermaid(toMermaid(c));
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('round-trips awkward text', () => {
+    let c = updateBoxText(emptyChart(), 'n1', 'Na+ / K+ "pump" <ATPase> #1 | 50%\nsecond line');
+    c = addChildBox(c, 'n1', 'α-cells ↑ glucagon ≥ 5 mmol/L').chart;
+    c = updateArrow(c, c.arrows[0].id, { kind: 'negative', label: 'inhibits | "blocks"' });
+    c = updateBoxStyle(c, 'n2', { fill: '#fde68a', bold: true, fontSize: 18, shape: 'rect' });
+    const code = toMermaid(c);
+    // Node text never contains a raw quote, so each node line has exactly two.
+    for (const line of code.split('\n').filter((l) => /^\s+n\d+[[(]/.test(l))) {
+      expect(line.split('"').length).toBe(3);
+    }
+    const back = fromMermaid(code);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('escapes and unescapes text', () => {
+    const s = 'a "b" <c> #d | e\nf';
+    expect(unescapeMermaidText(escapeMermaidText(s))).toBe(s);
+  });
+
+  it('writes standard flowchart syntax', () => {
+    const code = toMermaid(sampleChart());
+    expect(code).toContain('flowchart TD');
+    expect(code).toContain('n2 -->|"⊕ GLUT4 translocation"| n3');
+    expect(code).toContain('n2 -->|"⊖ gluconeogenesis"| n4');
+    expect(code).toMatch(/linkStyle 1 stroke:#1a7f37/);
+  });
+
+  it('reads a hand-written flowchart', () => {
+    const src = `
+graph TD
+  A[Stress] --> B(Hypothalamus)
+  B -- CRH --> C[Anterior pituitary]
+  C -->|ACTH| D[Adrenal cortex]
+  D --> E[Cortisol]
+  E -.->|⊖ negative feedback| B
+  C --> F & G
+  F[GH]; G[Prolactin]
+  style A fill:#f9f,stroke:#333,stroke-width:4px
+  classDef hot fill:#f96
+  class E hot
+`;
+    const { chart, warnings } = fromMermaid(src);
+    const text = (id: string) => chart.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!;
+    expect(chart.rows.map((r) => r.boxes.map((b) => b.id))).toEqual([['A'], ['B'], ['C'], ['D', 'F', 'G'], ['E']]);
+    expect(text('B').text).toBe('Hypothalamus');
+    expect(text('B').style.shape).toBeUndefined(); // rounded is the default
+    expect(text('C').style.shape).toBe('rect');
+    expect(text('A').style).toMatchObject({ fill: '#f9f', stroke: '#333', strokeWidth: 4 });
+    expect(text('E').style.fill).toBe('#f96');
+    expect(chart.arrows.find((a) => a.from === 'B')!.label).toBe('CRH');
+    expect(chart.arrows.find((a) => a.from === 'C' && a.to === 'D')!.label).toBe('ACTH');
+    // The feedback loop points up, so it is dropped with a warning.
+    expect(warnings.some((w) => w.includes('back up'))).toBe(true);
+    expect(chart.arrows.length).toBe(6);
+  });
+
+  it('keeps a positive/negative preset from the label symbol and from colour', () => {
+    const { chart } = fromMermaid(`flowchart TD
+  a --> |⊕ more| b
+  a --> c
+  linkStyle 1 stroke:red`);
+    expect(chart.arrows.map((a) => [a.kind, a.label])).toEqual([
+      ['positive', 'more'],
+      ['negative', ''],
+    ]);
+  });
+
+  it('rejects other diagram types', () => {
+    expect(() => fromMermaid('sequenceDiagram\n A->>B: hi')).toThrow(/flowchart/);
+  });
+});
+
+describe('markdown', () => {
+  it('embeds the drawing and keeps the source recoverable', () => {
+    const mermaid = toMermaid(sampleChart());
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>';
+    for (const mode of ['image', 'inline-svg', 'mermaid'] as const) {
+      const md = buildMarkdown({ name: 'Insulin', mermaid, svg, mode });
+      expect(mermaidFromMarkdown(md)!.trim()).toBe(mermaid.trim());
+    }
+    const md = buildMarkdown({ name: 'Insulin', mermaid, svg, mode: 'image' });
+    expect(md).toContain('![Insulin](data:image/svg+xml;base64,');
+    // The hidden comment must not close early.
+    const comment = md.split('\n')[1];
+    expect(comment.indexOf('-->')).toBe(comment.length - 3);
+  });
+});

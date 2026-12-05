@@ -1,0 +1,170 @@
+import type { Arrow, Box, Chart } from './types';
+
+/** Lookup tables derived from a chart. Cheap to build; rebuild after every change. */
+export interface ChartIndex {
+  boxById: Map<string, Box>;
+  rowOf: Map<string, number>;
+  /** Position of the box within its row (0 = leftmost). */
+  posOf: Map<string, number>;
+  /** Incoming arrows per box, in chart order. */
+  incoming: Map<string, Arrow[]>;
+  /** Outgoing arrows per box, in chart order. */
+  outgoing: Map<string, Arrow[]>;
+}
+
+export function indexChart(chart: Chart): ChartIndex {
+  const boxById = new Map<string, Box>();
+  const rowOf = new Map<string, number>();
+  const posOf = new Map<string, number>();
+  const incoming = new Map<string, Arrow[]>();
+  const outgoing = new Map<string, Arrow[]>();
+  chart.rows.forEach((row, r) => {
+    row.boxes.forEach((box, i) => {
+      boxById.set(box.id, box);
+      rowOf.set(box.id, r);
+      posOf.set(box.id, i);
+      incoming.set(box.id, []);
+      outgoing.set(box.id, []);
+    });
+  });
+  for (const a of chart.arrows) {
+    if (!boxById.has(a.from) || !boxById.has(a.to)) continue;
+    outgoing.get(a.from)!.push(a);
+    incoming.get(a.to)!.push(a);
+  }
+  return { boxById, rowOf, posOf, incoming, outgoing };
+}
+
+/** Parents of a box, ordered left to right as they sit in the row above. */
+export function orderedParents(id: string, idx: ChartIndex): string[] {
+  return (idx.incoming.get(id) ?? [])
+    .map((a) => a.from)
+    .sort((a, b) => idx.posOf.get(a)! - idx.posOf.get(b)!);
+}
+
+/** Children of a box, ordered left to right as they sit in the row below. */
+export function orderedChildren(id: string, idx: ChartIndex): string[] {
+  return (idx.outgoing.get(id) ?? [])
+    .map((a) => a.to)
+    .sort((a, b) => idx.posOf.get(a)! - idx.posOf.get(b)!);
+}
+
+/**
+ * Every box with at least one parent gets one "primary" parent: the middle
+ * one (left-middle for an even count). The primary parents turn the chart
+ * into a forest, which is what the layout centres and mirrors.
+ */
+export function primaryParents(idx: ChartIndex): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const id of idx.boxById.keys()) {
+    const parents = orderedParents(id, idx);
+    if (parents.length > 0) result.set(id, parents[Math.floor((parents.length - 1) / 2)]);
+  }
+  return result;
+}
+
+export interface Forest {
+  primary: Map<string, string>;
+  /** Tree children (via primary parent), left to right. */
+  children: Map<string, string[]>;
+  /** Tree roots, left to right. */
+  roots: string[];
+}
+
+/**
+ * Builds the primary-parent forest. Row 0 boxes are roots in row order. A box
+ * further down with no parent becomes its own root, placed right after the
+ * tree of its left neighbour so it keeps its spot in the row.
+ */
+export function buildForest(chart: Chart, idx: ChartIndex): Forest {
+  const primary = primaryParents(idx);
+  const children = new Map<string, string[]>();
+  for (const row of chart.rows) for (const b of row.boxes) children.set(b.id, []);
+  for (const row of chart.rows) {
+    for (const b of row.boxes) {
+      const p = primary.get(b.id);
+      if (p) children.get(p)!.push(b.id);
+    }
+  }
+
+  const rootOf = (id: string): string => {
+    let cur = id;
+    for (let guard = 0; guard < 10000; guard++) {
+      const p = primary.get(cur);
+      if (!p) return cur;
+      cur = p;
+    }
+    return cur;
+  };
+
+  const roots: string[] = [];
+  const anchorOf = new Map<string, string>();
+  const START = '\u0000start';
+  chart.rows.forEach((row, r) => {
+    row.boxes.forEach((b, i) => {
+      if (primary.has(b.id)) return;
+      if (r === 0) {
+        roots.push(b.id);
+        return;
+      }
+      const anchor = i > 0 ? rootOf(row.boxes[i - 1].id) : START;
+      let pos = anchor === START ? 0 : roots.indexOf(anchor) + 1;
+      while (pos < roots.length && anchorOf.get(roots[pos]) === anchor) pos++;
+      roots.splice(pos, 0, b.id);
+      anchorOf.set(b.id, anchor);
+    });
+  });
+  return { primary, children, roots };
+}
+
+/** Removes arrows that point at missing boxes, skip rows, go upward, or repeat. */
+export function cleanArrows(chart: Chart): Chart {
+  const idx = indexChart(chart);
+  const seen = new Set<string>();
+  const arrows = chart.arrows.filter((a) => {
+    const rf = idx.rowOf.get(a.from);
+    const rt = idx.rowOf.get(a.to);
+    if (rf === undefined || rt === undefined || rt !== rf + 1) return false;
+    const key = `${a.from}->${a.to}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return arrows.length === chart.arrows.length ? chart : { ...chart, arrows };
+}
+
+/**
+ * Puts the boxes of every row in the order the layout will draw them: grouped
+ * under their (primary) parent, so arrows never cross. Order among siblings is
+ * kept as the user set it. Running it twice changes nothing.
+ */
+export function normalize(input: Chart): Chart {
+  let chart = input;
+  if (chart.rows.some((r) => r.boxes.length === 0) && chart.rows.some((r) => r.boxes.length > 0)) {
+    chart = { ...chart, rows: chart.rows.filter((r) => r.boxes.length > 0) };
+  }
+  chart = cleanArrows(chart);
+  // Primary parents depend on the order of the row above, so settle twice.
+  for (let pass = 0; pass < 3; pass++) {
+    const idx = indexChart(chart);
+    const forest = buildForest(chart, idx);
+    const order: string[][] = chart.rows.map(() => []);
+    const visit = (id: string) => {
+      order[idx.rowOf.get(id)!].push(id);
+      for (const c of forest.children.get(id)!) visit(c);
+    };
+    for (const r of forest.roots) visit(r);
+
+    let changed = false;
+    const rows = chart.rows.map((row, r) => {
+      const ids = order[r];
+      if (ids.length !== row.boxes.length) return row; // defensive; should not happen
+      if (ids.every((id, i) => row.boxes[i].id === id)) return row;
+      changed = true;
+      return { ...row, boxes: ids.map((id) => idx.boxById.get(id)!) };
+    });
+    if (!changed) break;
+    chart = { ...chart, rows };
+  }
+  return chart;
+}
