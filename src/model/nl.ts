@@ -31,6 +31,68 @@ const NEGATIVE = new Set(
 );
 const PLAIN = new Set(['default', 'black', 'plain', 'neutral']);
 
+/**
+ * Words that give an arrow its type when written in the line itself:
+ * between two arrows ("a → stimulates → b") or right after one
+ * ("a → leads to b"). A plain type word sets the type only; any other phrase
+ * also becomes the arrow's label.
+ */
+const TYPE_ONLY: [string, ArrowKind][] = [
+  ...'stimulate stimulates activate activates promote promotes enhance enhances induce induces upregulate upregulates + ⊕'
+    .split(' ')
+    .map((w) => [w, 'positive'] as [string, ArrowKind]),
+  ...'inhibit inhibits suppress suppresses block blocks downregulate downregulates − ⊖'
+    .split(' ')
+    .map((w) => [w, 'negative'] as [string, ArrowKind]),
+];
+const LABELLED: [string, ArrowKind][] = [
+  ...[
+    'leads to', 'lead to', 'causes', 'cause', 'results in', 'result in', 'triggers', 'trigger', 'produces', 'produce',
+    'increases', 'increase', 'raises', 'raise', 'gives rise to', 'give rise to', 'contributes to', 'contribute to', 'drives', 'drive',
+  ].map((w) => [w, 'positive'] as [string, ArrowKind]),
+  ...[
+    'prevents', 'prevent', 'reduces', 'reduce', 'decreases', 'decrease', 'lowers', 'lower', 'impairs', 'impair',
+    'opposes', 'oppose', 'counteracts', 'counteract', 'antagonises', 'antagonizes', 'limits',
+  ].map((w) => [w, 'negative'] as [string, ArrowKind]),
+];
+/** Longest first, so "gives rise to" wins over a shorter phrase. */
+const PHRASES = [...TYPE_ONLY.map(([w, k]) => ({ w, k, label: false })), ...LABELLED.map(([w, k]) => ({ w, k, label: true }))].sort(
+  (p, q) => q.w.length - p.w.length,
+);
+/** At the start of a box's text these read as part of the text ("increase in heart rate"), so only verb forms count there. */
+const NOT_AT_START = /^(?:of|in|on|at|and|or)\b/i;
+
+/** A whole segment that is only a type word or phrase (or a bracket such as "(inhibit)"). */
+function typeWord(seg: string): Modifier | null {
+  const t = seg.trim();
+  const br = /^\((.*)\)$/s.exec(t);
+  if (br) return readModifier(br[1], false);
+  const lower = t.toLowerCase().replace(/\s+/g, ' ');
+  const p = PHRASES.find((x) => x.w === lower);
+  if (!p) return null;
+  return { kind: p.k, ...(p.label ? { label: t.replace(/\s+/g, ' ') } : {}) };
+}
+
+/**
+ * A phrase typed in lower case at the start of the text after an arrow
+ * ("leads to b"): the arrow's type (and label), and the box text after it.
+ * Base forms that are also nouns ("increase") only count before more words
+ * that do not continue a noun ("increase in …" stays a box).
+ */
+function leadingPhrase(seg: string): { mod: Modifier; rest: string } | null {
+  const t = seg.trimStart();
+  for (const p of PHRASES) {
+    if (!t.startsWith(p.w) || !/\s/.test(t[p.w.length] ?? '')) continue;
+    if (/^[+⊕−⊖]$/.test(p.w)) continue;
+    const rest = t.slice(p.w.length).trim();
+    if (!rest || NOT_AT_START.test(rest)) continue;
+    // A one-word base form ("cause", "block") is a box's own text more often than not.
+    if (!p.w.includes(' ') && !p.w.endsWith('s')) continue;
+    return { mod: { kind: p.k, ...(p.label ? { label: p.w } : {}) }, rest };
+  }
+  return null;
+}
+
 interface Modifier {
   kind?: ArrowKind;
   label?: string;
@@ -105,6 +167,25 @@ export function parseNL(text: string): NLLineText[] {
     const mods: Modifier[] = [];
     for (let i = 0; i < parts.length; i++) (i % 2 ? arrows : segs).push(parts[i]);
     for (let i = 0; i < arrows.length; i++) mods.push({});
+    // "a → stimulates → b": a type word between two arrows that point the
+    // same way is the arrow's type, not a box; the two arrows are one.
+    for (let k = segs.length - 2; k >= 1; k--) {
+      if (LEFT.has(arrows[k - 1]) !== LEFT.has(arrows[k]) || BOTH.has(arrows[k])) continue;
+      const m = typeWord(unquote(segs[k]) === segs[k] ? segs[k] : '');
+      if (!m) continue;
+      segs.splice(k, 1);
+      arrows.splice(k, 1);
+      mods.splice(k, 1);
+      mods[k - 1] = { ...m, ...(m.label !== undefined ? { label: collapse(m.label) } : {}) };
+    }
+    // "a → leads to b": the phrase is the arrow's type and label.
+    for (let k = 1; k < segs.length; k++) {
+      if (LEFT.has(arrows[k - 1]) || mods[k - 1].kind) continue;
+      const lp = leadingPhrase(segs[k]);
+      if (!lp) continue;
+      mods[k - 1] = lp.mod;
+      segs[k] = lp.rest;
+    }
     const merge = (i: number, m: Modifier | null) => {
       if (!m) return false;
       mods[i] = { ...mods[i], ...m, ...(m.label !== undefined ? { label: collapse(unquote(m.label)) } : {}) };
@@ -188,6 +269,8 @@ export interface NLBuild {
 export interface NLSettings {
   rows?: Record<string, number>;
   dirs?: Record<string, Dir>;
+  /** A new box pointing at a box already in the chart goes below it, the arrow pointing up. */
+  newBelow?: boolean;
 }
 
 /** Rows from "above" constraints: a box sits below everything that must be above it. */
@@ -281,6 +364,8 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
   const find = (n: string): string => (comp.get(n) === n ? n : find(comp.get(n)!));
   const seenPair = new Map<string, number>();
   const kept: NLEdgeInfo[] = [];
+  /** True when the box is already joined to others by earlier lines. */
+  const joined = (k: string) => nodes.some((n) => n !== k && find(n) === find(k));
   for (const L of lines) {
     for (const e of L.edges) {
       const pk = [e.tailKey, e.headKey].sort().join('\u0000');
@@ -304,7 +389,10 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
         const tr = rows.get(e.tailKey)!;
         const hr = rows.get(e.headKey)!;
         const pinnedLevel = tr === hr && fixed.has(e.headKey) && !fixed.has(e.tailKey);
-        dir = placed && (tr > hr || pinnedLevel) ? 'up' : 'down';
+        if (placed) dir = tr > hr || pinnedLevel ? 'up' : 'down';
+        // A new box pointing at one already in the chart: above it (a cause),
+        // or below it with the arrow pointing up (feedback), as set.
+        else dir = settings.newBelow && joined(e.headKey) && !joined(e.tailKey) ? 'up' : 'down';
       }
       if (e.forced && e.forced !== dir) e.note = `It cannot point ${e.forced} here: other lines already put these boxes the other way round.`;
       const [u, v] = dir === 'down' ? [e.tailKey, e.headKey] : [e.headKey, e.tailKey];
@@ -430,6 +518,24 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
   return { chart: { ...built, nl }, ...result };
 }
 
+/**
+ * The settings for switching where new boxes go: arrows the switch would
+ * turn round get their present direction set by hand, so the chart as drawn
+ * stays the same and only lines typed later follow the new choice.
+ */
+export function withNewBelow(text: string, settings: NLSettings, base: Chart, on: boolean): NLSettings {
+  const before = buildFromNL(text, settings, base, text);
+  const want = new Map(before.lines.flatMap((l) => l.edges.filter((e) => e.dir).map((e) => [pairKey(e.tail, e.head), e.dir!] as const)));
+  const next: NLSettings = { rows: { ...settings.rows }, dirs: { ...settings.dirs }, ...(on ? { newBelow: true } : {}) };
+  for (let round = 0; round <= want.size; round++) {
+    const res = buildFromNL(text, next, base, text);
+    const wrong = res.lines.flatMap((l) => l.edges).find((e) => e.dir && want.get(pairKey(e.tail, e.head)) !== e.dir);
+    if (!wrong) break;
+    next.dirs![pairKey(wrong.tail, wrong.head)] = want.get(pairKey(wrong.tail, wrong.head))!;
+  }
+  return next;
+}
+
 /** Keeps only the hand settings that still apply to a box or line; rows as they ended up. */
 function cleanSettings(settings: NLSettings, rowOf: Map<string, number>, lines: NLLineInfo[]): NLSettings {
   const pairs = new Set(lines.flatMap((l) => l.edges.map((e) => pairKey(e.tail, e.head))));
@@ -439,7 +545,11 @@ function cleanSettings(settings: NLSettings, rowOf: Map<string, number>, lines: 
       .map((k) => [k, rowOf.get(k)!]),
   );
   const dirs = Object.fromEntries(Object.entries(settings.dirs ?? {}).filter(([k]) => pairs.has(k)));
-  return { ...(Object.keys(rows).length ? { rows } : {}), ...(Object.keys(dirs).length ? { dirs } : {}) };
+  return {
+    ...(Object.keys(rows).length ? { rows } : {}),
+    ...(Object.keys(dirs).length ? { dirs } : {}),
+    ...(settings.newBelow ? { newBelow: true } : {}),
+  };
 }
 
 /**
@@ -478,7 +588,8 @@ const MOD_WORD: Record<ArrowKind, string> = { default: 'label', positive: 'stimu
  * would put a box elsewhere, so building from them gives the same chart.
  * Boxes with the same text become one box in the lines; `merged` counts them.
  */
-export function chartToNL(input: Chart): { nl: NaturalText; merged: number } {
+export function chartToNL(input: Chart, opts: { newBelow?: boolean } = {}): { nl: NaturalText; merged: number } {
+  const nb = opts.newBelow ? { newBelow: true } : {};
   const chart = normalize(input);
   const boxes = chart.rows.flatMap((r) => r.boxes);
   const text = new Map(boxes.map((b) => [b.id, collapse(b.text) || '(empty box)']));
@@ -511,7 +622,7 @@ export function chartToNL(input: Chart): { nl: NaturalText; merged: number } {
   const wantDir = new Map(arrows.map((a) => [pairKey(text.get(tailOf(a))!, text.get(headOf(a))!), a.up ? 'up' : 'down'] as const));
   const dirs: Record<string, Dir> = {};
   for (let round = 0; round <= wantDir.size; round++) {
-    const res = buildFromNL(lines, { dirs }, chart);
+    const res = buildFromNL(lines, { dirs, ...nb }, chart);
     const wrong = res.lines.flatMap((l) => l.edges).find((e) => {
       const want = wantDir.get(pairKey(e.tail, e.head));
       return want && e.dir && e.dir !== want && !(pairKey(e.tail, e.head) in dirs);
@@ -521,15 +632,15 @@ export function chartToNL(input: Chart): { nl: NaturalText; merged: number } {
   }
   const rows: Record<string, number> = {};
   for (let round = 0; round <= want.size; round++) {
-    const res = buildFromNL(lines, { rows, dirs }, chart);
+    const res = buildFromNL(lines, { rows, dirs, ...nb }, chart);
     const wrong = [...want].filter(([k, r]) => res.rowOf.get(k) !== r);
     if (!wrong.length) break;
     const unset = wrong.filter(([k]) => !(k in rows)).sort((p, q) => p[1] - q[1]);
     if (unset.length) rows[unset[0][0]] = unset[0][1];
     else for (const [k, r] of want) rows[k] = r;
   }
-  const res = buildFromNL(lines, { rows, dirs }, chart);
-  return { nl: res.chart?.nl ?? { text: lines, sig: nlSignature(chart) }, merged };
+  const res = buildFromNL(lines, { rows, dirs, ...nb }, chart);
+  return { nl: res.chart?.nl ?? { text: lines, ...nb, sig: nlSignature(chart) }, merged };
 }
 
 /** The saved Natural language lines, or nothing if they are not in the expected shape. */
@@ -549,6 +660,7 @@ export function readNaturalText(v: unknown): NaturalText | undefined {
     text: o.text,
     ...(Object.keys(rows).length ? { rows } : {}),
     ...(Object.keys(dirs).length ? { dirs } : {}),
+    ...(o.newBelow === true ? { newBelow: true } : {}),
     sig: o.sig,
   };
 }

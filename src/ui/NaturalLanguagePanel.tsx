@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { boxKey, buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
+import { boxKey, buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
 import { emptyChart } from '../model/ops';
 import type { Chart, NaturalText } from '../model/types';
 import type { Apply } from './history';
@@ -19,7 +19,7 @@ function linesOf(c: Chart): NaturalText {
   return chartToNL(c).nl;
 }
 
-const settingsOf = (nl: NaturalText): NLSettings => ({ rows: nl.rows, dirs: nl.dirs });
+const settingsOf = (nl: NaturalText): NLSettings => ({ rows: nl.rows, dirs: nl.dirs, newBelow: nl.newBelow });
 
 /** Builds the chart from new lines or settings, keeping what it can of `c`. */
 function rebuild(c: Chart, text: string, settings: NLSettings): Chart {
@@ -34,8 +34,14 @@ function rebuild(c: Chart, text: string, settings: NLSettings): Chart {
 
 /** Writes the chart as lines, and takes the chart built from them (boxes with the same text become one). */
 function rewrite(c: Chart): Chart {
-  const { nl } = chartToNL(c);
+  const { nl } = chartToNL(c, { newBelow: c.nl?.newBelow });
   return buildFromNL(nl.text, settingsOf(nl), c, nl.text).chart ?? { ...c, nl };
+}
+
+/** Where new boxes go, for lines typed from now on (nothing drawn moves). */
+function setNewBelow(c: Chart, on: boolean): Chart {
+  const cur = linesOf(c);
+  return rebuild(c, cur.text, withNewBelow(cur.text, settingsOf(cur), c, on));
 }
 
 const INSERTS = [
@@ -73,7 +79,7 @@ export function NaturalLanguagePanel({ chart, apply }: { chart: Chart; apply: Ap
   const setSetting = (change: (s: NLSettings) => NLSettings) =>
     apply((c) => {
       const cur = linesOf(c);
-      return rebuild(c, cur.text, change({ rows: { ...cur.rows }, dirs: { ...cur.dirs } }));
+      return rebuild(c, cur.text, change({ rows: { ...cur.rows }, dirs: { ...cur.dirs }, newBelow: cur.newBelow }));
     });
 
   const setRow = (key: string, row: number | null) =>
@@ -125,6 +131,8 @@ export function NaturalLanguagePanel({ chart, apply }: { chart: Chart; apply: Ap
           text is the same box, in any line order. If the second box is already higher up, the arrow points up to it.
           Put <code>(stimulate)</code> after the arrow for a green ⊕ arrow, <code>(inhibit)</code> for a red ⊖ one, and
           add a label after a colon: <code>(inhibit: gluconeogenesis)</code>. <code>-&gt;</code> works as an arrow too.
+          Words work as well: <code>a → stimulates → b</code> is one green arrow, and <code>a → leads to b</code> a green
+          arrow labelled “leads to” (also <i>causes, triggers, increases</i>; red: <i>inhibits, prevents, reduces</i>…).
         </p>
 
         {!inSync && chart.nl && !isBlank(chart) && (
@@ -175,6 +183,18 @@ export function NaturalLanguagePanel({ chart, apply }: { chart: Chart; apply: Ap
             Start from the example
           </button>
         )}
+        <label className="select-field nl-setting" title="Applies to lines typed from now on; what is drawn stays as it is">
+          <span className="field-label">A new box pointing at a box already in the chart goes</span>
+          <select
+            aria-label="Where a new box pointing at a placed box goes"
+            value={nl.newBelow ? 'below' : 'above'}
+            disabled={!live}
+            onChange={(e) => apply((c) => setNewBelow(c, e.target.value === 'below'))}
+          >
+            <option value="above">above it (a cause)</option>
+            <option value="below">below it, arrow pointing up (feedback)</option>
+          </select>
+        </label>
       </section>
 
       {lines.length > 0 && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
-import { buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, parseNL } from './nl';
+import { buildFromNL, chartToNL, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
 import { addArrow, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import type { Chart } from './types';
 import { randomFull } from '../test/randomCharts';
@@ -45,6 +45,35 @@ describe('reading lines', () => {
     expect(lines[4].edges).toEqual([{ tail: 'j', head: 'k', kind: 'positive' }]);
     expect(lines[5]).toMatchObject({ boxes: ['Only a box'], edges: [] });
     expect(lines[6].edges).toEqual([{ tail: 'm', head: 'n', label: 'plain words' }]);
+  });
+
+  it('reads type words written as part of the line', () => {
+    const edges = (t: string) => parseNL(t)[0].edges;
+    // Between two arrows: one arrow of that type; a plain type word gives no label.
+    expect(edges('a → stimulate → b')).toEqual([{ tail: 'a', head: 'b', kind: 'positive' }]);
+    expect(edges('a -> Inhibits -> b')).toEqual([{ tail: 'a', head: 'b', kind: 'negative' }]);
+    expect(edges('a → (inhibit: less x) → b')).toEqual([{ tail: 'a', head: 'b', kind: 'negative', label: 'less x' }]);
+    expect(edges('b ← activates ← a')).toEqual([{ tail: 'a', head: 'b', kind: 'positive' }]);
+    // Any other phrase is the label too.
+    expect(edges('a → leads to → b')).toEqual([{ tail: 'a', head: 'b', kind: 'positive', label: 'leads to' }]);
+    expect(edges('a → prevents → b → c')).toEqual([
+      { tail: 'a', head: 'b', kind: 'negative', label: 'prevents' },
+      { tail: 'b', head: 'c' },
+    ]);
+    // Right after the arrow, in lower case.
+    expect(edges('a → leads to b')).toEqual([{ tail: 'a', head: 'b', kind: 'positive', label: 'leads to' }]);
+    expect(edges('Insulin → stimulates Glucose uptake')).toEqual([{ tail: 'Insulin', head: 'Glucose uptake', kind: 'positive' }]);
+    expect(edges('Cortisol → reduces Inflammation')).toEqual([{ tail: 'Cortisol', head: 'Inflammation', kind: 'negative', label: 'reduces' }]);
+    // A written type wins.
+    expect(edges('a → (inhibit) leads to b')).toEqual([{ tail: 'a', head: 'leads to b', kind: 'negative' }]);
+    // Box texts that only look like it stay boxes.
+    expect(parseNL('a → Increase in heart rate')[0].boxes).toEqual(['a', 'Increase in heart rate']);
+    expect(parseNL('a → increase in heart rate')[0].boxes).toEqual(['a', 'increase in heart rate']);
+    expect(parseNL('a → increases in pressure')[0].boxes).toEqual(['a', 'increases in pressure']);
+    expect(parseNL('a → block of tissue')[0].boxes).toEqual(['a', 'block of tissue']);
+    expect(parseNL('a → Stimulates b')[0].boxes).toEqual(['a', 'Stimulates b']);
+    expect(parseNL('a → "stimulate" → b')[0].boxes).toEqual(['a', 'stimulate', 'b']);
+    expect(parseNL('Heart rate increase → b')[0].boxes).toEqual(['Heart rate increase', 'b']);
   });
 
   it('leaves brackets that belong to the box text alone', () => {
@@ -140,6 +169,33 @@ describe('building a chart from lines', () => {
     const loop = build('a → b\nb → c\nc → a', { dirs: { [pairKey('c', 'a')]: 'down' } });
     expect(arrows(loop.chart!)).toContain('c ↑ a');
     expect(loop.lines[2].edges[0].note).toMatch(/cannot point down/);
+  });
+
+  it('puts a new box below the box it points at when set so, with the arrow up', () => {
+    expect(rows(build('a → b\nc → b', { newBelow: true }).chart!)).toEqual([['a'], ['b'], ['c']]);
+    expect(arrows(build('a → b\nc → b', { newBelow: true }).chart!)).toEqual(['a ↓ b', 'c ↑ b']);
+    // Only for a new box: two boxes already in the chart keep the usual rule.
+    expect(arrows(build('a → b\nc → d\nd → a', { newBelow: true }).chart!)).toContain('d ↓ a');
+    expect(build('a → b\nc → b', { newBelow: true }).chart!.nl!.newBelow).toBe(true);
+    // Lines written from a chart with the setting on build the same chart again.
+    const c = build('a → b\nc → b\nb → d\ne → d').chart!;
+    const { nl } = chartToNL(c, { newBelow: true });
+    expect(nl.newBelow).toBe(true);
+    const again = build(nl.text, nl, c).chart!;
+    expect(rows(again)).toEqual(rows(c));
+    expect(arrows(again)).toEqual(arrows(c));
+  });
+
+  it('switches where new boxes go without moving what is drawn', () => {
+    const text = 'a → b\nc → b\nb → d';
+    const c = build(text).chart!;
+    const s = withNewBelow(text, {}, c, true);
+    expect(s.newBelow).toBe(true);
+    const same = build(text, s, c).chart!;
+    expect(rows(same)).toEqual(rows(c));
+    expect(arrows(same)).toEqual(arrows(c));
+    // A line typed after the switch follows it.
+    expect(arrows(build(text + '\ne → b', s, same).chart!)).toContain('e ↑ b');
   });
 
   it('keeps one arrow per pair of boxes', () => {

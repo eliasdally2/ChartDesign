@@ -345,6 +345,26 @@ const check = (ok, msg) => {
   );
   await page.screenshot({ path: path.join(OUT, 'natural-language.png') });
 
+  // Arrow words typed in the line; new boxes below when set so.
+  await nlInput.fill('Hypothalamus → stimulates → Pituitary\nPituitary → leads to Cortisol release');
+  await page.waitForTimeout(100);
+  check((await boxes()) === 3 && (await hits()) === 2, 'natural language: "→ stimulates →" is one arrow, not a box');
+  check((await page.locator('.chart-svg circle[stroke="#1a7f37"]').count()) === 2, 'natural language: both arrows green ⊕');
+  check((await page.locator('.chart-svg text', { hasText: 'leads to' }).count()) === 1, 'natural language: "leads to" is the label');
+  await page.getByLabel('Where a new box pointing at a placed box goes').selectOption('below');
+  y = await rowY();
+  check(y.Hypothalamus < y.Pituitary, 'natural language: switching the setting moves nothing drawn');
+  await nlInput.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\nCortisol → inhibits → Pituitary');
+  await page.waitForTimeout(100);
+  y = await rowY();
+  check(y.Cortisol > y.Pituitary && (await dirText('Cortisol', 'Pituitary')).startsWith('↑'), 'natural language: a box already placed keeps its row');
+  await page.keyboard.type('\nStress → Hypothalamus');
+  await page.waitForTimeout(100);
+  y = await rowY();
+  check(y.Stress > y.Hypothalamus && (await dirText('Stress', 'Hypothalamus')).startsWith('↑'), 'natural language: a new box goes below, arrow up');
+
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

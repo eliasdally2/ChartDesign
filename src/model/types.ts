@@ -147,6 +147,8 @@ export interface NaturalText {
   rows?: Record<string, number>;
   /** Directions set by hand, by connection ("tail → head", lower-case). */
   dirs?: Record<string, 'down' | 'up'>;
+  /** A new box pointing at a box already placed goes below it (the arrow points up), not above. */
+  newBelow?: boolean;
   /** What the lines described when the chart was last built from them. */
   sig: string;
 }

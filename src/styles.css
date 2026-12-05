@@ -1080,3 +1080,10 @@ code {
 .line-style .seg button {
   padding: 0 6px;
 }
+.nl-setting {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.nl-setting select {
+  max-width: 100%;
+}
