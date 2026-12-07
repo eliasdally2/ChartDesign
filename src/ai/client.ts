@@ -23,6 +23,8 @@ import {
 } from './extraction';
 import { FORMAT_PROMPT, FORMAT_SCHEMA, formatMessage, readFormatAnswer, type FormatFix } from './format';
 import { AI_MODEL } from './model';
+import { NAME_PROMPT, NAME_SCHEMA, nameMessage, readName } from './naming';
+import type { Chart } from '../model/types';
 import { CHECK_PROMPT, checkMessage, DRAFT_PROMPT, draftMessage } from './prompt';
 
 export { AI_MODEL, AI_MODEL_NAME, AI_PROVIDER } from './model';
@@ -182,6 +184,17 @@ export async function checkFormatting(texts: string[], opts: RequestOptions): Pr
     opts,
   );
   return { fixes: readFormatAnswer(res.raw, asked), inputTokens: res.inputTokens, outputTokens: res.outputTokens };
+}
+
+/** Names the chart after what it shows. The name is empty when the chart gives nothing to name it by. */
+export async function nameChart(chart: Chart, opts: RequestOptions): Promise<{ name: string; inputTokens: number; outputTokens: number }> {
+  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  const res = await streamJSON(
+    makeClient(opts, 60 * 1000),
+    { name: 'chart_name', schema: NAME_SCHEMA, instructions: NAME_PROMPT, input: nameMessage(chart), maxTokens: 2000, effort: 'low' },
+    opts,
+  );
+  return { name: readName(res.raw), inputTokens: res.inputTokens, outputTokens: res.outputTokens };
 }
 
 interface Request {

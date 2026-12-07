@@ -147,6 +147,10 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
       return route.abort('failed');
     }
     const input = String(body.input ?? '');
+    if (body.text?.format?.name === 'chart_name') {
+      const title = input.includes('Histamine') ? 'Histamine and itch' : input.includes('Stress') ? 'Stress and cortisol' : '';
+      return ok({ title });
+    }
     if (body.text?.format?.name === 'text_formatting') {
       const items = [...input.matchAll(/^(\d+)\. (.*)$/gm)].filter((m) => NOTATION[m[2]]).map((m) => ({ n: Number(m[1]), formatted: NOTATION[m[2]] }));
       return ok({ items });
@@ -347,6 +351,11 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   const toast = page.locator('.toast');
   check((await toast.innerText()).includes('H1 receptor → H₁ receptor'), 'a notice says what changed');
   check(await page.evaluate(() => document.activeElement?.value === 'Itch'), 'the cursor stays where it was');
+  const chartName = page.locator('.chart-name');
+  await page.waitForFunction(() => document.querySelector('.chart-name').value === 'Histamine and itch', null, { timeout: 8000 });
+  check(true, 'a chart with boxes of its own is named by the AI after what it shows');
+  check(named('chart_name').length === 1 && String(named('chart_name')[0].body.input).includes('Histamine'), 'in one small request with the chart as lines');
+  check(named('chart_name')[0].body.reasoning?.effort === 'low', 'a quick one too');
   await toast.getByRole('button', { name: 'Undo' }).click();
   same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'Undo in the notice puts the texts back as typed');
   await wait(4000);
@@ -380,7 +389,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   // Switched off, nothing is sent.
   const askedSoFar = named('text_formatting').length;
   await menu(page, 'AI settings');
-  await dialog.getByRole('checkbox').uncheck();
+  await dialog.getByRole('checkbox', { name: /Fix notation/ }).uncheck();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.locator('.li-text').last().click();
   await page.keyboard.press('Enter');
@@ -389,10 +398,56 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await wait(4000);
   check(named('text_formatting').length === askedSoFar && (await list(page)).includes('  CO2'), 'with the notation check switched off, nothing is sent or changed');
   await menu(page, 'AI settings');
-  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('checkbox', { name: /Fix notation/ }).check();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('.li-text')].some((t) => t.value === 'CO₂'), null, { timeout: 12000 });
   check(true, 'switched on again, what was typed meanwhile is checked');
+
+  /* ---- the chart's name, and the file names ---- */
+  const asksForName = () => named('chart_name').length;
+  let nameAsks = asksForName();
+  await wait(3500);
+  check(asksForName() === nameAsks, 'a chart is named once, not again as it changes');
+
+  await newChart(page);
+  await page.locator('.li-text').first().click();
+  await page.keyboard.type('Stress');
+  await wait(3500);
+  check(asksForName() === nameAsks && (await chartName.inputValue()) === 'Untitled flowchart', 'a chart of one box is not named yet');
+  await page.getByRole('button', { name: 'Save' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  same((await download).suggestedFilename(), 'Stress-and-cortisol.mmd', 'Save names it first, and the file takes the name');
+  check((await chartName.inputValue()) === 'Stress and cortisol', 'the name is shown at the top');
+  const png = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('menuitem', { name: /PNG/ }).click();
+  same((await png).suggestedFilename(), 'Stress-and-cortisol.png', 'every format gets the same name');
+  nameAsks = asksForName();
+
+  await newChart(page);
+  await chartName.fill('My own name');
+  await page.locator('.li-text').first().click();
+  await page.keyboard.type('Stress');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Cortisol');
+  await wait(3800);
+  check(asksForName() === nameAsks && (await chartName.inputValue()) === 'My own name', 'a name typed by the user is kept, and nothing is asked');
+
+  await menu(page, 'AI settings');
+  await dialog.getByRole('checkbox', { name: /Name my charts/ }).uncheck();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await newChart(page);
+  await page.locator('.li-text').first().click();
+  await page.keyboard.type('Stress');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Cortisol');
+  await wait(3800);
+  const mmd = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  same((await mmd).suggestedFilename(), 'Untitled-flowchart.mmd', 'with naming switched off, nothing is asked and the file keeps the chart’s name');
+  check(asksForName() === nameAsks, 'and no request was sent');
 
   await page.screenshot({ path: path.join(OUT, 'prepare.png') });
   check(errors.length === 0, `no errors in the console${errors.length ? `: ${errors.join(' | ')}` : ''}`);

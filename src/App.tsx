@@ -33,8 +33,9 @@ import { NewChartDialog } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { API_KEY_STORE, FORMAT_CHECK_STORE, OLD_KEY_STORES, TAB_STORE, useStored, writeStored } from './ui/stored';
+import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useStored, writeStored } from './ui/stored';
 import { useFormatCheck } from './ui/useFormatCheck';
+import { useAutoName } from './ui/useAutoName';
 import { usePrepare } from './ui/usePrepare';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
@@ -152,6 +153,9 @@ export default function App() {
   /* The AI: Prepare makes the list and the terms from the notes; typed notation is checked as it is written. */
   const [apiKey] = useStored(API_KEY_STORE);
   const [formatPref] = useStored(FORMAT_CHECK_STORE);
+  const [namePref] = useStored(NAME_STORE);
+  /** The chart's name is being typed: the AI does not name it meanwhile. */
+  const [naming, setNaming] = useState(false);
   const [aiSettings, setAiSettings] = useState(false);
   /** The start of a new chart is being chosen: empty, or a preset. */
   const [choosing, setChoosing] = useState(false);
@@ -182,6 +186,7 @@ export default function App() {
     onMade: (c) => baseline.current(c),
   });
   const preparing = prepare.run.state === 'running';
+  const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: preparing || naming });
   const formatCheck = useFormatCheck({
     chart,
     apply,
@@ -314,6 +319,7 @@ export default function App() {
   const importChart = (next: Chart, warnings: string[], what: string) => {
     prepare.stop();
     reset(next);
+    autoName.reset();
     formatCheck.baseline(next);
     prepare.dismiss();
     setSelection(null);
@@ -360,43 +366,48 @@ export default function App() {
     }
   };
 
-  const base = fileBaseName(chart);
-  const downloads: { label: string; note: string; action: () => Promise<void> | void; divider?: boolean }[] = [
+  /** A download, named after the chart: a chart with boxes but no name yet is named first. */
+  const save = (label: string, action: (c: Chart) => Promise<void> | void) =>
+    run(label, async () => {
+      await autoName.ready();
+      await action(latest.current);
+    });
+  const downloads: { label: string; note: string; action: (c: Chart) => Promise<void> | void; divider?: boolean }[] = [
     {
       label: 'Markdown (.md)',
       note: 'Exact drawing, embedded as an image. Works in most Markdown-to-PDF apps.',
-      action: async () => downloadBlob(await exportMarkdown(layout, chart, 'image'), `${base}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'image'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'Markdown (.md), inline SVG',
       note: 'Exact drawing as SVG markup, for apps that allow HTML but not data images.',
-      action: async () => downloadBlob(await exportMarkdown(layout, chart, 'inline-svg'), `${base}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'inline-svg'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'Markdown (.md), Mermaid code only',
       note: 'Your app draws it with Mermaid’s own layout, so placement will differ.',
-      action: async () => downloadBlob(await exportMarkdown(layout, chart, 'mermaid'), `${base}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'mermaid'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'SVG (vector)',
       note: 'Scales to any size without losing quality.',
-      action: async () => downloadBlob(await exportSvg(layout, chart), `${base}.svg`),
+      action: async (c) => downloadBlob(await exportSvg(layout, c), `${fileBaseName(c)}.svg`),
       divider: true,
     },
     {
       label: 'PNG (high resolution)',
       note: '3× resolution image.',
-      action: async () => downloadBlob(await exportPng(layout, chart), `${base}.png`),
+      action: async (c) => downloadBlob(await exportPng(layout, c), `${fileBaseName(c)}.png`),
     },
     {
       label: 'PDF (vector)',
       note: 'One page sized to the chart, text kept as text.',
-      action: async () => downloadBlob(await exportPdf(layout, chart), `${base}.pdf`),
+      action: async (c) => downloadBlob(await exportPdf(layout, c), `${fileBaseName(c)}.pdf`),
     },
     {
       label: 'Mermaid code (.mmd)',
       note: 'The chart’s source file.',
-      action: () => downloadBlob(exportMermaid(chart), `${base}.mmd`),
+      action: (c) => downloadBlob(exportMermaid(c), `${fileBaseName(c)}.mmd`),
       divider: true,
     },
   ];
@@ -411,6 +422,7 @@ export default function App() {
     setChoosing(false);
     prepare.stop();
     reset(blank);
+    autoName.reset();
     formatCheck.baseline(blank);
     prepare.dismiss();
     setSelection(null);
@@ -435,10 +447,12 @@ export default function App() {
           <span className="brand-text">ChartDesign</span>
         </div>
         <input
-          className="chart-name"
+          className={`chart-name${autoName.fresh ? ' fresh' : ''}`}
           value={chart.name}
           aria-label="Chart name (used as the file name)"
-          title="Chart name (used as the file name)"
+          title={autoName.fresh ? 'Named by the AI after what the chart shows. Tap to change it.' : 'Chart name (used as the file name)'}
+          onFocus={() => setNaming(true)}
+          onBlur={() => setNaming(false)}
           onChange={(e) => apply((c) => ({ ...c, name: e.target.value }), 'name')}
         />
         <div className="toolbar">
@@ -471,7 +485,7 @@ export default function App() {
           >
             {preparing ? <span className="spinner" aria-hidden /> : <Icon name="sparkle" />} <span className="btn-text">{preparing ? 'Preparing…' : 'Prepare'}</span>
           </button>
-          <DownloadMenu items={downloads} busy={busy} run={run} />
+          <DownloadMenu items={downloads} busy={busy} save={save} onOpen={() => void autoName.ready()} />
           <MoreMenu
             writingCount={writingCount}
             onNew={() => setChoosing(true)}
@@ -705,11 +719,14 @@ function MoreMenu({
 function DownloadMenu({
   items,
   busy,
-  run,
+  save,
+  onOpen,
 }: {
-  items: { label: string; note: string; action: () => Promise<void> | void; divider?: boolean }[];
+  items: { label: string; note: string; action: (c: Chart) => Promise<void> | void; divider?: boolean }[];
   busy: string | null;
-  run: (label: string, fn: () => Promise<void> | void) => Promise<void>;
+  save: (label: string, action: (c: Chart) => Promise<void> | void) => Promise<void>;
+  /** The menu opened: a chart without a name gets one while a format is chosen. */
+  onOpen: () => void;
 }) {
   const { open, setOpen, ref } = usePopup();
   return (
@@ -721,7 +738,10 @@ function DownloadMenu({
         aria-expanded={open}
         aria-label={busy ? 'Saving…' : 'Save'}
         title="Save the chart as a file"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) onOpen();
+          setOpen(!open);
+        }}
         disabled={!!busy}
       >
         <Icon name="download" /> <span className="btn-text">{busy ? 'Saving…' : 'Save'}</span>
@@ -736,7 +756,7 @@ function DownloadMenu({
               className={`menu-item${it.divider ? ' divided' : ''}`}
               onClick={() => {
                 setOpen(false);
-                run(it.label, it.action);
+                save(it.label, it.action);
               }}
             >
               <span className="menu-label">{it.label}</span>

@@ -64,3 +64,5 @@ export const OLD_KEY_STORES = ['chartdesign.ai.key'];
 export const TAB_STORE = 'chartdesign.tab';
 /** "off" when notation typed by hand is not sent for a formatting check. */
 export const FORMAT_CHECK_STORE = 'chartdesign.ai.format';
+/** "off" when a chart without a name is not named by the AI. */
+export const NAME_STORE = 'chartdesign.ai.name';

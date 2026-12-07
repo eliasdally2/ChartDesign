@@ -5,7 +5,7 @@ import { AI_MODEL_NAME, AI_PROVIDER } from '../ai/model';
 import type { FixtureRun } from '../ai/selftest';
 import { Icon } from './controls';
 import type { Apply } from './history';
-import { API_KEY_STORE, FORMAT_CHECK_STORE, useStored } from './stored';
+import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, useStored } from './stored';
 
 const KEYS_URL = 'https://platform.openai.com/api-keys';
 
@@ -17,6 +17,7 @@ const KEYS_URL = 'https://platform.openai.com/api-keys';
 export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => void }) {
   const [apiKey, setApiKey] = useStored(API_KEY_STORE);
   const [format, setFormat] = useStored(FORMAT_CHECK_STORE);
+  const [naming, setNaming] = useStored(NAME_STORE);
   const [changing, setChanging] = useState(false);
   const keyInput = useRef<HTMLInputElement>(null);
 
@@ -82,6 +83,17 @@ export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => vo
                 {' '}
                 “H1 receptor” becomes “H₁ receptor”, “CO2” becomes “CO₂”. A moment after you stop typing, texts with numbers, charges or Greek letter names are
                 sent to {AI_PROVIDER} to be checked. Each check costs a fraction of a cent, and can be undone.
+              </span>
+            </span>
+          </label>
+          <label className="check-line">
+            <input type="checkbox" checked={naming !== 'off'} onChange={(e) => setNaming(e.target.checked ? '' : 'off')} />
+            <span>
+              <b>Name my charts</b>
+              <span className="hint">
+                {' '}
+                A chart still called “Untitled flowchart” is named after what it shows once it has a few boxes, and before it is saved, so every file gets that
+                name. A name you type is never changed.
               </span>
             </span>
           </label>

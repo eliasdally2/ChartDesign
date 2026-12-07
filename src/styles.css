@@ -2175,3 +2175,18 @@ input.li-label::placeholder {
   border-top: 1px solid var(--border);
   padding-top: 12px;
 }
+
+/* The chart's name, just given by the AI. */
+.chart-name.fresh {
+  animation: named 1.6s ease-out 2;
+  border-color: var(--accent);
+}
+@keyframes named {
+  0% {
+    background: var(--accent-weak);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
