@@ -19,6 +19,7 @@ import {
   updateBoxText,
   updateJoin,
 } from '../model/ops';
+import { addSideChart, addSideLink, sideChartView, withSideChartView } from '../model/sideChart';
 import { ARROW_COLORS, type Arrow, type Chart } from '../model/types';
 import { randomDag, randomFull, randomText, randomTree, rng } from '../test/randomCharts';
 import { computeLayout, METRICS, unionSegments, type Layout } from './layout';
@@ -1290,6 +1291,186 @@ describe('a box beside a box', () => {
       const l = lay(c);
       expect(l.arrows.filter((a) => a.beside).length, `seed ${seed}`).toBe(c.arrows.filter((a) => a.side && !a.hidden).length);
       checkInvariants(l, c, { strictLabels: false });
+    }
+  });
+});
+
+describe('a flow chart beside an arrow', () => {
+  /** `c` with a flow chart beside arrow `arrowId`: rows of texts, each box pointing down at the next row's first. */
+  const withChart = (c: Chart, arrowId: string, rows: string[][]): Chart => {
+    const made = addSideChart(c, arrowId).chart;
+    const view = sideChartView(made, arrowId)!;
+    const ids = rows.map((r, i) => r.map((_, j) => (i === 0 && j === 0 ? view.rows[0].boxes[0].id : `x${i}${j}`)));
+    const next: Chart = {
+      ...view,
+      rows: rows.map((r, i) => ({ id: `q${i}`, boxes: r.map((text, j) => ({ id: ids[i][j], text, style: {} })) })),
+      arrows: ids.slice(1).map((r, i) => ({ id: `y${i}`, from: ids[i][0], to: r[0], kind: 'default' as const, label: '' })),
+    };
+    return withSideChartView(made, arrowId, next);
+  };
+  const histamine = () =>
+    mk([['Histamine'], ['H1 receptor'], ['Itch']], [
+      ['Histamine', 'H1 receptor', 'binds'],
+      ['H1 receptor', 'Itch', 'sensory nerves'],
+    ]);
+  const inside = (r: Rect, f: Rect, pad: number) => r.x >= f.x + pad - 1e-6 && r.y >= f.y + pad - 1e-6 && r.x + r.width <= f.x + f.width - pad + 1e-6 && r.y + r.height <= f.y + f.height - pad + 1e-6;
+  const headAt = (l: Layout, p: Pt) => l.heads.find((h) => Math.abs(h.x - p.x) < 1e-6 && Math.abs(h.y - p.y) < 1e-6);
+  /** Frames stand clear of the main chart's boxes and labels, and no line of the main chart runs through one. */
+  const framesClear = (l: Layout) => {
+    const labels = [...l.arrows, ...l.joins].flatMap((a) => (a.label ? [a.label] : []));
+    for (const s of l.sideCharts) {
+      for (const b of l.boxes) expect(overlaps(s.frame, b), `frame of ${s.arrowId} and ${b.id}`).toBe(false);
+      for (const lb of labels) expect(overlaps(s.frame, lb), `frame of ${s.arrowId} and label of ${lb.arrowId}`).toBe(false);
+      for (const t of l.sideCharts) if (t !== s) expect(overlaps(s.frame, t.frame)).toBe(false);
+      for (const seg of unionSegments([...l.arrows, ...l.pointers])) expect(segHitsRect(seg, s.frame, 0.5), `a line runs through the frame of ${s.arrowId}`).toBe(false);
+      expect(s.frame.x).toBeGreaterThanOrEqual(0);
+      expect(s.frame.y).toBeGreaterThanOrEqual(0);
+      expect(s.frame.x + s.frame.width).toBeLessThanOrEqual(l.width + 0.01);
+      expect(s.frame.y + s.frame.height).toBeLessThanOrEqual(l.height + 0.01);
+    }
+  };
+
+  it('stands in a frame beyond the label, with an arrow from the frame to the label', () => {
+    const c = withChart(histamine(), 'Histamine>H1 receptor', [['Antihistamine'], ['Blocks the H1 receptor']]);
+    const l = lay(c);
+    checkInvariants(l, c, { strictLabels: true });
+    framesClear(l);
+    expect(l.sideCharts).toHaveLength(1);
+    const s = l.sideCharts[0];
+    expect(s.arrowId).toBe('Histamine>H1 receptor');
+    // Its own boxes and arrow, inside the frame.
+    expect(s.layout.boxes.map((b) => b.lines.join(' '))).toEqual(['Antihistamine', 'Blocks the H1 receptor']);
+    for (const b of s.layout.boxes) expect(inside(b, s.frame, 4), `${b.id} inside its frame`).toBe(true);
+    for (const seg of s.layout.segments) expect(inside({ x: Math.min(seg.x1, seg.x2), y: Math.min(seg.y1, seg.y2), width: Math.abs(seg.x1 - seg.x2), height: Math.abs(seg.y1 - seg.y2) }, s.frame, 4)).toBe(true);
+    expect(s.layout.arrows).toHaveLength(1);
+    // Beyond the label, on its side.
+    const label = l.arrows.find((a) => a.id === s.arrowId)!.label!;
+    if (label.side === 'right') expect(s.frame.x).toBeGreaterThan(label.x + label.width);
+    else expect(s.frame.x + s.frame.width).toBeLessThan(label.x);
+    // A short arrow from the middle of the frame's near side to the label.
+    const ptr = l.pointers.find((p) => p.arrowId === s.arrowId)!;
+    const [tail, tip] = [ptr.points[0], ptr.points.at(-1)!];
+    expect(tail.y).toBeCloseTo(s.frame.y + s.frame.height / 2, 6);
+    expect(Math.abs(tail.x - (label.side === 'right' ? s.frame.x : s.frame.x + s.frame.width))).toBeLessThan(1.01);
+    expect(headAt(l, tip)!.dir).toBe(label.side === 'right' ? 'left' : 'right');
+  });
+
+  it('makes room when it is taller than the gap between the rows', () => {
+    const c = withChart(histamine(), 'Histamine>H1 receptor', [['One'], ['Two'], ['Three'], ['Four']]);
+    const l = lay(c);
+    checkInvariants(l, c, { strictLabels: true });
+    framesClear(l);
+    const s = l.sideCharts[0];
+    const top = l.boxes.find((b) => b.id === 'Histamine')!;
+    const below = l.boxes.find((b) => b.id === 'H1 receptor')!;
+    expect(s.frame.y).toBeGreaterThanOrEqual(top.y + top.height);
+    expect(s.frame.y + s.frame.height).toBeLessThanOrEqual(below.y);
+  });
+
+  it('stands with the note boxes of its arrow, each pointing at the label', () => {
+    let c = withChart(histamine(), 'Histamine>H1 receptor', [['Antihistamine']]);
+    c = addSideBox(c, 'Histamine>H1 receptor', 'Mast cells').chart;
+    const l = lay(c);
+    checkInvariants(l, c, { strictLabels: true });
+    framesClear(l);
+    const ptrs = l.pointers.filter((p) => p.arrowId === 'Histamine>H1 receptor' && !p.target);
+    expect(ptrs).toHaveLength(2);
+    expect(ptrs[0].points.at(-1)).toEqual(ptrs[1].points.at(-1));
+  });
+
+  it('is drawn beside a line that runs round the outside of the chart too', () => {
+    let c = mk([['A'], ['B'], ['C']], [['A', 'B'], ['B', 'C']]);
+    c = addUpArrow(c, 'C', 'A', 'negative', 'feedback');
+    const loop = c.arrows.find((a) => a.up && a.from === 'A')!.id;
+    c = withChart(c, loop, [['Drug'], ['Effect']]);
+    const l = lay(c);
+    checkInvariants(l, c, { strictLabels: false });
+    framesClear(l);
+    expect(l.sideCharts.map((s) => s.arrowId)).toEqual([loop]);
+  });
+
+  it('draws arrows from its boxes into boxes and lines of the main chart', () => {
+    const made = withChart(histamine(), 'Histamine>H1 receptor', [['Antihistamine'], ['Sedation']]);
+    const own = sideChartView(made, 'Histamine>H1 receptor')!.rows.map((r) => r.boxes[0].id);
+    let c = addSideLink(made, 'Histamine>H1 receptor', { from: own[1], to: 'Itch', kind: 'positive' });
+    c = addSideLink(c, 'Histamine>H1 receptor', { from: own[0], to: 'H1 receptor>Itch', toArrow: true, kind: 'negative' });
+    const l = lay(c);
+    checkInvariants(l, c, { strictLabels: true });
+    framesClear(l);
+    expect(l.links).toHaveLength(2);
+    const s = l.sideCharts[0];
+    const ownBox = (id: string) => s.layout.boxes.find((b) => b.id === id)!;
+    const labels = [...l.arrows, ...l.joins].flatMap((a) => (a.label ? [a.label] : []));
+    for (const k of l.links) {
+      const from = ownBox(k.from);
+      expect(edgeOf(k.points[0], from), `${k.id} leaves its box`).not.toBeNull();
+      for (let i = 0; i + 1 < k.points.length; i++) {
+        const [p, q] = [k.points[i], k.points[i + 1]];
+        expect(Math.abs(p.x - q.x) < 1e-6 || Math.abs(p.y - q.y) < 1e-6).toBe(true);
+        const seg = { x1: p.x, y1: p.y, x2: q.x, y2: q.y };
+        for (const b of [...l.boxes, ...s.layout.boxes]) expect(segHitsRect(seg, b, 1), `${k.id} runs through ${b.id}`).toBe(false);
+        for (const lb of [...labels, ...s.layout.arrows.flatMap((a) => (a.label ? [a.label] : []))]) expect(segHitsRect(seg, lb, 0), `${k.id} runs through a label`).toBe(false);
+      }
+      const tip = k.points.at(-1)!;
+      expect(headAt(l, tip)?.shape).toBe(k.kind === 'negative' ? 'bar' : 'arrow');
+      expect(headAt(l, tip)?.color).toBe(ARROW_COLORS[k.kind]);
+    }
+    // Into the box: through an edge of its own, not where the main arrow comes in.
+    const toBox = l.links.find((k) => !k.toArrow)!;
+    const itch = l.boxes.find((b) => b.id === 'Itch')!;
+    const tipEdge = edgeOf(toBox.points.at(-1)!, itch);
+    expect(tipEdge).not.toBeNull();
+    const main = l.arrows.find((a) => a.id === 'H1 receptor>Itch')!.points.at(-1)!;
+    expect(Math.hypot(toBox.points.at(-1)!.x - main.x, toBox.points.at(-1)!.y - main.y)).toBeGreaterThanOrEqual(METRICS.portGap);
+    // Into the line: across it, ending just short of it, between its ends and clear of its label.
+    const toLine = l.links.find((k) => k.toArrow)!;
+    const line = l.arrows.find((a) => a.id === 'H1 receptor>Itch')!;
+    const tip = toLine.points.at(-1)!;
+    const before = toLine.points.at(-2)!;
+    expect(before.y).toBeCloseTo(tip.y, 6);
+    const lx = line.points[0].x;
+    expect(line.points.every((p) => Math.abs(p.x - lx) < 1e-6)).toBe(true);
+    expect(Math.abs(tip.x - lx)).toBeLessThan(4);
+    expect(Math.abs(tip.x - lx)).toBeGreaterThan(0.5);
+    expect(tip.y).toBeGreaterThan(line.points[0].y + METRICS.arrowLen);
+    expect(tip.y).toBeLessThan(line.points.at(-1)!.y - METRICS.arrowLen);
+    const lb = line.label!;
+    expect(tip.y < lb.y - 2 || tip.y > lb.y + lb.height + 2).toBe(true);
+  });
+
+  it('is drawn in its frame, beneath the lines, and a tap on it names its arrow', () => {
+    const made = withChart(histamine(), 'Histamine>H1 receptor', [['Antihistamine'], ['Sedation']]);
+    const own = sideChartView(made, 'Histamine>H1 receptor')!.rows.map((r) => r.boxes[0].id);
+    const c = addSideLink(made, 'Histamine>H1 receptor', { from: own[1], to: 'Itch', kind: 'positive' });
+    const scene = buildScene(lay(c));
+    const keys = scene.groups.map((g) => g.key);
+    const frame = scene.groups.find((g) => g.under)!;
+    expect(frame.ref).toEqual({ type: 'beside', id: 'Histamine>H1 receptor' });
+    expect(keys.indexOf(frame.key)).toBeLessThan(keys.indexOf('lines'));
+    const texts = (g: { prims: { text?: string }[] }) => g.prims.flatMap((p) => (p.text ? [p.text] : []));
+    const boxes = scene.groups.filter((g) => g.ref?.type === 'beside' && g.ref.part && texts(g).length);
+    expect(boxes.map((g) => [(g.ref as { part?: string }).part, texts(g).join(' ')])).toEqual([
+      [own[0], 'Antihistamine'],
+      [own[1], 'Sedation'],
+    ]);
+    // Keys are all different, and nothing of the flow chart is taken for a box or arrow of the main chart.
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(scene.groups.filter((g) => g.ref?.type === 'box').map((g) => g.ref!.id)).toEqual(['Histamine', 'H1 receptor', 'Itch']);
+  });
+
+  it('holds the rules beside random arrows', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      let c = randomFull(seed);
+      const rand = rng(seed * 13 + 5);
+      const free = c.arrows.filter((a) => !a.side && !a.hidden);
+      for (const a of free) {
+        if (rand() > 0.3) continue;
+        const n = 1 + Math.floor(rand() * 3);
+        c = withChart(c, a.id, Array.from({ length: n }, () => [randomText(rand, 2)]));
+      }
+      const l = lay(c);
+      checkInvariants(l, c, { strictLabels: false });
+      framesClear(l);
     }
   });
 });

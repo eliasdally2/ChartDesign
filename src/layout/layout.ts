@@ -29,6 +29,11 @@
  *  - a box beside another box sits in its row, on its left or right, as near
  *    as the arrow between them and what hangs under either allows; that arrow
  *    runs straight between the two facing sides, its label above the line
+ *  - a flow chart beside an arrow is laid out as a chart of its own, in a
+ *    frame that stands where a label box would (stacked with the arrow's
+ *    label boxes), with a short arrow from the frame to the label; arrows
+ *    from its boxes into the main chart run along horizontal and vertical
+ *    lines, the way that crosses the fewest boxes and labels
  */
 import { buildForest, indexChart, joinOf, normalize, orderedParents, sideLevels, type ChartIndex, type Forest } from '../model/graph';
 import {
@@ -42,6 +47,8 @@ import {
   type LineDash,
   type LineStyle,
   type SideBox,
+  type SideChart,
+  type SideLink,
   LINE_WIDTH,
 } from '../model/types';
 import { balancedWidth, LINE_HEIGHT, wrapText, type FontSpec, type Measure } from './text';
@@ -97,6 +104,12 @@ export const METRICS = {
   besideGap: 48,
   /** Space between a sideways arrow's line and its label above it. */
   besideLabelGap: 5,
+  /** Space between a flow chart beside an arrow and its frame. */
+  framePad: 10,
+  /** Thickness of that frame's border. */
+  frameStroke: 1,
+  /** Space between the tip of an arrow into a line and that line. */
+  linkTip: 2,
   /** Space between one legend entry and the next. */
   legendItemGap: 18,
   /** Space between a legend swatch and its name. */
@@ -259,6 +272,28 @@ export interface LaidLegend {
   items: LegendItem[];
 }
 
+/** A flow chart beside an arrow: its frame, and its own layout moved into place inside it. */
+export interface LaidSideChart {
+  arrowId: string;
+  frame: { x: number; y: number; width: number; height: number };
+  layout: Layout;
+}
+
+/** An arrow from a box of a flow chart beside an arrow into a box, or an arrow's line, of the main chart. */
+export interface LaidLink {
+  id: string;
+  /** The arrow whose flow chart it comes from. */
+  arrowId: string;
+  /** Its own box, in that flow chart. */
+  from: string;
+  to: string;
+  toArrow?: true;
+  kind: ArrowKind;
+  color: string;
+  /** Tail at its box, tip at the box or line it points at. */
+  points: Pt[];
+}
+
 export interface Layout {
   width: number;
   height: number;
@@ -270,6 +305,9 @@ export interface Layout {
   pointers: LaidPointer[];
   /** Every joined stretch, labelled or not. */
   joins: LaidJoin[];
+  /** Flow charts beside arrows, and the arrows from their boxes into the chart. */
+  sideCharts: LaidSideChart[];
+  links: LaidLink[];
   /** Arrow lines with shared stretches drawn once. */
   segments: LineSeg[];
   heads: ArrowHead[];
@@ -290,6 +328,8 @@ interface SideNode {
   kids: SideNode[];
   /** Height of the box or of everything pointing at it, stacked, whichever is taller. */
   band: number;
+  /** For the frame of a flow chart beside the arrow: its own layout, not yet moved into place. */
+  frame?: Layout;
 }
 
 /** An arrow's label boxes: a tree growing outward from the label, one column per level. */
@@ -546,17 +586,18 @@ function separation(a: Contour, b: Contour): number {
   return d;
 }
 
-export function computeLayout(input: Chart, measure: Measure): Layout {
+export function computeLayout(input: Chart, measure: Measure, opts: { legend?: boolean } = {}): Layout {
   const chart = normalize(input);
+  const legend = opts.legend !== false;
   let sides = new Map<string, Side>();
-  let pass = layoutPass(chart, measure, sides);
+  let pass = layoutPass(chart, measure, sides, legend);
   // Labels then move to the side of their line that faces outwards; that can
   // move things, so check once more.
   for (let i = 0; i < 2; i++) {
     const want = wantedSides(pass);
     if (!want) break;
     sides = want;
-    pass = layoutPass(chart, measure, sides);
+    pass = layoutPass(chart, measure, sides, legend);
   }
   return pass.layout;
 }
@@ -602,7 +643,8 @@ function measureUnit(a: Arrow, sbs: SideBox[], chart: Chart, measure: Measure) {
   let reach = width > 0 ? M.labelOffset + width : 0;
   let unitHeight = height;
   let chain: SideInfo | undefined;
-  if (sbs.length) {
+  const sub = a.sideChart && !a.side && a.sideChart.rows.some((r) => r.boxes.length) ? sideLayout(a.sideChart, chart, measure) : undefined;
+  if (sbs.length || sub) {
     const levels = sideLevels(sbs);
     const nodes = new Map<string, SideNode>();
     for (const sb of sbs) {
@@ -620,6 +662,15 @@ function measureUnit(a: Arrow, sbs: SideBox[], chart: Chart, measure: Measure) {
       const t = sb.target ? nodes.get(sb.target) : undefined;
       (t ? t.kids : roots).push(n);
     }
+    if (sub) {
+      // The flow chart's frame stands below the label boxes pointing at the label.
+      const fw = sub.width - 2 * M.margin + 2 * M.framePad;
+      const fh = sub.height - 2 * M.margin + 2 * M.framePad;
+      const box: SideBox = { id: frameKey(a.id), text: '', style: {}, arrowId: a.id, kind: 'default' };
+      const frame: SideNode = { box, style: { ...settings.boxStyle, strokeWidth: M.frameStroke }, lines: [], width: fw, height: fh, level: 1, kids: [], band: fh, frame: sub };
+      nodes.set(box.id, frame);
+      roots.push(frame);
+    }
     const band = (n: SideNode): number => {
       n.kids.forEach(band);
       n.band = Math.max(n.height, stackOf(n.kids));
@@ -636,7 +687,31 @@ function measureUnit(a: Arrow, sbs: SideBox[], chart: Chart, measure: Measure) {
   return { lines, width, height, fontSize: labelFont.size, chain, reach, unitHeight };
 }
 
-function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): Pass {
+/** Key of the frame around an arrow's flow chart, where a label box would have its id. */
+export const frameKey = (arrowId: string) => `frame:${arrowId}`;
+
+const sideLayouts = new WeakMap<SideChart, { key: unknown[]; layout: Layout }>();
+
+/** The layout of a flow chart beside an arrow, as a chart of its own with the main chart's settings and colours. */
+function sideLayout(sc: SideChart, chart: Chart, measure: Measure): Layout {
+  const key = [chart.settings, chart.categories, measure];
+  const hit = sideLayouts.get(sc);
+  if (hit && hit.key.every((k, i) => k === key[i])) return hit.layout;
+  const view: Chart = {
+    version: 1,
+    name: '',
+    rows: sc.rows,
+    arrows: sc.arrows,
+    settings: chart.settings,
+    ...(sc.sideBoxes ? { sideBoxes: sc.sideBoxes } : {}),
+    ...(chart.categories ? { categories: chart.categories } : {}),
+  };
+  const layout = computeLayout(view, measure, { legend: false });
+  sideLayouts.set(sc, { key, layout });
+  return layout;
+}
+
+function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, withLegend: boolean): Pass {
   // Hidden arrows place boxes like any other (the forest), but none of them is
   // drawn: everything below works on the arrows that show.
   const forest = buildForest(input, indexChart(input));
@@ -696,7 +771,7 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
   for (const a of chart.arrows) {
     if (level(a)) continue;
     const sb = sideByArrow.get(a.id) ?? [];
-    if (a.kind === 'default' && !a.label.trim() && !sb.length) continue;
+    if (a.kind === 'default' && !a.label.trim() && !sb.length && !a.sideChart) continue;
     const m = measureUnit(a, sb, chart, measure);
     if (loopIds.has(a.id)) {
       loopLabels.set(a.id, { arrow: a, mode: 'whole', side: 'right', owner: '', ...m });
@@ -1308,6 +1383,7 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
   const pointers: LaidPointer[] = [];
   const units: Unit[] = [];
   const sideBoxes: LaidBox[] = [];
+  const sideCharts: LaidSideChart[] = [];
   /** The vertical stretches of every arrow. */
   const verticals = arrows.flatMap((a) =>
     a.points.slice(1).flatMap((q, i) => {
@@ -1340,6 +1416,7 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
     }
     sideBoxes.push(...placed.boxes);
     pointers.push(...placed.pointers);
+    sideCharts.push(...placed.sideCharts);
     units.push({ arrowId: info.arrow.id, side: info.side, lineX, fixed: loop || !!info.fixed });
   };
   for (const list of stacks.values()) {
@@ -1367,17 +1444,19 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
     boxes.push(b);
     height = Math.max(height, b.y + b.height + M.margin);
   }
+  for (const sc of sideCharts) height = Math.max(height, sc.frame.y + sc.frame.height + M.margin);
+  const links = routeLinks(chart, sideCharts, boxes, arrows, joins, pointers);
 
   /* ---------- 11. lines: draw shared stretches once ---------- */
   // A green or red joined line takes its colour, arrowhead included.
   const recolour = joins.filter((j) => j.kind !== 'default');
-  const heads = headsOf([...arrows, ...pointers], recolour);
-  const segments = [...unionSegments(arrows, recolour, heads), ...unionSegments(pointers, [], heads)];
+  const heads = headsOf([...arrows, ...pointers, ...links], recolour);
+  const segments = [...unionSegments(arrows, recolour, heads), ...unionSegments(pointers, [], heads), ...unionSegments(links, [], heads)];
 
   let width = Math.ceil(maxX - minX + 2 * M.margin);
 
   /* ---------- 12. legend: the categories in use, below the chart ---------- */
-  const legend = layoutLegend(chart, measure, width, height);
+  const legend = withLegend ? layoutLegend(chart, measure, width, height) : undefined;
   if (legend) {
     height = legend.y + legend.height + M.margin;
     width = Math.max(width, Math.ceil(legend.x + legend.width + M.margin));
@@ -1391,6 +1470,8 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>): P
       arrows,
       pointers,
       joins,
+      sideCharts,
+      links,
       segments,
       heads,
       stroke: M.stroke,
@@ -1547,10 +1628,14 @@ function placeLabel(info: LabelInfo, lineX: number, cy: number): LaidLabel {
  * pointing at it, and their short arrows run inward along horizontal and
  * vertical lines into the side of the box (or the label) they point at.
  */
-function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLabel; boxes: LaidBox[]; pointers: LaidPointer[] } {
+function placeUnit(
+  info: LabelInfo,
+  lineX: number,
+  cy: number,
+): { label?: LaidLabel; boxes: LaidBox[]; pointers: LaidPointer[]; sideCharts: LaidSideChart[] } {
   const label = info.width > 0 ? placeLabel(info, lineX, cy) : undefined;
   const side = info.chain;
-  if (!side) return { label, boxes: [], pointers: [] };
+  if (!side) return { label, boxes: [], pointers: [], sideCharts: [] };
   const dir = info.side === 'right' ? 1 : -1;
   const tipX = lineX + dir * tipOffset(info.width);
   // Inner edge of each column (the side facing the label).
@@ -1562,6 +1647,7 @@ function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLa
   });
   const boxes: LaidBox[] = [];
   const pointers: LaidPointer[] = [];
+  const sideCharts: LaidSideChart[] = [];
   /** Where an arrow into it ends, and the x of the channel its feeders come down. */
   const point = (n: SideNode, ncy: number, tip: { x: number; chan: number; target?: string }) => {
     const sb = n.style.strokeWidth;
@@ -1584,7 +1670,12 @@ function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLa
       level: n.level,
       ...(tip.target ? { pointsAt: tip.target } : {}),
     };
-    boxes.push(box);
+    if (n.frame) {
+      // The flow chart's own layout has a margin all round; inside the frame it has the frame's padding.
+      const frame = { x: bx, y: ncy - n.height / 2, width: n.width, height: n.height };
+      const moved = moveLayout(n.frame, frame.x + M.framePad - M.margin, frame.y + M.framePad - M.margin);
+      sideCharts.push({ arrowId: info.arrow.id, frame, layout: moved });
+    } else boxes.push(box);
     const tail = inner[n.level - 1];
     const straight = Math.abs(ncy - cyOf.get(tip.target ?? '')!) < 0.01;
     const tcy = cyOf.get(tip.target ?? '')!;
@@ -1623,7 +1714,32 @@ function placeUnit(info: LabelInfo, lineX: number, cy: number): { label?: LaidLa
     }
   };
   stack(side.roots, cy, { x: tipX, chan: tipX + (dir * M.sideArrowLen) / 2 });
-  return { label, boxes, pointers };
+  return { label, boxes, pointers, sideCharts };
+}
+
+/** A layout with everything in it moved by (dx, dy). */
+export function moveLayout(l: Layout, dx: number, dy: number): Layout {
+  const pt = (p: Pt): Pt => ({ x: p.x + dx, y: p.y + dy });
+  const label = (lb: LaidLabel): LaidLabel => ({
+    ...lb,
+    x: lb.x + dx,
+    y: lb.y + dy,
+    textX: lb.textX + dx,
+    textTop: lb.textTop + dy,
+    lineX: lb.lineX + dx,
+    ...(lb.symbol ? { symbol: { ...lb.symbol, cx: lb.symbol.cx + dx, cy: lb.symbol.cy + dy } } : {}),
+  });
+  return {
+    ...l,
+    boxes: l.boxes.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy, cx: b.cx + dx, textTop: b.textTop + dy })),
+    arrows: l.arrows.map((a) => ({ ...a, points: a.points.map(pt), ...(a.label ? { label: label(a.label) } : {}) })),
+    pointers: l.pointers.map((p) => ({ ...p, points: p.points.map(pt) })),
+    joins: l.joins.map((j) => ({ ...j, points: [pt(j.points[0]), pt(j.points[1])], ...(j.label ? { label: label(j.label) } : {}) })),
+    segments: l.segments.map((g) => ({ ...g, x1: g.x1 + dx, y1: g.y1 + dy, x2: g.x2 + dx, y2: g.y2 + dy })),
+    heads: l.heads.map((h) => ({ ...h, x: h.x + dx, y: h.y + dy })),
+    sideCharts: l.sideCharts.map((c) => ({ ...c, frame: { ...c.frame, x: c.frame.x + dx, y: c.frame.y + dy }, layout: moveLayout(c.layout, dx, dy) })),
+    links: l.links.map((k) => ({ ...k, points: k.points.map(pt) })),
+  };
 }
 
 /**
@@ -1831,4 +1947,216 @@ export function headsOf(paths: Path[], recolour: Recolour[] = []): ArrowHead[] {
       width,
     };
   });
+}
+
+/* ---------- arrows from a flow chart beside an arrow into the main chart ---------- */
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where a link can end: its tip, and the way its last run heads. */
+interface Port extends Pt {
+  dir: HeadDir;
+}
+
+type Run2 = readonly [Pt, Pt];
+
+const runsOf = (pts: Pt[]): Run2[] => pts.slice(1).map((q, i) => [pts[i], q] as const);
+
+const hitsRect = ([p, q]: Run2, r: Rect, pad: number) =>
+  Math.max(p.x, q.x) > r.x + pad && Math.min(p.x, q.x) < r.x + r.width - pad && Math.max(p.y, q.y) > r.y + pad && Math.min(p.y, q.y) < r.y + r.height - pad;
+
+/** Length two runs lie on top of each other or close beside each other, or -1 when they cross each other. */
+function meeting([p, q]: Run2, [r, s]: Run2): number {
+  const near = 5;
+  const vert = (u: Pt, v: Pt) => Math.abs(u.x - v.x) < 0.01;
+  const [v1, v2] = [vert(p, q), vert(r, s)];
+  if (v1 && v2) return Math.abs(p.x - r.x) < near ? Math.min(Math.max(p.y, q.y), Math.max(r.y, s.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, s.y)) : 0;
+  if (!v1 && !v2) return Math.abs(p.y - r.y) < near ? Math.min(Math.max(p.x, q.x), Math.max(r.x, s.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, s.x)) : 0;
+  const [a, b] = v1 ? [[p, q], [r, s]] : [[r, s], [p, q]];
+  const x = a[0].x;
+  const y = b[0].y;
+  const inside = (u: number, lo: number, hi: number) => u > Math.min(lo, hi) + 0.01 && u < Math.max(lo, hi) - 0.01;
+  return inside(x, b[0].x, b[1].x) && inside(y, a[0].y, a[1].y) ? -1 : 0;
+}
+
+/** Places on a box's edges for a link to end, apart from where arrows meet the box. */
+function boxPorts(b: LaidBox, ends: Pt[]): Port[] {
+  const h = b.style.strokeWidth / 2;
+  const out: Port[] = [];
+  for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+    out.push({ x: b.x + b.width * f, y: b.y - h, dir: 'down' }, { x: b.x + b.width * f, y: b.y + b.height + h, dir: 'up' });
+  }
+  for (const f of [0.5, 0.3, 0.7]) {
+    out.push({ x: b.x - h, y: b.y + b.height * f, dir: 'right' }, { x: b.x + b.width + h, y: b.y + b.height * f, dir: 'left' });
+  }
+  return out.filter((p) => ends.every((e) => Math.hypot(e.x - p.x, e.y - p.y) >= M.portGap));
+}
+
+/** Places along an arrow's line for a link to end just short of: away from its ends, its label and any joined stretch. */
+function linePorts(a: LaidArrow, joins: LaidJoin[]): Port[] {
+  const gap = (a.line?.width ?? LINE_WIDTH) / 2 + M.linkTip;
+  const keep = M.arrowLen + 8;
+  const out: Port[] = [];
+  const onJoin = (x: number, y: number) =>
+    joins.some((j) => Math.abs(j.points[0].x - x) < 0.01 && y >= Math.min(j.points[0].y, j.points[1].y) - 6 && y <= Math.max(j.points[0].y, j.points[1].y) + 6);
+  for (const [p, q] of runsOf(a.points)) {
+    const vertical = Math.abs(p.x - q.x) < 0.01;
+    const [lo, hi] = vertical ? [Math.min(p.y, q.y) + keep, Math.max(p.y, q.y) - keep] : [Math.min(p.x, q.x) + keep, Math.max(p.x, q.x) - keep];
+    if (hi <= lo) continue;
+    // The label's stretch is left to the label.
+    let free: [number, number][] = [[lo, hi]];
+    const lb = a.label;
+    if (vertical && lb && Math.abs(lb.lineX - p.x) < 0.01) {
+      const [a0, a1] = [lb.y - 6, lb.y + lb.height + 6];
+      free = free.flatMap(([u, v]) => [[u, Math.min(v, a0)], [Math.max(u, a1), v]] as [number, number][]).filter(([u, v]) => v - u >= 0);
+    }
+    for (const [u, v] of free) {
+      const at = v - u > 40 ? [(u + v) / 2, u + (v - u) / 4, v - (v - u) / 4] : [(u + v) / 2];
+      for (const t of at) {
+        if (vertical) {
+          if (onJoin(p.x, t)) continue;
+          out.push({ x: p.x - gap, y: t, dir: 'right' }, { x: p.x + gap, y: t, dir: 'left' });
+        } else out.push({ x: t, y: p.y - gap, dir: 'down' }, { x: t, y: p.y + gap, dir: 'up' });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Right-angled ways from a box to a port, with up to four bends: straight,
+ * one bend, or through channels near the port, just outside the box, or just
+ * outside its frame.
+ */
+function routesTo(s: LaidBox, frame: Rect, port: Port): Pt[][] {
+  const h = s.style.strokeWidth / 2;
+  const [L, R, T, B] = [s.x - h, s.x + s.width + h, s.y - h, s.y + s.height + h];
+  const cx = s.cx;
+  const cy = s.y + s.height / 2;
+  const { x: px, y: py, dir } = port;
+  // The last run is long enough for its arrowhead.
+  const need = M.arrowLen + 6;
+  const across = dir === 'left' || dir === 'right';
+  const d = dir === 'right' || dir === 'down' ? 1 : -1;
+  const xs = [L - 10, R + 10, frame.x - 10, frame.x + frame.width + 10, ...(across ? [px - d * (need + 6)] : [])];
+  const ys = [T - 10, B + 10, frame.y - 10, frame.y + frame.height + 10, ...(across ? [] : [py - d * (need + 6)])];
+  const out: Pt[][] = [];
+  /** Leaves the box by the side the first run heads to, and ends with a run long enough, the right way. */
+  const ok = (pts: Pt[]) => {
+    for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) < 1) return false;
+    const [a, b] = pts;
+    const out1 = (Math.abs(a.x - R) < 0.01 && b.x > R) || (Math.abs(a.x - L) < 0.01 && b.x < L) || (Math.abs(a.y - B) < 0.01 && b.y > B) || (Math.abs(a.y - T) < 0.01 && b.y < T);
+    const [y, z] = pts.slice(-2);
+    const last = across ? Math.abs(y.y - z.y) < 0.01 && d * (z.x - y.x) >= need : Math.abs(y.x - z.x) < 0.01 && d * (z.y - y.y) >= need;
+    return out1 && last;
+  };
+  const sideAt = (x: number) => (x > R ? R : L);
+  const endAt = (y: number) => (y > B ? B : T);
+  const add = (pts: Pt[]) => {
+    if (ok(pts)) out.push(pts);
+  };
+  if (across) {
+    // Straight, or down/up then across.
+    if (py > s.y + 6 && py < s.y + s.height - 6) add([{ x: px > cx ? R : L, y: py }, { x: px, y: py }]);
+    if (py > B || py < T) add([{ x: cx, y: endAt(py) }, { x: cx, y: py }, { x: px, y: py }]);
+    for (const xm of xs) {
+      add([{ x: sideAt(xm), y: cy }, { x: xm, y: cy }, { x: xm, y: py }, { x: px, y: py }]);
+      for (const ym of ys) add([{ x: cx, y: endAt(ym) }, { x: cx, y: ym }, { x: xm, y: ym }, { x: xm, y: py }, { x: px, y: py }]);
+    }
+  } else {
+    // Straight, or across then down/up.
+    if (px > s.x + 6 && px < s.x + s.width - 6) add([{ x: px, y: py > cy ? B : T }, { x: px, y: py }]);
+    if (px > R || px < L) add([{ x: sideAt(px), y: cy }, { x: px, y: cy }, { x: px, y: py }]);
+    for (const ym of ys) {
+      add([{ x: cx, y: endAt(ym) }, { x: cx, y: ym }, { x: px, y: ym }, { x: px, y: py }]);
+      for (const xm of xs) add([{ x: sideAt(xm), y: cy }, { x: xm, y: cy }, { x: xm, y: ym }, { x: px, y: ym }, { x: px, y: py }]);
+    }
+  }
+  return out;
+}
+
+/** How bad a route is: boxes and labels it runs through, lines it runs along or crosses, then its length and bends. */
+function routeCost(pts: Pt[], blocks: { r: Rect; pad: number }[], lines: Run2[]): number {
+  let cost = (pts.length - 2) * 2;
+  for (const run of runsOf(pts)) {
+    for (const { r, pad } of blocks) if (hitsRect(run, r, pad)) cost += 1000;
+    for (const l of lines) {
+      const m = meeting(run, l);
+      if (m > 0.5) cost += 500;
+      else if (m < 0) cost += 10;
+    }
+    cost += Math.hypot(run[1].x - run[0].x, run[1].y - run[0].y) / 100;
+  }
+  return cost;
+}
+
+/**
+ * The arrows from the boxes of flow charts beside arrows into boxes, or
+ * arrows' lines, of the main chart: each the way that runs through the fewest
+ * boxes and labels and along or across the fewest lines.
+ */
+function routeLinks(chart: Chart, sideCharts: LaidSideChart[], boxes: LaidBox[], arrows: LaidArrow[], joins: LaidJoin[], pointers: LaidPointer[]): LaidLink[] {
+  const out: LaidLink[] = [];
+  if (!sideCharts.length) return out;
+  const byArrow = new Map(sideCharts.map((s) => [s.arrowId, s]));
+  const boxById = new Map(boxes.map((b) => [b.id, b]));
+  const arrowById = new Map(arrows.map((a) => [a.id, a]));
+  const labels = [...arrows, ...joins].flatMap((a) => (a.label ? [a.label] : []));
+  const lines = [...arrows, ...pointers, ...joins].flatMap((p) => runsOf(p.points));
+  const ends = arrows.flatMap((a) => [a.points[0], a.points.at(-1)!]);
+  for (const a of chart.arrows) {
+    const sc = byArrow.get(a.id);
+    const list: SideLink[] = a.sideChart?.links ?? [];
+    if (!sc || !list.length) continue;
+    const own = sc.layout;
+    const ownLabels = [...own.arrows, ...own.joins].flatMap((x) => (x.label ? [x.label] : []));
+    const f = sc.frame;
+    const border = [
+      { x: f.x, y: f.y },
+      { x: f.x + f.width, y: f.y },
+      { x: f.x + f.width, y: f.y + f.height },
+      { x: f.x, y: f.y + f.height },
+      { x: f.x, y: f.y },
+    ];
+    const ownLines = [...own.arrows, ...own.pointers, ...own.joins].flatMap((p) => runsOf(p.points)).concat(runsOf(border));
+    for (const k of list) {
+      const from = own.boxes.find((b) => b.id === k.from && b.labelFor === undefined);
+      const target = k.toArrow ? arrowById.get(k.to) : boxById.get(k.to);
+      if (!from || !target) continue;
+      const blocks = [
+        // Clear of boxes by a little more than a touch, but into the one it points at.
+        ...boxes.map((r) => ({ r, pad: r === target ? 1 : -5 })),
+        ...labels.map((r) => ({ r, pad: 0 })),
+        ...sideCharts.filter((o) => o !== sc).map((o) => ({ r: o.frame, pad: 0 })),
+        ...own.boxes.filter((b) => b !== from).map((r) => ({ r, pad: 1 })),
+        ...ownLabels.map((r) => ({ r, pad: 0 })),
+      ];
+      const taken = [...lines, ...ownLines, ...out.flatMap((l) => runsOf(l.points))];
+      const ports = k.toArrow ? linePorts(target as LaidArrow, joins) : boxPorts(target as LaidBox, ends);
+      let best: { pts: Pt[]; cost: number } | undefined;
+      for (const port of ports) {
+        for (const pts of routesTo(from, sc.frame, port)) {
+          const cost = routeCost(pts, blocks, taken);
+          if (!best || cost < best.cost - 1e-9) best = { pts, cost };
+        }
+      }
+      if (!best) continue;
+      out.push({
+        id: k.id,
+        arrowId: a.id,
+        from: k.from,
+        to: k.to,
+        ...(k.toArrow ? { toArrow: true as const } : {}),
+        kind: k.kind,
+        color: ARROW_COLORS[k.kind],
+        points: best.pts,
+      });
+    }
+  }
+  return out;
 }

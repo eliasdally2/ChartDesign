@@ -93,6 +93,31 @@ export interface Arrow {
    * and the arrow runs sideways between them. `up` points it back at `from`.
    */
   side?: 'left' | 'right';
+  /** A small flow chart of its own, drawn in a frame beside the arrow's label and pointing at it. */
+  sideChart?: SideChart;
+}
+
+/**
+ * A flow chart beside an arrow: its own boxes and arrows (ids of its own,
+ * apart from the main chart's), and arrows from its boxes into boxes or
+ * arrows of the main chart.
+ */
+export interface SideChart {
+  rows: Row[];
+  arrows: Arrow[];
+  sideBoxes?: SideBox[];
+  links?: SideLink[];
+}
+
+/** An arrow from a box of a flow chart beside an arrow into a box, or an arrow's line, of the main chart. */
+export interface SideLink {
+  id: string;
+  /** Its own box the arrow starts at. */
+  from: string;
+  /** The main chart's box (or arrow, with `toArrow`) it points at. */
+  to: string;
+  toArrow?: true;
+  kind: ArrowKind;
 }
 
 export type LineDash = 'dashed' | 'dotted';

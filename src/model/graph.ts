@@ -1,4 +1,4 @@
-import type { Arrow, Box, Chart, SideBox } from './types';
+import type { Arrow, Box, Chart, SideBox, SideChart, SideLink } from './types';
 
 /** Lookup tables derived from a chart. Cheap to build; rebuild after every change. */
 export interface ChartIndex {
@@ -344,7 +344,7 @@ export function normalize(input: Chart): Chart {
   if (chart.rows.some((r) => r.boxes.length === 0) && chart.rows.some((r) => r.boxes.length > 0)) {
     chart = { ...chart, rows: chart.rows.filter((r) => r.boxes.length > 0) };
   }
-  chart = cleanJoins(cleanArrows(chart));
+  chart = cleanSideCharts(cleanJoins(cleanArrows(chart)));
   // Primary parents depend on the order of the row above, so each pass can
   // settle one more row; repeat until nothing moves.
   for (let pass = 0; pass < chart.rows.length + 2; pass++) {
@@ -374,4 +374,45 @@ export function normalize(input: Chart): Chart {
     chart = { ...chart, rows };
   }
   return chart;
+}
+
+/**
+ * Tidies every arrow's flow chart: its rows and arrows like any chart's, no
+ * links to what is gone, and none at all where it has no boxes (or its arrow
+ * runs sideways, where the label stands between two boxes). Gives back the
+ * same chart when nothing changes.
+ */
+export function cleanSideCharts(chart: Chart): Chart {
+  if (!chart.arrows.some((a) => a.sideChart)) return chart;
+  const idx = indexChart(chart);
+  const arrowIds = new Set(chart.arrows.map((a) => a.id));
+  let changed = false;
+  const arrows = chart.arrows.map((a): Arrow => {
+    const sc = a.sideChart;
+    if (!sc) return a;
+    const next = cleanOne(a, sc, (l) => (l.toArrow ? arrowIds.has(l.to) : idx.rowOf.has(l.to)), chart);
+    if (next === sc) return a;
+    changed = true;
+    const { sideChart: _old, ...rest } = a;
+    return next ? { ...rest, sideChart: next } : rest;
+  });
+  return changed ? { ...chart, arrows } : chart;
+}
+
+function cleanOne(a: Arrow, sc: SideChart, reaches: (l: SideLink) => boolean, chart: Chart): SideChart | undefined {
+  if (a.side || !sc.rows.some((r) => r.boxes.length)) return undefined;
+  // Its arrows have no flow charts of their own.
+  const own = sc.arrows.some((x) => x.sideChart) ? sc.arrows.map(({ sideChart: _nested, ...x }) => x) : sc.arrows;
+  const view: Chart = { version: 1, name: '', rows: sc.rows, arrows: own, settings: chart.settings, ...(sc.sideBoxes ? { sideBoxes: sc.sideBoxes } : {}) };
+  const n = normalize(view);
+  const boxes = new Set(n.rows.flatMap((r) => r.boxes.map((b) => b.id)));
+  const links = (sc.links ?? []).filter((l) => boxes.has(l.from) && reaches(l));
+  const same = n.rows === sc.rows && n.arrows === sc.arrows && n.sideBoxes === sc.sideBoxes && links.length === (sc.links ?? []).length;
+  if (same) return sc;
+  return {
+    rows: n.rows,
+    arrows: n.arrows,
+    ...(n.sideBoxes?.length ? { sideBoxes: n.sideBoxes } : {}),
+    ...(links.length ? { links } : {}),
+  };
 }

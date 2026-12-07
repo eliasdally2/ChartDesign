@@ -19,6 +19,7 @@ import {
 } from '../model/ops';
 import { normalize } from '../model/graph';
 import { buildFromNL, nlInSync, pairKey } from '../model/nl';
+import { addSideChart, addSideLink, sideChartView, withSideChartView } from '../model/sideChart';
 import { setTermInfo } from '../model/terms';
 import type { Chart } from '../model/types';
 import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
@@ -418,5 +419,58 @@ describe('a box beside a box in the file', () => {
     const hs = back.arrows.find((a) => a.from === 'H' && a.to === 'S')!;
     expect(hs.side).toBeUndefined();
     expect(hs.label).toBe('raises');
+  });
+});
+
+describe('a flow chart beside an arrow in the file', () => {
+  /** The sample chart with a flow chart beside its second arrow, pointing into a box and into its last arrow. */
+  const withChart = (): Chart => {
+    const base = sampleChart();
+    const arrow = base.arrows[1].id;
+    const made = addSideChart(base, arrow);
+    const view = sideChartView(made.chart, arrow)!;
+    const first = made.boxId;
+    let c = withSideChartView(made.chart, arrow, {
+      ...view,
+      rows: [
+        { id: 'q1', boxes: [{ id: first, text: 'Insulin "pump"\nnew line', style: { bold: true, fill: '#fef9c3' } }] },
+        { id: 'q2', boxes: [{ id: 'x2', text: 'GLUT4 %% moves', style: {} }] },
+      ],
+      arrows: [{ id: 'y1', from: first, to: 'x2', kind: 'positive', label: 'moves', line: { dash: 'dashed' }, color: '#1f6feb' }],
+      sideBoxes: [{ id: 'nb', text: 'In muscle', style: {}, arrowId: 'y1', kind: 'negative' }],
+    });
+    c = addSideLink(c, arrow, { from: 'x2', to: base.rows.at(-1)!.boxes[0].id, kind: 'positive' });
+    c = addSideLink(c, arrow, { from: first, to: base.arrows.at(-1)!.id, toArrow: true, kind: 'negative' });
+    return c;
+  };
+  /** The flow charts by the arrow they stand beside (as higher box > lower box), links into arrows named the same way. */
+  const besides = (c: Chart) =>
+    c.arrows.flatMap((a) => {
+      if (!a.sideChart) return [];
+      const name = (id: string) => {
+        const t = c.arrows.find((x) => x.id === id)!;
+        return `${t.from}>${t.to}`;
+      };
+      const { links, ...rest } = a.sideChart;
+      return [[`${a.from}>${a.to}`, rest, (links ?? []).map((l) => [l.from, l.toArrow ? name(l.to) : l.to, !!l.toArrow, l.kind])]];
+    });
+
+  it('comes back as it was, links into the chart’s boxes and arrows included', () => {
+    const c = withChart();
+    const code = toMermaid(c);
+    expect(code).toContain('%% cd:beside ');
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(besides(back.chart)).toEqual(besides(c));
+    expect(besides(c)).toHaveLength(1);
+    expect(strip(back.chart)).toEqual(strip(c));
+  });
+
+  it('is left out, with a warning, when the file’s copy of it cannot be read', () => {
+    const code = toMermaid(withChart()).replace(/%% cd:beside .*/, '%% cd:beside {"1": {"rows": "nope"}}');
+    const back = fromMermaid(code);
+    expect(besides(back.chart)).toEqual([]);
+    expect(back.warnings).toHaveLength(1);
+    expect(back.chart.rows.flatMap((r) => r.boxes)).toHaveLength(5);
   });
 });

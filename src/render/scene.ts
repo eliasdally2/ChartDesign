@@ -16,10 +16,19 @@ export interface Prim {
 
 export interface SceneGroup {
   key: string;
-  /** What a tap selects: a box, an arrow, or the joined line into a box (by the box's id). */
-  ref?: { type: 'box' | 'arrow' | 'join'; id: string };
+  /**
+   * What a tap selects: a box, an arrow, or the joined line into a box (by the
+   * box's id); or the flow chart beside an arrow (by the arrow's id), with the
+   * id of its own box or arrow that was tapped.
+   */
+  ref?: { type: 'box' | 'arrow' | 'join'; id: string } | { type: 'beside'; id: string; part?: string };
+  /** Drawn beneath the chart's lines: the frame of a flow chart beside an arrow. */
+  under?: true;
   prims: Prim[];
 }
+
+/** The frame around a flow chart beside an arrow. */
+export const FRAME_LOOK = { fill: '#f6f8fa', stroke: '#8c959f', dash: '5 3', radius: 10 };
 
 export interface Scene {
   width: number;
@@ -31,6 +40,32 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
   const groups: SceneGroup[] = [];
+
+  for (const sc of layout.sideCharts) {
+    const f = sc.frame;
+    groups.push({
+      key: `frame-${sc.arrowId}`,
+      ref: { type: 'beside', id: sc.arrowId },
+      under: true,
+      prims: [
+        {
+          tag: 'rect',
+          attrs: {
+            x: r2(f.x),
+            y: r2(f.y),
+            width: r2(f.width),
+            height: r2(f.height),
+            rx: FRAME_LOOK.radius,
+            ry: FRAME_LOOK.radius,
+            fill: FRAME_LOOK.fill,
+            stroke: FRAME_LOOK.stroke,
+            'stroke-width': 1,
+            'stroke-dasharray': FRAME_LOOK.dash,
+          },
+        },
+      ],
+    });
+  }
 
   // Lines first, then arrowheads, so heads sit on top.
   const lines: Prim[] = layout.segments.map((s) => {
@@ -192,6 +227,14 @@ export function buildScene(layout: Layout, fontFamily = FONT_STACK): Scene {
       prims.push({ tag: 'text', attrs, text: line });
     });
     groups.push({ key: `box-${b.id}`, ref: { type: 'box', id: b.id }, prims });
+  }
+
+  // Each flow chart beside an arrow, drawn as a chart of its own inside its frame.
+  for (const sc of layout.sideCharts) {
+    for (const g of buildScene(sc.layout, fontFamily).groups) {
+      const part = g.ref && g.ref.type !== 'beside' ? g.ref.id : undefined;
+      groups.push({ key: `beside-${sc.arrowId}-${g.key}`, ref: { type: 'beside', id: sc.arrowId, ...(part ? { part } : {}) }, prims: g.prims });
+    }
   }
 
   return { width: layout.width, height: layout.height, groups };

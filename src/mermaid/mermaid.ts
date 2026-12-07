@@ -9,7 +9,8 @@
  * written after every real arrow so `linkStyle` numbers stay right. A hidden
  * arrow is an invisible link too, in its own place among the arrows, and
  * `%% cd:arrow` keeps what a link cannot say (an arrow's own colour, hidden,
- * and for a box beside another the side it sits on).
+ * and for a box beside another the side it sits on). `%% cd:beside` keeps the
+ * flow charts beside arrows, which plain Mermaid does not draw.
  *
  * fromMermaid() reads that back, and also reads ordinary hand-written
  * flowcharts: nodes, arrows, labels, shapes, `style`, `classDef`/`class`.
@@ -34,7 +35,10 @@ import {
   type ChartSettings,
   type LineStyle,
   type NaturalText,
+  type Row,
   type SideBox,
+  type SideChart,
+  type SideLink,
   type TermInfo,
 } from '../model/types';
 
@@ -144,6 +148,16 @@ export function toMermaid(chart: Chart): string {
     };
   });
   if (Object.keys(extra).length) out.push(`%% cd:arrow ${JSON.stringify(extra)}`);
+  // By the arrow's place among the links: the flow chart beside it, as it is,
+  // but with a link into an arrow naming that arrow by its place.
+  const beside: Record<string, unknown> = {};
+  c.arrows.forEach((a, i) => {
+    if (!a.sideChart) return;
+    const { links, ...rest } = a.sideChart;
+    const place = (l: SideLink) => (l.toArrow ? c.arrows.findIndex((x) => x.id === l.to) : l.to);
+    beside[i] = { ...rest, ...(links?.length ? { links: links.map((l) => ({ ...l, to: place(l) })) } : {}) };
+  });
+  if (Object.keys(beside).length) out.push(`%% cd:beside ${JSON.stringify(beside)}`);
 
   const shapeOf = (b: Box) => (b.style.shape ?? c.settings.boxStyle.shape) === 'rounded';
   for (const b of allBoxes) {
@@ -291,6 +305,78 @@ function parseStyleProps(s: string): Partial<BoxStyle> {
     }
   }
   return style;
+}
+
+const isStr = (x: unknown): x is string => typeof x === 'string';
+const asKind = (k: unknown): ArrowKind => (k === 'positive' || k === 'negative' ? k : 'default');
+
+/** A box's own look as saved, with only what it can hold. */
+function readStyle(v: unknown): Partial<BoxStyle> {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const out: Partial<BoxStyle> = {};
+  if (typeof o.fontSize === 'number' && o.fontSize > 0) out.fontSize = o.fontSize;
+  if (typeof o.strokeWidth === 'number' && o.strokeWidth >= 0) out.strokeWidth = o.strokeWidth;
+  if (typeof o.bold === 'boolean') out.bold = o.bold;
+  if (typeof o.italic === 'boolean') out.italic = o.italic;
+  for (const k of ['textColor', 'fill', 'stroke'] as const) {
+    const c = cleanColor(o[k]);
+    if (c) out[k] = c;
+  }
+  if (o.shape === 'rect' || o.shape === 'rounded') out.shape = o.shape;
+  return out;
+}
+
+/** A flow chart beside an arrow, as `%% cd:beside` saved it; undefined when it cannot be read. */
+function readSideChart(v: unknown, arrowAt: (place: number) => string | undefined): SideChart | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (!Array.isArray(o.rows) || !Array.isArray(o.arrows)) return undefined;
+  const box = (x: unknown): Box | undefined => {
+    const b = x as Record<string, unknown> | null;
+    if (!b || !isStr(b.id) || !isStr(b.text)) return undefined;
+    return { id: b.id, text: b.text, style: readStyle(b.style), ...(isStr(b.category) ? { category: b.category } : {}) };
+  };
+  const rows: Row[] = [];
+  for (const x of o.rows) {
+    const r = x as Record<string, unknown> | null;
+    if (!r || !isStr(r.id) || !Array.isArray(r.boxes)) return undefined;
+    rows.push({ id: r.id, boxes: r.boxes.map(box).filter((b): b is Box => !!b) });
+  }
+  const arrows: Arrow[] = [];
+  for (const x of o.arrows) {
+    const a = x as Record<string, unknown> | null;
+    if (!a || !isStr(a.id) || !isStr(a.from) || !isStr(a.to)) continue;
+    const line = cleanLine(a.line as LineStyle | undefined);
+    const color = cleanColor(a.color);
+    arrows.push({
+      id: a.id,
+      from: a.from,
+      to: a.to,
+      kind: asKind(a.kind),
+      label: isStr(a.label) ? a.label : '',
+      ...(a.up === true ? { up: true as const } : {}),
+      ...(line ? { line } : {}),
+      ...(color ? { color } : {}),
+      ...(a.hidden === true ? { hidden: true as const } : {}),
+      ...(a.side === 'left' || a.side === 'right' ? { side: a.side } : {}),
+    });
+  }
+  const sideBoxes: SideBox[] = [];
+  for (const x of Array.isArray(o.sideBoxes) ? o.sideBoxes : []) {
+    const b = box(x);
+    const s = x as Record<string, unknown>;
+    if (!b || !isStr(s.arrowId)) continue;
+    sideBoxes.push({ ...b, arrowId: s.arrowId, kind: asKind(s.kind), ...(isStr(s.target) ? { target: s.target } : {}), ...(typeof s.level === 'number' ? { level: s.level } : {}) });
+  }
+  const links: SideLink[] = [];
+  for (const x of Array.isArray(o.links) ? o.links : []) {
+    const l = x as Record<string, unknown> | null;
+    if (!l || !isStr(l.id) || !isStr(l.from)) continue;
+    const to = l.toArrow === true ? (typeof l.to === 'number' ? arrowAt(l.to) : undefined) : isStr(l.to) ? l.to : undefined;
+    if (!to) continue;
+    links.push({ id: l.id, from: l.from, to, ...(l.toArrow === true ? { toArrow: true as const } : {}), kind: asKind(l.kind) });
+  }
+  return { rows, arrows, ...(sideBoxes.length ? { sideBoxes } : {}), ...(links.length ? { links } : {}) };
 }
 
 /** Splits a line into statements on `;` that sit outside quotes and brackets. */
@@ -450,8 +536,9 @@ export function fromMermaid(src: string): ImportResult {
   let metaCat: [string, string, string, string[]][] = [];
   let metaTerms: Record<string, TermInfo> | undefined;
   let metaArrow: Record<string, { color?: unknown; hidden?: unknown; side?: unknown; back?: unknown; kind?: unknown; label?: unknown; line?: unknown }> = {};
+  let metaBeside: Record<string, unknown> = {};
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms|arrow)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms|arrow|beside)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
@@ -460,6 +547,7 @@ export function fromMermaid(src: string): ImportResult {
       else if (m[1] === 'nl') metaNL = readNaturalText(JSON.parse(m[2]));
       else if (m[1] === 'terms') metaTerms = readTerms(JSON.parse(m[2]));
       else if (m[1] === 'arrow') metaArrow = (JSON.parse(m[2]) as typeof metaArrow) ?? {};
+      else if (m[1] === 'beside') metaBeside = (JSON.parse(m[2]) as typeof metaBeside) ?? {};
       else if (m[1] === 'cat') {
         const v: unknown = JSON.parse(m[2]);
         metaCat = (Array.isArray(v) ? v : []).filter(
@@ -659,6 +747,8 @@ export function fromMermaid(src: string): ImportResult {
 
   /* arrows */
   const arrows: Arrow[] = [];
+  /** The arrow each link became, by its place among the links. */
+  const arrowAt = new Map<number, Arrow>();
   let dropped = 0;
   const seen = new Set<string>();
   edges.forEach((e) => {
@@ -720,7 +810,22 @@ export function fromMermaid(src: string): ImportResult {
       ...(e.hidden ? { hidden: true as const } : {}),
       ...(side ? { side } : {}),
     });
+    arrowAt.set(e.index, arrows.at(-1)!);
   });
+  // Flow charts beside arrows.
+  let lostBeside = 0;
+  for (const [place, v] of Object.entries(metaBeside)) {
+    const a = arrowAt.get(Number(place));
+    const sc = a ? readSideChart(v, (n) => arrowAt.get(n)?.id) : undefined;
+    if (!a || !sc) {
+      lostBeside++;
+      continue;
+    }
+    arrows[arrows.indexOf(a)] = { ...a, sideChart: sc };
+  }
+  if (lostBeside) {
+    warnings.push(`${lostBeside} flow chart${lostBeside > 1 ? 's' : ''} beside an arrow could not be read and ${lostBeside > 1 ? 'were' : 'was'} left out.`);
+  }
   if (dropped) {
     warnings.push(
       `${dropped} arrow${dropped > 1 ? 's' : ''} could not be kept: an arrow must join boxes in different rows.`,
