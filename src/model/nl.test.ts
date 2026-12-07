@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
-import { boxAtCaret, boxKey, buildFreeingRows, buildFromNL, chartToNL, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
+import { boxAtCaret, boxKey, buildFreeingRows, buildFromNL, chartToNL, continueLine, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
 import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import { addBesideItem, setOwnArrow } from './outline';
 import type { Chart } from './types';
@@ -524,5 +524,51 @@ describe('the box at the cursor', () => {
     expect(boxAtCaret('A → (stimulate: Cor) b', 19)).toBeNull();
     expect(boxAtCaret('// Cort', 7)).toBeNull();
     expect(boxAtCaret('A → ', 4)).toBeNull();
+  });
+});
+
+describe('Enter at the end of a line', () => {
+  /** Enter with the cursor where `|` is; the text and cursor after it, the cursor shown as `|`. */
+  const enter = (typed: string) => {
+    const at = typed.indexOf('|');
+    const r = continueLine(typed.replace('|', ''), at);
+    return r && r.text.slice(0, r.caret) + '|' + r.text.slice(r.caret);
+  };
+
+  it('starts the next line with the last box and an arrow, so the chain goes on', () => {
+    expect(enter('High glucose → Insulin release|')).toBe('High glucose → Insulin release\nInsulin release → |');
+    expect(enter('a → b → c|')).toBe('a → b → c\nc → |');
+    expect(enter('a → b|\nx → y')).toBe('a → b\nb → |\nx → y');
+  });
+
+  it('writes the arrow as the line does, without its type or label', () => {
+    expect(enter('a -> (inhibit: less x) b|')).toBe('a -> (inhibit: less x) b\nb -> |');
+    expect(enter('a → stimulates → b|')).toBe('a → stimulates → b\nb → |');
+    expect(enter('a → leads to b|')).toBe('a → leads to b\nb → |');
+    expect(enter('a ← b|')).toBe('a ← b\nb ← |');
+    expect(enter('a → b (+)|')).toBe('a → b (+)\nb → |');
+  });
+
+  it('keeps a bullet, counts a number on, and quotes a box that needs it', () => {
+    expect(enter('- a → b|')).toBe('- a → b\n- b → |');
+    expect(enter('2. a → b|')).toBe('2. a → b\n3. b → |');
+    expect(enter('a → "x → y"|')).toBe('a → "x → y"\n"x → y" → |');
+    // Spaces left at the end of the line go.
+    expect(enter('a → b  |')).toBe('a → b\nb → |');
+  });
+
+  it('takes the start away again on a line that is only the start', () => {
+    expect(enter('a → b\nb → |')).toBe('a → b\n|');
+    expect(enter('- a → b\n- b → |\nx → y')).toBe('- a → b\n|\nx → y');
+  });
+
+  it('just breaks the line in the middle of a line, or on a line with no arrow', () => {
+    expect(enter('a →| b')).toBeNull();
+    expect(enter('a| → b')).toBeNull();
+    expect(enter('Only a box|')).toBeNull();
+    expect(enter('// a → b|')).toBeNull();
+    expect(enter('|')).toBeNull();
+    expect(enter('a → a|')).toBeNull();
+    expect(enter('a → b → |')).toBeNull();
   });
 });

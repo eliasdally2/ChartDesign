@@ -214,6 +214,22 @@ const toList = async (page) => {
   await lines.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
   await page.waitForTimeout(150);
   check((await boxes(page)) === 4 && (await arrows(page)) === 3, 'typed lines build the chart');
+  await lines.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  check((await lines.inputValue()).endsWith('adrenal cortex → CO2\nCO2 → '), 'Enter at the end of a line starts the next with its last box and an arrow');
+  await page.keyboard.type('Cortisol');
+  await page.waitForTimeout(150);
+  check((await boxes(page)) === 5 && (await arrows(page)) === 4, 'so the chain goes on by typing the next box only');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  check((await lines.inputValue()).endsWith('CO2 → Cortisol\n'), 'Enter on a line that is only that start takes it away');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  check((await lines.inputValue()).includes('CO2\n\nCO2 → Cortisol'), 'and Enter elsewhere breaks the line as usual');
+  await lines.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
+  await page.waitForTimeout(150);
 
   /* ---- Check the writing ---- */
   await menu(page, 'Check the writing');

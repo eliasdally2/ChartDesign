@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { boxAtCaret, boxKey, buildFromNL, currentLines, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
+import { boxAtCaret, boxKey, buildFromNL, continueLine, currentLines, nlSignature, pairKey, withNewBelow, type Dir, type NLBuild, type NLEdgeInfo, type NLSettings } from '../model/nl';
 import { duplicateTexts, joinSameText } from '../model/terms';
 import { emptyChart } from '../model/ops';
 import type { Chart, NaturalText } from '../model/types';
@@ -145,6 +145,8 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
             add a label after a colon: <code>(inhibit: gluconeogenesis)</code>. <code>-&gt;</code> works as an arrow too.
             Words work as well: <code>a → stimulates → b</code> is one green arrow, and <code>a → leads to b</code> a green
             arrow labelled “leads to” (also <i>causes, triggers, increases</i>; red: <i>inhibits, prevents, reduces</i>…).
+            Enter at the end of <code>a → b</code> starts the next line with <code>b → </code>, so a chain goes on by typing
+            the next box only; Enter again on that line clears it.
           </p>
         </details>
 
@@ -198,6 +200,18 @@ export function NaturalLanguagePanel({ chart, apply, onAI }: { chart: Chart; app
           aria-label="Connections, one per line"
           placeholder={EXAMPLE}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter after "a → b" starts the next line with "b → ".
+            if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
+            const ta = e.currentTarget;
+            if (ta.selectionStart !== ta.selectionEnd) return;
+            const next = continueLine(ta.value, ta.selectionStart);
+            if (!next) return;
+            e.preventDefault();
+            caret.current = next.caret;
+            setCursor(next.caret);
+            setText(next.text);
+          }}
           onFocus={typing.onFocus}
           onBlur={typing.onBlur}
           onSelect={(e) => setCursor(e.currentTarget.selectionStart)}

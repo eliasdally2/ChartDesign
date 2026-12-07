@@ -233,6 +233,40 @@ export function parseNL(text: string): NLLineText[] {
   return out;
 }
 
+const BULLET_RE = /^\s*(?:[-*•‣◦]|\d+[.)])\s+/;
+
+/**
+ * What Enter does at the end of a line of connections: the next line starts
+ * with the line's last box and its arrow ("a → b" gives "b → "), so a chain
+ * is typed on without writing the box again. The arrow is written as the
+ * line writes it, without its type or label; a bullet is kept, a number
+ * counts on. Enter on a line that is only such a start takes it away again.
+ * Null where Enter just breaks the line: in the middle of a line, or on a
+ * line with no connection.
+ */
+export function continueLine(text: string, caret: number): { text: string; caret: number } | null {
+  const lineStart = text.lastIndexOf('\n', caret - 1) + 1;
+  const lineEnd = text.indexOf('\n', caret) < 0 ? text.length : text.indexOf('\n', caret);
+  if (text.slice(caret, lineEnd).trim()) return null;
+  const line = text.slice(lineStart, caret);
+  const bullet = BULLET_RE.exec(line)?.[0] ?? '';
+  const body = line.slice(bullet.length);
+  // The arrows written, leaving out any in quoted text.
+  const parts = body.replace(/"[^"]*"|“[^”]*”/g, '""').split(ARROW_RE);
+  if (parts.length === 3 && parts[0].trim() && !parts[2].trim()) {
+    // Only "b → ": taken away, the line left empty.
+    return { text: text.slice(0, lineStart) + text.slice(lineEnd), caret: lineStart };
+  }
+  const read = parseNL(line)[0];
+  if (!read?.edges.length || parts.length < 3) return null;
+  const arrow = parts[parts.length - 2];
+  const number = /^(\s*)(\d+)([.)]\s+)$/.exec(bullet);
+  const next = number ? `${number[1]}${Number(number[2]) + 1}${number[3]}` : bullet;
+  const start = `${next}${writeBox(read.boxes[read.boxes.length - 1])} ${arrow} `;
+  const kept = text.slice(0, caret).replace(/[ \t]+$/, '');
+  return { text: `${kept}\n${start}${text.slice(lineEnd)}`, caret: kept.length + 1 + start.length };
+}
+
 /**
  * The box being typed where the cursor is: the text between the arrows
  * around it, without a bullet, an arrow phrase ("leads to") or a type in
