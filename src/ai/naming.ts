@@ -44,6 +44,18 @@ export function nameMessage(chart: Chart): string {
   return `<chart>\n${lines}\n</chart>${notes ? `\n\n<notes>\n${notes}\n</notes>` : ''}\n\nReturn the chart's title.`;
 }
 
+/**
+ * What to do with a name the AI gave for the chart `asked`, now that the
+ * chart is `now`: use it; drop it and ask again later, since the chart no
+ * longer shows what was sent (an undo, a new box, a new chart); or drop it
+ * for good, the chart having a name of its own or the AI none to give.
+ */
+export function nameAnswer(name: string, asked: Chart, now: Chart): 'use' | 'ask again' | 'done' {
+  if (hasOwnName(now)) return 'done';
+  if (now !== asked && nameMessage(now) !== nameMessage(asked)) return 'ask again';
+  return name ? 'use' : 'done';
+}
+
 const MAX_NAME = 60;
 
 /** The title in an answer as a plain name: no quotes, no full stop, no "Flowchart:", nothing a file name cannot hold. */

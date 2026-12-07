@@ -181,6 +181,8 @@ export default function App() {
     onStart: () => {
       setEditorHidden(false);
       setTab('list');
+      // The main list is the one made again.
+      setBeside(null);
       setSelection(null);
       setEditing(null);
       setLinking(null);
@@ -210,6 +212,8 @@ export default function App() {
       setToast({ kind: 'info', text: 'Add your OpenAI API key first: the AI reads the picture. Then choose the picture again.' });
       return;
     }
+    // The editor shows how reading the picture goes.
+    setEditorHidden(false);
     pictureInput.current?.click();
   };
   const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: preparing || naming });

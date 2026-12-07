@@ -607,6 +607,8 @@ export function buildFromNL(text: string, settings: NLSettings, base: Chart, pre
     if (was?.line) arrow.line = was.line;
     if (was?.color && was.color !== ARROW_COLORS[arrow.kind]) arrow.color = was.color;
     if (was?.hidden) arrow.hidden = true;
+    // A flow chart beside the arrow is made in the chart, not in the lines.
+    if (was?.sideChart) arrow.sideChart = was.sideChart;
     arrows.push(arrow);
   }
   const ids = new Set(arrows.map((a) => a.id));

@@ -4,7 +4,7 @@ import { emptyChart } from '../model/ops';
 import { presetChart } from '../model/presets';
 import type { Chart } from '../model/types';
 import { nameChart } from './client';
-import { DEFAULT_NAME, hasOwnName, isNamable, NAME_PROMPT, nameMessage, readName } from './naming';
+import { DEFAULT_NAME, hasOwnName, isNamable, NAME_PROMPT, nameAnswer, nameMessage, readName } from './naming';
 import { answerEvents, apiError, fakeApi, streamed } from './testApi';
 
 /** A chart of one chain: each text a box under the one before. */
@@ -54,6 +54,27 @@ describe('the request for a name', () => {
   it('asks for a short title that says what the chart shows', () => {
     expect(NAME_PROMPT).toMatch(/short/i);
     expect(NAME_PROMPT).toMatch(/file name/i);
+  });
+});
+
+describe('a name that comes back', () => {
+  const asked = chain('Stress', 'Cortisol');
+  it('is used while the chart still shows what was sent', () => {
+    expect(nameAnswer('Stress response', asked, asked)).toBe('use');
+    // A change that the request did not send (a box's colour) does not matter.
+    const coloured = { ...asked, rows: asked.rows.map((r) => ({ ...r, boxes: r.boxes.map((b) => ({ ...b, style: { fill: '#ffeeee' } })) })) };
+    expect(nameAnswer('Stress response', asked, coloured)).toBe('use');
+  });
+
+  it('is not used once the chart changed (an undo, a new box), and the chart is asked about again', () => {
+    expect(nameAnswer('Stress response', asked, chain('Stress'))).toBe('ask again');
+    expect(nameAnswer('Stress response', asked, chain('Stress', 'Cortisol', 'Glucose'))).toBe('ask again');
+    expect(nameAnswer('Stress response', asked, emptyChart())).toBe('ask again');
+  });
+
+  it('is not used, and nothing is asked again, once the chart has a name of its own, or for no name', () => {
+    expect(nameAnswer('Stress response', asked, { ...asked, name: 'Typed' })).toBe('done');
+    expect(nameAnswer('', asked, asked)).toBe('done');
   });
 });
 

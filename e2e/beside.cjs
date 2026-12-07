@@ -68,7 +68,9 @@ const open = async (page, rows, arrows) => {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  // The AI is asked nothing here; a request sent is held, unanswered.
+  await page.route('https://api.openai.com/**', () => {});
 
   await page.goto(URL);
   await page.evaluate(() => localStorage.clear());
@@ -133,6 +135,8 @@ const open = async (page, rows, arrows) => {
   same(await list(page), ['Histamine', '  H1 receptor', '    Itch'], '“Main chart” goes back to the main list');
   await ownBoxes(page).filter({ hasText: 'Sedation' }).click();
   await page.locator('.beside-top').waitFor();
+  // The tapped box is picked a moment after the list opens.
+  await page.locator('.li.sel').waitFor({ timeout: 2000 }).catch(() => {});
   check((await page.locator('.li.sel').count()) === 1 && (await page.locator('.li.sel .li-text').inputValue()) === 'Sedation', 'a box of it tapped on the chart opens it, at that box');
   await page.locator('.chart-svg [data-box="n3"]').click();
   check((await page.locator('.beside-top').count()) === 0 && (await page.locator('.li.sel .li-text').inputValue()) === 'Itch', 'a box of the main chart tapped goes back to the main list, at that box');
@@ -170,6 +174,21 @@ const open = async (page, rows, arrows) => {
   });
   check(fits, 'its editor fits an iPad held upright, with nothing running off the side');
   await page.screenshot({ path: path.join(OUT, 'beside-ipad.png') });
+
+  /* ---- Prepare, while it is open ---- */
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: /AI settings/ }).click();
+  const settings = page.getByRole('dialog', { name: 'AI settings' });
+  await page.getByLabel('OpenAI API key').fill('sk-proj-e2e-test-key-0000');
+  await page.getByRole('button', { name: 'Save key' }).click();
+  if (await settings.count()) await settings.getByRole('button', { name: 'Close' }).click();
+  await ownBoxes(page).filter({ hasText: 'Antihistamine' }).click();
+  await page.locator('.beside-top').waitFor();
+  await page.getByRole('button', { name: 'Prepare' }).click();
+  await page.getByRole('button', { name: 'Preparing…' }).waitFor();
+  check((await page.locator('.beside-top').count()) === 0, 'Prepare goes back to the main list, which it makes again');
+  same(await list(page), ['Histamine', '  H1 receptor', '    Itch'], 'the main list');
+  await page.getByRole('button', { name: 'Stop' }).first().click();
 
   check(errors.length === 0, errors.length ? `console errors: ${errors.join(' | ')}` : 'no errors in the console');
   await browser.close();

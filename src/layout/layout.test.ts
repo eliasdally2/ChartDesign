@@ -1458,6 +1458,75 @@ describe('a flow chart beside an arrow', () => {
     expect(scene.groups.filter((g) => g.ref?.type === 'box').map((g) => g.ref!.id)).toEqual(['Histamine', 'H1 receptor', 'Itch']);
   });
 
+  /** The runs of a link as segments. */
+  const linkSegs = (pts: Pt[]) => pts.slice(1).map((q, i) => ({ x1: pts[i].x, y1: pts[i].y, x2: q.x, y2: q.y }));
+
+  it('reaches a box far down the chart without running through the boxes between', () => {
+    const chain = mk([['A'], ['B'], ['C'], ['D'], ['E']], [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'E']]);
+    for (const target of ['E', 'D', 'C']) {
+      const made = withChart(chain, 'A>B', [['Drug'], ['Enzyme']]);
+      const own = sideChartView(made, 'A>B')!.rows.map((r) => r.boxes[0].id);
+      const c = addSideLink(made, 'A>B', { from: own[1], to: target, kind: 'positive' });
+      const l = lay(c);
+      expect(l.links).toHaveLength(1);
+      for (const b of l.boxes) {
+        if (b.id === target) continue;
+        for (const seg of linkSegs(l.links[0].points)) expect(segHitsRect(seg, b, 0.5), `the link to ${target} runs through ${b.id}`).toBe(false);
+      }
+    }
+  });
+
+  it('sends its arrows into the chart around boxes and labels, beside random arrows', () => {
+    const through: string[] = [];
+    for (let seed = 1; seed <= 80; seed++) {
+      let c = randomFull(seed);
+      const rand = rng(seed * 7 + 3);
+      const free = c.arrows.filter((a) => !a.side && !a.hidden);
+      if (!free.length) continue;
+      const a = free[Math.floor(rand() * free.length)];
+      c = withChart(c, a.id, [['Side drug'], ['Side effect']]);
+      const own = sideChartView(c, a.id)!.rows.map((r) => r.boxes[0].id);
+      const boxes = c.rows.flatMap((r) => r.boxes);
+      for (const from of own) c = addSideLink(c, a.id, { from, to: boxes[Math.floor(rand() * boxes.length)].id, kind: 'positive' });
+      const l = lay(c);
+      const labels = [...l.arrows, ...l.joins].flatMap((x) => (x.label ? [x.label] : []));
+      for (const k of l.links) {
+        for (const seg of linkSegs(k.points)) {
+          for (const b of l.boxes) if (b.id !== k.to && segHitsRect(seg, b, 0.5)) through.push(`seed ${seed}: ${k.from} → ${k.to} through ${b.id}`);
+          for (const lb of labels) if (segHitsRect(seg, lb, 0.5)) through.push(`seed ${seed}: ${k.from} → ${k.to} through the label of ${lb.arrowId}`);
+        }
+      }
+    }
+    expect(through).toEqual([]);
+  });
+
+  it('routes its arrows quickly, once the chart is laid out', () => {
+    // Ten rows of three boxes, and three flow charts of three boxes, each with three arrows into the chart far away.
+    let c = mk(
+      Array.from({ length: 10 }, (_, r) => [0, 1, 2].map((i) => `B${r}${i}`)),
+      Array.from({ length: 9 }, (_, r) => [0, 1, 2].map((i) => [`B${r}${i}`, `B${r + 1}${i}`, r % 2 ? 'acts on' : ''] as [string, string, string])).flat(),
+    );
+    for (const [aid, targets] of [
+      ['B10>B20', ['B90', 'B52', 'B71>B81']],
+      ['B41>B51', ['B02', 'B92', 'B30>B40']],
+      ['B72>B82', ['B00', 'B11', 'B21>B31']],
+    ] as const) {
+      c = withChart(c, aid, [['Side one'], ['Side two'], ['Side three']]);
+      const own = sideChartView(c, aid)!.rows.map((r) => r.boxes[0].id);
+      targets.forEach((t, i) => (c = addSideLink(c, aid, { from: own[i], to: t, toArrow: t.includes('>'), kind: 'positive' })));
+    }
+    const noLinks: Chart = { ...c, arrows: c.arrows.map((a) => (a.sideChart ? { ...a, sideChart: { ...a.sideChart, links: undefined } } : a)) };
+    const time = (x: Chart) => {
+      lay(structuredClone(x));
+      const t = performance.now();
+      for (let i = 0; i < 4; i++) lay(structuredClone(x));
+      return (performance.now() - t) / 4;
+    };
+    expect(lay(c).links).toHaveLength(9);
+    const [withLinks, without] = [time(c), time(noLinks)];
+    expect(withLinks, `${withLinks.toFixed(1)} ms with the arrows, ${without.toFixed(1)} ms without`).toBeLessThan(without * 3 + 15);
+  });
+
   it('holds the rules beside random arrows', () => {
     for (let seed = 1; seed <= 60; seed++) {
       let c = randomFull(seed);

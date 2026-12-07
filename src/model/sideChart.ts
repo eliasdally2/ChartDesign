@@ -67,11 +67,14 @@ export function withSideChartView(chart: Chart, arrowId: string, view: Chart): C
     const { sideChart: _nested, ...rest } = a;
     return rest;
   });
+  // Arrows into the main chart from a box taken out go with it.
+  const boxes = new Set(view.rows.flatMap((r) => r.boxes.map((b) => b.id)));
+  const links = (sc.links ?? []).filter((l) => boxes.has(l.from));
   return setSideChart(chart, arrowId, {
     rows: view.rows,
     arrows,
     ...(view.sideBoxes?.length ? { sideBoxes: view.sideBoxes } : {}),
-    ...(sc.links?.length ? { links: sc.links } : {}),
+    ...(links.length ? { links } : {}),
   });
 }
 

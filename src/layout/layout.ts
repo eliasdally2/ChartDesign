@@ -380,8 +380,11 @@ interface Unit {
 }
 
 interface Pass {
+  /** The layout, without the arrows from flow charts beside arrows into the chart. */
   layout: Layout;
   units: Unit[];
+  /** The layout with those arrows: they are routed once, for the pass that is kept. */
+  finish: () => Layout;
 }
 
 type Edge = 'top' | 'bottom';
@@ -599,7 +602,7 @@ export function computeLayout(input: Chart, measure: Measure, opts: { legend?: b
     sides = want;
     pass = layoutPass(chart, measure, sides, legend);
   }
-  return pass.layout;
+  return pass.finish();
 }
 
 /**
@@ -1445,13 +1448,15 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
     height = Math.max(height, b.y + b.height + M.margin);
   }
   for (const sc of sideCharts) height = Math.max(height, sc.frame.y + sc.frame.height + M.margin);
-  const links = routeLinks(chart, sideCharts, boxes, arrows, joins, pointers);
 
   /* ---------- 11. lines: draw shared stretches once ---------- */
   // A green or red joined line takes its colour, arrowhead included.
   const recolour = joins.filter((j) => j.kind !== 'default');
-  const heads = headsOf([...arrows, ...pointers, ...links], recolour);
-  const segments = [...unionSegments(arrows, recolour, heads), ...unionSegments(pointers, [], heads), ...unionSegments(links, [], heads)];
+  const lines = (links: LaidLink[]) => {
+    const heads = headsOf([...arrows, ...pointers, ...links], recolour);
+    const segments = [...unionSegments(arrows, recolour, heads), ...unionSegments(pointers, [], heads), ...unionSegments(links, [], heads)];
+    return { links, segments, heads };
+  };
 
   let width = Math.ceil(maxX - minX + 2 * M.margin);
 
@@ -1471,12 +1476,14 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
       pointers,
       joins,
       sideCharts,
-      links,
-      segments,
-      heads,
+      ...lines([]),
       stroke: M.stroke,
     },
     units,
+    finish() {
+      const links = routeLinks(chart, sideCharts, boxes, arrows, joins, pointers);
+      return links.length ? { ...this.layout, ...lines(links) } : this.layout;
+    },
   };
 }
 
@@ -1967,9 +1974,6 @@ type Run2 = readonly [Pt, Pt];
 
 const runsOf = (pts: Pt[]): Run2[] => pts.slice(1).map((q, i) => [pts[i], q] as const);
 
-const hitsRect = ([p, q]: Run2, r: Rect, pad: number) =>
-  Math.max(p.x, q.x) > r.x + pad && Math.min(p.x, q.x) < r.x + r.width - pad && Math.max(p.y, q.y) > r.y + pad && Math.min(p.y, q.y) < r.y + r.height - pad;
-
 /** Length two runs lie on top of each other or close beside each other, or -1 when they cross each other. */
 function meeting([p, q]: Run2, [r, s]: Run2): number {
   const near = 5;
@@ -2031,9 +2035,9 @@ function linePorts(a: LaidArrow, joins: LaidJoin[]): Port[] {
 /**
  * Right-angled ways from a box to a port, with up to four bends: straight,
  * one bend, or through channels near the port, just outside the box, or just
- * outside its frame.
+ * outside its frame, and through the channels `more` gives.
  */
-function routesTo(s: LaidBox, frame: Rect, port: Port): Pt[][] {
+function routesTo(s: LaidBox, frame: Rect, port: Port, more: { xs: number[]; ys: number[] } = { xs: [], ys: [] }): Pt[][] {
   const h = s.style.strokeWidth / 2;
   const [L, R, T, B] = [s.x - h, s.x + s.width + h, s.y - h, s.y + s.height + h];
   const cx = s.cx;
@@ -2043,8 +2047,8 @@ function routesTo(s: LaidBox, frame: Rect, port: Port): Pt[][] {
   const need = M.arrowLen + 6;
   const across = dir === 'left' || dir === 'right';
   const d = dir === 'right' || dir === 'down' ? 1 : -1;
-  const xs = [L - 10, R + 10, frame.x - 10, frame.x + frame.width + 10, ...(across ? [px - d * (need + 6)] : [])];
-  const ys = [T - 10, B + 10, frame.y - 10, frame.y + frame.height + 10, ...(across ? [] : [py - d * (need + 6)])];
+  const xs = [L - 10, R + 10, frame.x - 10, frame.x + frame.width + 10, ...(across ? [px - d * (need + 6)] : []), ...more.xs];
+  const ys = [T - 10, B + 10, frame.y - 10, frame.y + frame.height + 10, ...(across ? [] : [py - d * (need + 6)]), ...more.ys];
   const out: Pt[][] = [];
   /** Leaves the box by the side the first run heads to, and ends with a run long enough, the right way. */
   const ok = (pts: Pt[]) => {
@@ -2080,19 +2084,98 @@ function routesTo(s: LaidBox, frame: Rect, port: Port): Pt[][] {
   return out;
 }
 
-/** How bad a route is: boxes and labels it runs through, lines it runs along or crosses, then its length and bends. */
-function routeCost(pts: Pt[], blocks: { r: Rect; pad: number }[], lines: Run2[]): number {
-  let cost = (pts.length - 2) * 2;
-  for (const run of runsOf(pts)) {
-    for (const { r, pad } of blocks) if (hitsRect(run, r, pad)) cost += 1000;
-    for (const l of lines) {
-      const m = meeting(run, l);
-      if (m > 0.5) cost += 500;
-      else if (m < 0) cost += 10;
+/** What lies on one line through the chart: stretches through boxes and labels, stretches of lines along it, and where lines cross it. */
+interface Track {
+  block: [number, number][];
+  along: [number, number][];
+  cross: number[];
+}
+
+/**
+ * How bad a route is: boxes and labels it runs through, lines it runs along
+ * or crosses, then its length and bends. What lies on each line a route can
+ * take is found once, so a route costs only what is on its own runs.
+ * Counting stops once it reaches `limit`: the route is no better than one
+ * already found.
+ */
+function routeCoster(blocks: { r: Rect; pad: number }[], lines: Run2[]): (pts: Pt[], limit: number) => number {
+  const vert = (u: Pt, v: Pt) => Math.abs(u.x - v.x) < 0.01;
+  const tracks = [new Map<number, Track>(), new Map<number, Track>()];
+  /** The track of the vertical line at x = c, or the level line at y = c. */
+  const track = (v: boolean, c: number): Track => {
+    const known = tracks[v ? 0 : 1].get(c);
+    if (known) return known;
+    const t: Track = { block: [], along: [], cross: [] };
+    for (const { r, pad } of blocks) {
+      const [lo, hi, a, b] = v ? [r.x, r.x + r.width, r.y, r.y + r.height] : [r.y, r.y + r.height, r.x, r.x + r.width];
+      if (c > lo + pad && c < hi - pad) t.block.push([a + pad, b - pad]);
     }
-    cost += Math.hypot(run[1].x - run[0].x, run[1].y - run[0].y) / 100;
+    for (const [p, q] of lines) {
+      const lv = vert(p, q);
+      // Along: the same way and within 5; across: the other way, over the track.
+      const [at, a, b] = lv ? [p.x, p.y, q.y] : [p.y, p.x, q.x];
+      const [o, m, n] = lv ? [p.y, p.x, q.x] : [p.x, p.y, q.y];
+      if (lv === v) {
+        if (Math.abs(at - c) < 5) t.along.push([Math.min(a, b), Math.max(a, b)]);
+      } else if (c > Math.min(m, n) + 0.01 && c < Math.max(m, n) - 0.01) t.cross.push(o);
+    }
+    tracks[v ? 0 : 1].set(c, t);
+    return t;
+  };
+  return (pts, limit) => {
+    let cost = (pts.length - 2) * 2;
+    for (let i = 1; i < pts.length; i++) {
+      const [p, q] = [pts[i - 1], pts[i]];
+      const v = vert(p, q);
+      const t = track(v, v ? p.x : p.y);
+      const [lo, hi] = v ? [Math.min(p.y, q.y), Math.max(p.y, q.y)] : [Math.min(p.x, q.x), Math.max(p.x, q.x)];
+      cost += (hi - lo) / 100;
+      for (const [a, b] of t.block) if (hi > a && lo < b) cost += 1000;
+      for (const [a, b] of t.along) if (Math.min(hi, b) - Math.max(lo, a) > 0.5) cost += 500;
+      for (const o of t.cross) if (o > lo + 0.01 && o < hi - 0.01) cost += 10;
+      if (cost >= limit) return cost;
+    }
+    return cost;
+  };
+}
+
+/** Channels a little to each side of some lines. */
+function beside(runs: Run2[]): { xs: number[]; ys: number[] } {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [p, q] of runs) {
+    if (Math.abs(p.x - q.x) < 0.01) xs.push(p.x - 8, p.x + 8);
+    else if (Math.abs(p.y - q.y) < 0.01) ys.push(p.y - 8, p.y + 8);
   }
-  return cost;
+  return { xs, ys };
+}
+
+/**
+ * Channels across the whole chart, for links the nearer channels cannot
+ * take round a box or label: just outside everything, in the gaps between
+ * rows, and in the gaps between boxes of a row.
+ */
+function chartChannels(boxes: LaidBox[], others: Rect[]): { xs: number[]; ys: number[] } {
+  const all: Rect[] = [...boxes, ...others];
+  if (!all.length) return { xs: [], ys: [] };
+  const xs = [Math.min(...all.map((r) => r.x)) - 12, Math.max(...all.map((r) => r.x + r.width)) + 12];
+  const ys = [Math.min(...all.map((r) => r.y)) - 12, Math.max(...all.map((r) => r.y + r.height)) + 12];
+  const rows = new Map<number, LaidBox[]>();
+  for (const b of boxes) if (b.labelFor === undefined && b.row >= 0) rows.set(b.row, [...(rows.get(b.row) ?? []), b]);
+  const order = [...rows.keys()].sort((a, b) => a - b);
+  for (let i = 0; i < order.length; i++) {
+    const row = rows.get(order[i])!.sort((a, b) => a.x - b.x);
+    for (let j = 1; j < row.length; j++) {
+      const [l, r] = [row[j - 1].x + row[j - 1].width, row[j].x];
+      if (r - l >= 8) xs.push((l + r) / 2);
+    }
+    if (i === 0) continue;
+    const above = Math.max(...rows.get(order[i - 1])!.map((b) => b.y + b.height));
+    const below = Math.min(...row.map((b) => b.y));
+    if (below - above >= 8) ys.push((above + below) / 2);
+  }
+  const apart = (v: number[]) => v.sort((a, b) => a - b).filter((x, i, a) => i === 0 || x - a[i - 1] > 3);
+  return { xs: apart(xs), ys: apart(ys) };
 }
 
 /**
@@ -2109,6 +2192,7 @@ function routeLinks(chart: Chart, sideCharts: LaidSideChart[], boxes: LaidBox[],
   const labels = [...arrows, ...joins].flatMap((a) => (a.label ? [a.label] : []));
   const lines = [...arrows, ...pointers, ...joins].flatMap((p) => runsOf(p.points));
   const ends = arrows.flatMap((a) => [a.points[0], a.points.at(-1)!]);
+  let wide: { xs: number[]; ys: number[] } | undefined;
   for (const a of chart.arrows) {
     const sc = byArrow.get(a.id);
     const list: SideLink[] = a.sideChart?.links ?? [];
@@ -2139,11 +2223,26 @@ function routeLinks(chart: Chart, sideCharts: LaidSideChart[], boxes: LaidBox[],
       const taken = [...lines, ...ownLines, ...out.flatMap((l) => runsOf(l.points))];
       const ports = k.toArrow ? linePorts(target as LaidArrow, joins) : boxPorts(target as LaidBox, ends);
       let best: { pts: Pt[]; cost: number } | undefined;
-      for (const port of ports) {
-        for (const pts of routesTo(from, sc.frame, port)) {
-          const cost = routeCost(pts, blocks, taken);
-          if (!best || cost < best.cost - 1e-9) best = { pts, cost };
+      const routeCost = routeCoster(blocks, taken);
+      const search = (more: { xs: number[]; ys: number[] }) => {
+        for (const port of ports) {
+          for (const pts of routesTo(from, sc.frame, port, more)) {
+            const cost = routeCost(pts, best ? best.cost - 1e-9 : Infinity);
+            if (!best || cost < best.cost - 1e-9) best = { pts, cost };
+          }
         }
+      };
+      let more = { xs: [] as number[], ys: [] as number[] };
+      search(more);
+      if (best && best.cost >= 500) {
+        // Along a line (of the chart, or a link already drawn): beside the lines it runs along.
+        more = beside(taken.filter((l) => runsOf(best!.pts).some((run) => meeting(run, l) > 0.5)));
+        search(more);
+      }
+      if (!best || best.cost >= 1000) {
+        // Through a box or label: channels across the whole chart.
+        wide ??= chartChannels(boxes, [...labels, ...sideCharts.map((o) => o.frame)]);
+        search({ xs: [...more.xs, ...wide.xs], ys: [...more.ys, ...wide.ys] });
       }
       if (!best) continue;
       out.push({

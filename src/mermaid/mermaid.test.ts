@@ -466,6 +466,27 @@ describe('a flow chart beside an arrow in the file', () => {
     expect(strip(back.chart)).toEqual(strip(c));
   });
 
+  it('keeps the label where its arrows join into one box', () => {
+    const base = sampleChart();
+    const arrow = base.arrows[1].id;
+    const made = addSideChart(base, arrow);
+    const view = sideChartView(made.chart, arrow)!;
+    const c = withSideChartView(made.chart, arrow, {
+      ...view,
+      rows: [
+        { id: 'q1', boxes: [{ id: made.boxId, text: 'Cold', style: {} }, { id: 'x2', text: 'Stress', style: {} }] },
+        { id: 'q2', boxes: [{ id: 'x3', text: 'Shivering', style: {}, join: { label: 'together', kind: 'positive' } }] },
+      ],
+      arrows: [
+        { id: 'y1', from: made.boxId, to: 'x3', kind: 'positive', label: '' },
+        { id: 'y2', from: 'x2', to: 'x3', kind: 'positive', label: '' },
+      ],
+    });
+    const joined = (x: Chart) => x.arrows.find((a) => a.sideChart)!.sideChart!.rows[1].boxes[0].join;
+    expect(joined(normalize(c))).toEqual({ label: 'together', kind: 'positive' });
+    expect(joined(fromMermaid(toMermaid(c)).chart)).toEqual({ label: 'together', kind: 'positive' });
+  });
+
   it('is left out, with a warning, when the file’s copy of it cannot be read', () => {
     const code = toMermaid(withChart()).replace(/%% cd:beside .*/, '%% cd:beside {"1": {"rows": "nope"}}');
     const back = fromMermaid(code);

@@ -212,13 +212,19 @@ const ANSWER = {
   await wait(4500);
   check(JSON.stringify(await list(page)) === JSON.stringify(['']), 'Stop leaves the chart as it was, and the late answer is not used');
 
-  /* ---- from the menu, on an iPad held upright ---- */
+  /* ---- from the menu, on an iPad held upright, with the editor hidden ---- */
   slow = false;
   await page.setViewportSize({ width: 820, height: 1180 });
+  await page.getByRole('button', { name: /Full width/ }).click();
   await page.getByRole('button', { name: 'More' }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('menuitem', { name: /Chart from a picture/ }).click();
   await (await chooser).setFiles(PICTURE);
+  const shown = await page
+    .getByText('Reading the picture…')
+    .waitFor({ timeout: 3000 })
+    .then(() => true, () => false);
+  check(shown, 'with the editor hidden, it comes back to show the picture being read');
   await page.locator('.picture-status').waitFor({ state: 'detached', timeout: 15000 });
   check((await page.locator('.chart-svg [data-box]').count()) === 6, 'the menu has it too');
 

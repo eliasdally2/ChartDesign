@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { applyExtraction, applyNote } from '../ai/extraction';
 import { normalize } from './graph';
+import { buildFromNL, chartToNL } from './nl';
 import { emptyChart } from './ops';
 import {
   addSideChart,
@@ -12,6 +14,7 @@ import {
   subId,
   withSideChartView,
 } from './sideChart';
+import { joinSameText, renameTerm } from './terms';
 import type { Chart } from './types';
 
 /** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`. */
@@ -101,6 +104,13 @@ describe('a flow chart beside an arrow', () => {
     expect(setSideLinkKind(c, 'A>B', 'nope', 'negative')).toBe(c);
   });
 
+  it('loses the arrows into the main chart from a box taken out of it', () => {
+    const c = addSideLink(addSideChart(base(), 'A>B').chart, 'A>B', { from: 'n1', to: 'C', kind: 'default' });
+    const view = sideChartView(c, 'A>B')!;
+    const edited: Chart = { ...view, rows: [{ id: 'q1', boxes: [{ id: 'n2', text: 'other', style: {} }] }] };
+    expect(withSideChartView(c, 'A>B', edited).arrows[0].sideChart!.links).toBeUndefined();
+  });
+
   it('loses links to what is gone, and an empty flow chart, when the chart is tidied', () => {
     const made = addSideChart(base(), 'A>B');
     let c = addSideLink(made.chart, 'A>B', { from: made.boxId, to: 'C', kind: 'default' });
@@ -132,5 +142,37 @@ describe('a flow chart beside an arrow', () => {
     expect(parseSubId(subId('A>B', 'n1'))).toEqual({ arrowId: 'A>B', id: 'n1' });
     expect(parseSubId(subId('e:1', 'n1'))).toEqual({ arrowId: 'e:1', id: 'n1' });
     expect(parseSubId('n1')).toBeNull();
+  });
+});
+
+describe('a flow chart beside an arrow, when the chart is built again from its lines', () => {
+  /** A > B with a flow chart beside it, and a box C whose text can be made the same as B's. */
+  const withBeside = () => {
+    let c = addSideChart(base(), 'A>B').chart;
+    c = addSideLink(c, 'A>B', { from: 'n1', to: 'C', kind: 'positive' });
+    return c;
+  };
+  const besideOf = (c: Chart) => c.arrows.find((a) => a.sideChart)?.sideChart;
+
+  it('stays when the lines are typed in', () => {
+    const c = withBeside();
+    const { nl } = chartToNL(c);
+    const built = buildFromNL(`${nl.text}\nC → D`, { rows: nl.rows, dirs: nl.dirs }, c, nl.text).chart!;
+    expect(besideOf(built)).toEqual(besideOf(c));
+  });
+
+  it('stays when boxes with the same text are joined, or a term is renamed onto another', () => {
+    const c = withBeside();
+    const twin: Chart = { ...c, rows: c.rows.map((r) => ({ ...r, boxes: r.boxes.map((b) => (b.id === 'C' ? { ...b, text: 'A' } : b)) })) };
+    expect(besideOf(joinSameText(twin))?.rows).toEqual(besideOf(c)!.rows);
+    expect(besideOf(renameTerm(c, 'C', 'A'))?.rows).toEqual(besideOf(c)!.rows);
+  });
+
+  it('stays when the AI’s answer or a medical note is added', () => {
+    const c = withBeside();
+    const ex = { title: '', boxes: [{ id: 'x', text: 'C' }, { id: 'y', text: 'E' }], connections: [{ cause: 'x', effect: 'y', type: 'plain' as const, label: '' }] };
+    expect(besideOf(applyExtraction(c, ex, 'add').chart)).toEqual(besideOf(c));
+    const note = { text: '', kind: 'missing' as const, change: { add: [{ cause: 'B', effect: 'E', type: 'plain' as const, label: '' }], remove: [] } };
+    expect(besideOf(applyNote(c, note).chart)).toEqual(besideOf(c));
   });
 });

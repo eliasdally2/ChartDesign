@@ -334,7 +334,9 @@ function readSideChart(v: unknown, arrowAt: (place: number) => string | undefine
   const box = (x: unknown): Box | undefined => {
     const b = x as Record<string, unknown> | null;
     if (!b || !isStr(b.id) || !isStr(b.text)) return undefined;
-    return { id: b.id, text: b.text, style: readStyle(b.style), ...(isStr(b.category) ? { category: b.category } : {}) };
+    const j = b.join as Record<string, unknown> | null | undefined;
+    const join = j && typeof j === 'object' && isStr(j.label) ? { label: j.label, kind: asKind(j.kind) } : undefined;
+    return { id: b.id, text: b.text, style: readStyle(b.style), ...(isStr(b.category) ? { category: b.category } : {}), ...(join ? { join } : {}) };
   };
   const rows: Row[] = [];
   for (const x of o.rows) {

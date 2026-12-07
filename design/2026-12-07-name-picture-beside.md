@@ -88,3 +88,72 @@ Asked for on 2026-12-07, after the list editor (see
 - Ruling: the flow chart's text is not in the Terms tab, the writing check
   or the lines sent to the AI for a name — they read the main chart — if
   wrong, each can read the flow charts too.
+
+## Final review (H, I, J)
+
+A fresh reviewer read the whole branch. Its findings, graded by what a
+person using the app would get, and what was done:
+
+- Final: fixed — typing in Lines, joining boxes with the same text,
+  renaming a term onto another, adding the AI's answer or a medical note
+  each rebuilt the arrows without their flow charts beside them (critical:
+  silent loss) — `sideChart.test.ts` "…when the chart is built again from
+  its lines" (3 tests) RED→GREEN; `buildFromNL` now carries `sideChart`
+  over, as it does dashes and colours.
+- Final: fixed — a box taken out of a flow chart left its arrows into the
+  main chart behind — "loses the arrows into the main chart from a box
+  taken out of it" RED→GREEN.
+- Final: fixed — a name that came back after Undo, or after the chart
+  changed, was still used (and took Redo away) — `naming.test.ts` "a name
+  that comes back" (3 tests) RED→GREEN; `nameAnswer` decides, the hook asks
+  again for the chart as it is, and a download's wait asks about the chart
+  as it is, not about the chart a request already out was for.
+- Final: fixed — arrows from flow charts were routed in every layout pass
+  and tried every route in full (30–70 ms on charts with 8–14 of them) —
+  "routes its arrows quickly, once the chart is laid out" RED→GREEN; they
+  are routed once, for the pass that is kept, and a route stops being
+  costed once it is worse than the best (the boxes and lines on each line a
+  route can take are found once). Mean 29.6 → 5.1 ms, worst 71 → 13 ms on
+  30 random charts with flow charts and links.
+- Final: fixed — an arrow into a box far away could run through boxes or
+  labels on the way (6 of 160 on random charts) — "sends its arrows into
+  the chart around boxes and labels, beside random arrows" RED→GREEN (0 of
+  160); channels beside the lines a route runs along, and across the whole
+  chart (outside it, between rows, between boxes of a row), are tried when
+  the near ones cannot go round.
+- Final: fixed — SVG, PNG and PDF downloads carried no glyphs (or font) for
+  a style used only in a flow chart beside an arrow — `exporters.test.ts`
+  RED→GREEN.
+- Final: fixed — a flow chart's joined-line labels were lost in the file —
+  `mermaid.test.ts` "keeps the label where its arrows join into one box"
+  RED→GREEN.
+- Final: fixed (re-graded up from minor) — with the editor hidden, reading
+  a picture showed nothing — `e2e/picture.cjs` "with the editor hidden, it
+  comes back…" FAIL→ok.
+- Final: fixed (re-graded up from minor) — Prepare could run with a flow
+  chart's list open, its Stop button hidden — `e2e/beside.cjs` "Prepare goes
+  back to the main list…" FAIL→ok.
+- Suite 488 passed, 1 skipped (the live API test); all seven e2e scripts
+  pass.
+
+- Final: Ruling: after the six-second wait for a name, the download goes
+  ahead under the name the chart has — exports already wait on other work,
+  and a name that comes later is there for the next save — if wrong, a
+  second tap saves under the AI's name.
+- Final: Ruling: a name is used only while the chart still says what was
+  sent (its lines and notes); a change meanwhile, even the notation check,
+  asks again a moment later — this costs one more small request now and
+  then, never a wrong name or a lost Redo — if wrong, a looser comparison
+  could keep names across small edits.
+- Final: Ruling: the channels across the whole chart are tried only when a
+  route would run through a box or label — they multiply the routes to try
+  — if wrong, a few arrows run beside a line where a channel further away
+  would have kept them apart.
+- Final: Ruling: `e2e/beside.cjs` waits for the tapped box to be picked
+  (it is, one render after the list opens; one run in five read it too
+  soon) — the app was right, the check read early — if wrong, the delay
+  would show as a flicker on a slow iPad.
+- Final: minor (deferred): a box's `level` and the font size read from a
+  file have no upper bound.
+- Final: minor (deferred): an edit made during the wait for a name can
+  make the downloaded picture and the downloaded code differ by that edit.
