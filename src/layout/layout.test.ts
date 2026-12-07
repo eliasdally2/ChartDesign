@@ -13,6 +13,7 @@ import {
   removeBox,
   removeRow,
   sampleChart,
+  setApart,
   setBoxCategory,
   shiftSideBoxLevel,
   updateArrow,
@@ -792,6 +793,107 @@ describe('joined lines', () => {
     const p = L.boxes.find((b) => b.id === 'Pituitary')!;
     expect(j.label!.y).toBeGreaterThan(p.y + p.height);
     expect(L.heads.find((h) => h.dir === 'up')!.color).toBe(ARROW_COLORS.negative);
+  });
+});
+
+describe('arrows apart', () => {
+  /** Where the arrows pointing at a box meet its edge, left to right. */
+  const tips = (L: Layout, id: string) =>
+    L.arrows
+      .filter((a) => (a.up ? a.from : a.to) === id)
+      .map((a) => a.points.at(-1)!)
+      .sort((p, q) => p.x - q.x);
+  const gaps = (pts: Pt[]) => pts.slice(1).map((p, i) => p.x - pts[i].x);
+  const box = (L: Layout, id: string) => L.boxes.find((b) => b.id === id)!;
+
+  it('spaces two arrows the chosen gap apart, either side of the middle, instead of joining them', () => {
+    const c = setApart(mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]), 'C', 30);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(L.joins).toHaveLength(0);
+    const C = box(L, 'C');
+    const [p, q] = tips(L, 'C');
+    expect(p.x).toBeCloseTo(C.cx - 15, 6);
+    expect(q.x).toBeCloseTo(C.cx + 15, 6);
+    expect(edgeOf(p, C)).toBe('top');
+    expect(edgeOf(q, C)).toBe('top');
+    // One arrowhead each.
+    expect(L.heads.filter((h) => h.dir === 'down' && Math.abs(h.y - p.y) < 1e-6)).toHaveLength(2);
+  });
+
+  it('spaces three or more arrows at equal gaps around the middle', () => {
+    for (const n of [3, 4]) {
+      const tops = Array.from({ length: n }, (_, i) => `P${i}`);
+      const c = setApart(mk([tops, ['C']], tops.map((t) => [t, 'C'] as [string, string])), 'C', 22);
+      const L = lay(c);
+      checkInvariants(L, c, { strictLabels: true });
+      const ts = tips(L, 'C');
+      expect(ts).toHaveLength(n);
+      for (const g of gaps(ts)) expect(g).toBeCloseTo(22, 6);
+      expect((ts[0].x + ts[n - 1].x) / 2).toBeCloseTo(box(L, 'C').cx, 6);
+    }
+  });
+
+  it('keeps the arrows on the box when the gap is wider than it, still equally spaced', () => {
+    const c = setApart(mk([['A', 'B', 'D'], ['C']], [['A', 'C'], ['B', 'C'], ['D', 'C']]), 'C', 500);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const C = box(L, 'C');
+    const ts = tips(L, 'C');
+    expect(ts[0].x).toBeGreaterThan(C.x);
+    expect(ts[2].x).toBeLessThan(C.x + C.width);
+    const [g1, g2] = gaps(ts);
+    expect(g1).toBeCloseTo(g2, 6);
+    expect(g1).toBeGreaterThan(METRICS.portGap);
+  });
+
+  it('never puts arrowheads closer than they can be drawn, whatever gap is chosen', () => {
+    let c = setApart(mk([['A', 'B', 'D'], ['C']], [['A', 'C'], ['B', 'C'], ['D', 'C']]), 'C', 1);
+    c = updateArrow(c, 'B>C', { kind: 'negative' });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const [g1, g2] = gaps(tips(L, 'C'));
+    expect(g1).toBeCloseTo(g2, 6);
+    // Room for two inhibition bars side by side.
+    expect(g1).toBeGreaterThanOrEqual(2 * METRICS.barHalf + METRICS.portClear - 1e-6);
+  });
+
+  it('spaces upward arrows under a box the same way', () => {
+    let c = mk([['Hypothalamus'], ['Pituitary'], ['Cortisol', 'Aldosterone']], [['Hypothalamus', 'Pituitary'], ['Pituitary', 'Cortisol'], ['Pituitary', 'Aldosterone']]);
+    c = updateArrow(c, 'Pituitary>Cortisol', { up: true });
+    c = updateArrow(c, 'Pituitary>Aldosterone', { up: true });
+    c = setApart(c, 'Pituitary', 40);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(L.joins).toHaveLength(0);
+    const P = box(L, 'Pituitary');
+    // The two from below; the one from above still comes into the top.
+    const ts = tips(L, 'Pituitary').filter((t) => edgeOf(t, P) === 'bottom');
+    expect(ts).toHaveLength(2);
+    expect(ts[0].x).toBeCloseTo(P.cx - 20, 6);
+    expect(ts[1].x).toBeCloseTo(P.cx + 20, 6);
+  });
+
+  it('keeps a joined-line label while the arrows are apart, without drawing it, and brings it back when they join again', () => {
+    let c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    c = updateJoin(c, 'C', { label: 'together', kind: 'positive' });
+    c = setApart(c, 'C', 30);
+    const L = lay(c);
+    expect(L.joins).toHaveLength(0);
+    expect(normalize(c).rows[1].boxes[0].join).toEqual({ label: 'together', kind: 'positive' });
+    expect(L.segments.every((s) => s.color === ARROW_COLORS.default)).toBe(true);
+    const back = setApart(c, 'C', null);
+    expect(back.rows[1].boxes[0].apart).toBeUndefined();
+    expect(lay(back).joins[0].label!.lines).toEqual(['together']);
+  });
+
+  it('holds the rules on random charts with arrows apart', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      let c = randomFull(seed);
+      const rand = rng(seed * 31 + 7);
+      for (const b of c.rows.flatMap((r) => r.boxes)) if (rand() < 0.6) c = setApart(c, b.id, 8 + Math.floor(rand() * 60));
+      checkInvariants(lay(c), c, { strictLabels: false });
+    }
   });
 });
 

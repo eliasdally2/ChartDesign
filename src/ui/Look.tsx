@@ -1,4 +1,4 @@
-import { indexChart, joinOf, otherEnd } from '../model/graph';
+import { indexChart, joinOf, meetingOf, otherEnd } from '../model/graph';
 import {
   addSideBox,
   applyStyleToAll,
@@ -6,6 +6,7 @@ import {
   removeBox,
   removeJoin,
   resetBoxStyle,
+  setApart,
   setBoxCategory,
   shiftSideBoxLevel,
   sideTree,
@@ -15,7 +16,7 @@ import {
   updateSettings,
   updateSideBoxKind,
 } from '../model/ops';
-import { resolveBoxStyle, type BoxStyle, type Chart } from '../model/types';
+import { APART_GAP, resolveBoxStyle, type Box, type BoxStyle, type Chart } from '../model/types';
 import { boxCaption, ColorField, Icon, KindPicker, LevelStepper, type Selection } from './controls';
 import type { Apply } from './history';
 
@@ -41,6 +42,51 @@ function SizeStepper({ value, onChange, label }: { value: number; onChange: (v: 
   );
 }
 
+/**
+ * Where two or more arrows point at a box: joined into one line, or kept
+ * apart, meeting the box an even gap from each other either side of its middle.
+ */
+function ApartField({ chart, apply, box }: { chart: Chart; apply: Apply; box: Box }) {
+  const meeting = meetingOf(indexChart(chart), box.id);
+  if (!meeting) return null;
+  const n = meeting.arrows.length;
+  const apart = box.apart !== undefined;
+  return (
+    <div className="look look-wide apart-field" aria-label="Arrows into the box">
+      <span className="field-label">{n} arrows in</span>
+      <div className="seg" role="group" aria-label={`The ${n} arrows into the box`}>
+        <button type="button" className={apart ? '' : 'on'} aria-pressed={!apart} title="They run together into one line" onClick={() => apply((c) => setApart(c, box.id, null))}>
+          Joined
+        </button>
+        <button
+          type="button"
+          className={apart ? 'on' : ''}
+          aria-pressed={apart}
+          title="Each comes into the box on its own, the same gap from the next"
+          onClick={() => apply((c) => setApart(c, box.id, box.apart ?? APART_GAP.start))}
+        >
+          Apart
+        </button>
+      </div>
+      {apart && (
+        <label className="range-field" title="Space between each two arrows where they meet the box, either side of its middle">
+          <span className="field-label">Gap</span>
+          <input
+            type="range"
+            min={APART_GAP.min}
+            max={APART_GAP.max}
+            step={2}
+            value={box.apart}
+            aria-label="Gap between the arrows into the box"
+            onChange={(e) => apply((c) => setApart(c, box.id, Number(e.target.value)), `apart:${box.id}`)}
+          />
+          <span className="stepper-value">{box.apart}px</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /** How one box looks: its text, colours, border and category. Also a label box's own arrow and place. */
 export function BoxLook({ chart, apply, boxId, select }: { chart: Chart; apply: Apply; boxId: string; select: (s: Selection) => void }) {
   const box = findBox(chart, boxId);
@@ -57,6 +103,7 @@ export function BoxLook({ chart, apply, boxId, select }: { chart: Chart; apply: 
         <KindPicker value={sideBox.kind} label="Type of the note box's arrow" onChange={(kind) => apply((c) => updateSideBoxKind(c, sideBox.id, kind))} />
       )}
       {sideNode && <LevelStepper level={sideNode.level} min={sideNode.min} onShift={(d) => apply((c) => shiftSideBoxLevel(c, sideNode.box.id, d))} />}
+      {!sideBox && <ApartField chart={chart} apply={apply} box={box} />}
       <SizeStepper label="Text" value={s.fontSize} onChange={(fontSize) => set({ fontSize })} />
       <div className="seg">
         <button type="button" className={s.bold ? 'on' : ''} aria-pressed={s.bold} title="Bold" aria-label="Bold" onClick={() => set({ bold: !s.bold })}>

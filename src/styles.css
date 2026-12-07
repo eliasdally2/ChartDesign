@@ -1614,6 +1614,9 @@ details.ai-part > summary {
 .look .look-wide {
   flex: 1 1 100%;
 }
+.apart-field .range-field input {
+  width: 150px;
+}
 .look .label-input.wide {
   flex: 1 1 160px;
   min-width: 0;

@@ -10,7 +10,8 @@
  * arrow is an invisible link too, in its own place among the arrows, and
  * `%% cd:arrow` keeps what a link cannot say (an arrow's own colour, hidden,
  * and for a box beside another the side it sits on). `%% cd:beside` keeps the
- * flow charts beside arrows, which plain Mermaid does not draw.
+ * flow charts beside arrows, which plain Mermaid does not draw, and
+ * `%% cd:apart` the gap between arrows kept apart into a box.
  *
  * fromMermaid() reads that back, and also reads ordinary hand-written
  * flowcharts: nodes, arrows, labels, shapes, `style`, `classDef`/`class`.
@@ -21,6 +22,7 @@ import { arrowKey, normalize } from '../model/graph';
 import { currentLines, readNaturalText } from '../model/nl';
 import { readTerms } from '../model/terms';
 import {
+  APART_GAP,
   ARROW_COLORS,
   arrowColor,
   cleanColor,
@@ -116,6 +118,11 @@ export function toMermaid(chart: Chart): string {
   if (joined.length) {
     // Box id -> label and type of the line where arrows join into it.
     out.push(`%% cd:join ${JSON.stringify(Object.fromEntries(joined.map((b) => [b.id, [b.join!.label, b.join!.kind]])))}`);
+  }
+  const apart = c.rows.flatMap((r) => r.boxes).filter((b) => b.apart !== undefined);
+  if (apart.length) {
+    // Box id -> gap in pixels between the arrows kept apart into it.
+    out.push(`%% cd:apart ${JSON.stringify(Object.fromEntries(apart.map((b) => [b.id, b.apart])))}`);
   }
   if (c.nl?.text.trim()) {
     // The Lines tab's lines, rows and directions set by hand, as they follow the chart.
@@ -326,6 +333,12 @@ function readStyle(v: unknown): Partial<BoxStyle> {
   return out;
 }
 
+/** A gap between arrows kept apart, as saved: a number within APART_GAP, or undefined. */
+function readApart(v: unknown): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.min(APART_GAP.max, Math.max(APART_GAP.min, Math.round(v)));
+}
+
 /** A flow chart beside an arrow, as `%% cd:beside` saved it; undefined when it cannot be read. */
 function readSideChart(v: unknown, arrowAt: (place: number) => string | undefined): SideChart | undefined {
   if (!v || typeof v !== 'object') return undefined;
@@ -336,7 +349,15 @@ function readSideChart(v: unknown, arrowAt: (place: number) => string | undefine
     if (!b || !isStr(b.id) || !isStr(b.text)) return undefined;
     const j = b.join as Record<string, unknown> | null | undefined;
     const join = j && typeof j === 'object' && isStr(j.label) ? { label: j.label, kind: asKind(j.kind) } : undefined;
-    return { id: b.id, text: b.text, style: readStyle(b.style), ...(isStr(b.category) ? { category: b.category } : {}), ...(join ? { join } : {}) };
+    const apart = readApart(b.apart);
+    return {
+      id: b.id,
+      text: b.text,
+      style: readStyle(b.style),
+      ...(isStr(b.category) ? { category: b.category } : {}),
+      ...(join ? { join } : {}),
+      ...(apart !== undefined ? { apart } : {}),
+    };
   };
   const rows: Row[] = [];
   for (const x of o.rows) {
@@ -534,18 +555,20 @@ export function fromMermaid(src: string): ImportResult {
   let metaRows: string[][] | undefined;
   let metaSide: Record<string, [string, string, ArrowKind?, (string | null)?, (number | null)?, number?]> = {};
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
+  let metaApart: Record<string, unknown> = {};
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
   let metaTerms: Record<string, TermInfo> | undefined;
   let metaArrow: Record<string, { color?: unknown; hidden?: unknown; side?: unknown; back?: unknown; kind?: unknown; label?: unknown; line?: unknown }> = {};
   let metaBeside: Record<string, unknown> = {};
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms|arrow|beside)\s+(.*)$/.exec(line);
+    const m = /^\s*%%\s*cd:(chart|rows|side|join|apart|nl|cat|terms|arrow|beside)\s+(.*)$/.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
       else if (m[1] === 'rows') metaRows = JSON.parse(m[2]);
       else if (m[1] === 'join') metaJoin = JSON.parse(m[2]) ?? {};
+      else if (m[1] === 'apart') metaApart = (JSON.parse(m[2]) as typeof metaApart) ?? {};
       else if (m[1] === 'nl') metaNL = readNaturalText(JSON.parse(m[2]));
       else if (m[1] === 'terms') metaTerms = readTerms(JSON.parse(m[2]));
       else if (m[1] === 'arrow') metaArrow = (JSON.parse(m[2]) as typeof metaArrow) ?? {};
@@ -864,6 +887,12 @@ export function fromMermaid(src: string): ImportResult {
     const b = boxes.get(id);
     if (!b || !Array.isArray(j) || typeof j[0] !== 'string') continue;
     boxes.set(id, { ...b, join: { label: j[0], kind: j[1] === 'positive' || j[1] === 'negative' ? j[1] : 'default' } });
+  }
+  /* arrows kept apart (dropped by normalize where fewer than two point at the box) */
+  for (const [id, v] of Object.entries(metaApart)) {
+    const b = boxes.get(id);
+    const apart = readApart(v);
+    if (b && apart !== undefined) boxes.set(id, { ...b, apart });
   }
 
   const chart: Chart = normalize({

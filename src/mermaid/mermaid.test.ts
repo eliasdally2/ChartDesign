@@ -7,6 +7,7 @@ import {
   addUpArrow,
   emptyChart,
   sampleChart,
+  setApart,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
@@ -26,7 +27,7 @@ import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from '
 
 const strip = (c: Chart) => ({
   name: c.name,
-  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category }))),
+  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category, apart: b.apart }))),
   categories: c.categories,
   arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line, color: a.color, hidden: a.hidden, side: a.side })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
@@ -117,6 +118,20 @@ describe('mermaid', () => {
     // A label for arrows that no longer join is dropped.
     const lone = fromMermaid(code.replace(/\n.*n4 --> n5.*\n/, '\n'));
     expect(lone.chart.rows.flatMap((r) => r.boxes).some((b) => b.join)).toBe(false);
+  });
+
+  it('round-trips arrows set apart, with the gap', () => {
+    // n3 and n4 both point at n5.
+    const c = updateJoin(setApart(sampleChart(), 'n5', 32), 'n5', { label: 'kept for later' });
+    const code = toMermaid(c);
+    expect(code).toContain('%% cd:apart {"n5":32}');
+    const back = fromMermaid(code);
+    expect(back.warnings).toEqual([]);
+    expect(strip(back.chart)).toEqual(strip(c));
+    // A gap that cannot be read is left out; so is one for a box only one arrow points at.
+    expect(fromMermaid(code.replace('{"n5":32}', '{"n5":"wide"}')).chart.rows.flatMap((r) => r.boxes).some((b) => b.apart)).toBe(false);
+    const lone = fromMermaid(code.replace(/\n.*n4 --> n5.*\n/, '\n'));
+    expect(lone.chart.rows.flatMap((r) => r.boxes).some((b) => b.apart)).toBe(false);
   });
 
   it('keeps the Natural language lines, and still notices code edited by hand', () => {
@@ -485,6 +500,12 @@ describe('a flow chart beside an arrow in the file', () => {
     const joined = (x: Chart) => x.arrows.find((a) => a.sideChart)!.sideChart!.rows[1].boxes[0].join;
     expect(joined(normalize(c))).toEqual({ label: 'together', kind: 'positive' });
     expect(joined(fromMermaid(toMermaid(c)).chart)).toEqual({ label: 'together', kind: 'positive' });
+    // Arrows set apart there stay apart.
+    const sc = (x: Chart) => x.arrows.find((a) => a.sideChart)!.sideChart!;
+    const v = sideChartView(c, arrow)!;
+    const apart = withSideChartView(c, arrow, { ...v, rows: v.rows.map((r, i) => (i ? { ...r, boxes: r.boxes.map((b) => ({ ...b, apart: 28 })) } : r)) });
+    expect(sc(apart).rows[1].boxes[0].apart).toBe(28);
+    expect(sc(fromMermaid(toMermaid(apart)).chart).rows[1].boxes[0].apart).toBe(28);
   });
 
   it('is left out, with a warning, when the file’s copy of it cannot be read', () => {

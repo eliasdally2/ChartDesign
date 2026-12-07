@@ -385,6 +385,43 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   check((await size()) > sizeBefore, 'and Enter presses the button');
   await tool(page, 'Look').click();
 
+  /* ---- arrows into one box, joined or apart ---- */
+  await open(page, [[['a', 'Glucagon'], ['b', 'Adrenaline']], [['c', 'Glycogenolysis']]], [['a', 'c'], ['b', 'c']]);
+  /** Where each arrow ends, left to right, and the middle of the box they point at. */
+  const ends = () =>
+    page.evaluate(() => {
+      const tips = [...document.querySelectorAll('.chart-svg polyline.hit')].map((p) => p.getAttribute('points').trim().split(' ').at(-1).split(',').map(Number));
+      const box = document.querySelector('.chart-svg [data-box="c"] rect').getBBox();
+      return { xs: tips.map(([x]) => x).sort((p, q) => p - q), ys: tips.map(([, y]) => y), mid: box.x + box.width / 2, joined: !!document.querySelector('[data-join="c"]') };
+    });
+  let e = await ends();
+  check(e.joined && e.xs[0] === e.xs[1], 'two arrows into one box join into one line');
+  await field(page, 'Glycogenolysis').click();
+  await tool(page, 'Look').click();
+  const panel = page.locator('.look-panel');
+  check(await panel.getByText('2 arrows in').isVisible(), 'its settings see the two arrows pointing at it');
+  await panel.getByRole('button', { name: 'Apart' }).click();
+  await page.waitForTimeout(200);
+  e = await ends();
+  check(!e.joined && Math.abs(e.xs[1] - e.xs[0] - 24) < 0.01 && e.ys[0] === e.ys[1], `Apart brings them in on their own, 24px apart (${e.xs.join(', ')})`);
+  check(Math.abs((e.xs[0] + e.xs[1]) / 2 - e.mid) < 0.01, 'evenly either side of the middle of the box');
+  await panel.getByRole('slider', { name: 'Gap between the arrows into the box' }).fill('40');
+  await page.waitForTimeout(200);
+  e = await ends();
+  check(Math.abs(e.xs[1] - e.xs[0] - 40) < 0.01 && Math.abs((e.xs[0] + e.xs[1]) / 2 - e.mid) < 0.01, `the Gap slider sets how far apart (${e.xs.join(', ')})`);
+  check(await panel.getByText('40px').isVisible(), 'and shows the gap');
+  await page.waitForTimeout(450);
+  check((await stored(page)).rows[1].boxes[0].apart === 40, 'the chart keeps it');
+  await panel.getByRole('button', { name: 'Joined' }).click();
+  await page.waitForTimeout(200);
+  e = await ends();
+  check(e.joined && e.xs[0] === e.xs[1], 'Joined runs them together again');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await field(page, 'Glucagon').click();
+  await tool(page, 'Look').click();
+  check((await panel.getByText(/arrows in/).count()) === 0, 'a box no two arrows point at has no such choice');
+  await tool(page, 'Look').click();
+
   /* ---- a deep list in a narrow pane ---- */
   await page.setViewportSize({ width: 820, height: 1180 });
   const deep = Array.from({ length: 9 }, (_, i) => [[`n${i + 1}`, `Level ${i + 1} of the chain`]]);

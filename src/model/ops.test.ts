@@ -14,6 +14,7 @@ import {
   removeJoin,
   removeRow,
   sampleChart,
+  setApart,
   setBoxCategory,
   shiftSideBoxLevel,
   sideTree,
@@ -23,7 +24,7 @@ import {
   updateSideBoxKind,
   usedCategories,
 } from './ops';
-import { CATEGORY_COLORS, resolveBoxStyle, type Chart } from './types';
+import { APART_GAP, CATEGORY_COLORS, resolveBoxStyle, type Chart } from './types';
 
 /** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`. */
 function mk(rows: string[][], arrows: [string, string][]): Chart {
@@ -162,6 +163,32 @@ describe('joined lines', () => {
     expect(join(res.chart, 'C')).toBeUndefined();
     const back = removeRow(res.chart, 1);
     expect(join(back, 'C')?.label).toBe('together');
+  });
+});
+
+describe('arrows apart', () => {
+  const merge = () => mk([['A', 'B'], ['C'], ['D']], [['A', 'C'], ['B', 'C'], ['C', 'D']]);
+  const apart = (c: Chart, id: string) => c.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!.apart;
+
+  it('sets the gap only on a box that two or more arrows point at', () => {
+    const c = setApart(merge(), 'C', 30);
+    expect(apart(c, 'C')).toBe(30);
+    expect(setApart(c, 'D', 30)).toBe(c);
+    expect(apart(setApart(c, 'C', null), 'C')).toBeUndefined();
+  });
+
+  it('keeps the gap whole and within its range', () => {
+    expect(apart(setApart(merge(), 'C', 30.6), 'C')).toBe(31);
+    expect(apart(setApart(merge(), 'C', 1), 'C')).toBe(APART_GAP.min);
+    expect(apart(setApart(merge(), 'C', 999), 'C')).toBe(APART_GAP.max);
+    expect(setApart(merge(), 'C', Number.NaN)).toEqual(merge());
+  });
+
+  it('goes when fewer than two arrows point at the box, and only then', () => {
+    const c = setApart(merge(), 'C', 30);
+    expect(normalize(c)).toBe(normalize(normalize(c)));
+    expect(apart(normalize(c), 'C')).toBe(30);
+    expect(apart(removeArrow(c, 'B>C'), 'C')).toBeUndefined();
   });
 });
 

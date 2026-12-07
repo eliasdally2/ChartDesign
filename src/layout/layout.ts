@@ -35,7 +35,7 @@
  *    from its boxes into the main chart run along horizontal and vertical
  *    lines, the way that crosses the fewest boxes and labels
  */
-import { buildForest, indexChart, joinOf, normalize, orderedParents, sideLevels, type ChartIndex, type Forest } from '../model/graph';
+import { buildForest, indexChart, joinOf, normalize, orderedParents, pointingInto, sideLevels, type ChartIndex, type Forest } from '../model/graph';
 import {
   ARROW_COLORS,
   arrowColor,
@@ -90,6 +90,8 @@ export const METRICS = {
   portGap: 10,
   /** Clear space between arrowheads (or bars) side by side at one edge. */
   portClear: 3,
+  /** Least space between a box's corner and the outermost of the arrows kept apart into it. */
+  apartInset: 12,
   /** Space between the chart and the nearest feedback loop. */
   loopGap: 22,
   /** Depth of a loop's first lane below the box it leaves. */
@@ -528,16 +530,17 @@ function edgeUnits(idx: ChartIndex, id: string, edge: Edge): EdgeUnit[] {
  * the order of the boxes at their other ends so they never cross. A joined
  * line, or else the one line running straight to a box directly above or
  * below, keeps the middle; otherwise the lines are centred on it, so the gap
- * between two is in the true middle. Returns them left to right.
+ * between two is in the true middle. With `even` (arrows kept apart), every
+ * gap is that wide, centred on the middle. Returns them left to right.
  */
-function placePorts(units: EdgeUnit[], x: Map<string, number>): EdgeUnit[] {
+function placePorts(units: EdgeUnit[], x: Map<string, number>, even?: number): EdgeUnit[] {
   if (!units.length) return units;
   const cx = x.get(units[0].box)!;
   const toward = (u: EdgeUnit) => (u.joined ? cx : x.get(u.arrows[0].from === u.box ? u.arrows[0].to : u.arrows[0].from)!);
   const list = [...units].sort((p, q) => toward(p) - toward(q) || (p.id < q.id ? -1 : 1));
   const straight = list.filter((u) => !u.joined && Math.abs(toward(u) - cx) < EPS);
-  const anchor = list.find((u) => u.joined) ?? (straight.length === 1 ? straight[0] : undefined);
-  const gaps = list.slice(1).map((u, i) => portSpacing(list[i].half, u.half));
+  const anchor = even === undefined ? (list.find((u) => u.joined) ?? (straight.length === 1 ? straight[0] : undefined)) : undefined;
+  const gaps = list.slice(1).map((u, i) => even ?? portSpacing(list[i].half, u.half));
   const sum = (gs: number[]) => gs.reduce((s, g) => s + g, 0);
   let at = anchor ? -sum(gaps.slice(0, list.indexOf(anchor))) : -sum(gaps) / 2;
   list.forEach((u, i) => {
@@ -830,10 +833,26 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
   // then, room is kept for them spreading either way from the middle.
   const unitsOf = new Map<string, EdgeUnit[]>();
   for (const row of chart.rows) for (const b of row.boxes) for (const e of ['top', 'bottom'] as const) unitsOf.set(edgeKey(b.id, e), edgeUnits(idx, b.id, e));
+  // Arrows kept apart into a box: the same gap between each two at an edge
+  // they point at, as chosen, but kept on the box and wide enough for their ends.
+  const evenGap = new Map<string, number>();
+  for (const row of chart.rows) {
+    for (const b of row.boxes) {
+      if (!b.apart) continue;
+      for (const e of ['top', 'bottom'] as const) {
+        const us = unitsOf.get(edgeKey(b.id, e))!;
+        if (pointingInto(idx, b.id, e).length < 2) continue;
+        const half = Math.max(...us.map((u) => u.half));
+        const fit = (widthOf(b.id) - 2 * M.apartInset) / (us.length - 1);
+        evenGap.set(edgeKey(b.id, e), Math.max(portSpacing(half, half), Math.min(b.apart, fit)));
+      }
+    }
+  }
   const spreadOf = (id: string, edge: Edge) => {
     const us = unitsOf.get(edgeKey(id, edge))!;
     if (us.length < 2) return 0;
-    return (us.length - 1) * portSpacing(Math.max(...us.map((u) => u.half)), Math.max(...us.map((u) => u.half)));
+    const half = Math.max(...us.map((u) => u.half));
+    return (us.length - 1) * (evenGap.get(edgeKey(id, edge)) ?? portSpacing(half, half));
   };
   const labelEdge = (info: LabelInfo): Edge => (info.owner === info.arrow.from ? 'bottom' : 'top');
   /** How far a label may have to stand off its line to clear the other lines out of the same box. */
@@ -951,7 +970,7 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
   /** Where each arrow between neighbouring rows meets each of its boxes, from the box's middle. */
   const portOff = new Map<string, number>();
   for (const [k, us] of unitsOf) {
-    const placed = placePorts(us, x);
+    const placed = placePorts(us, x, evenGap.get(k));
     unitsOf.set(k, placed);
     for (const u of placed) for (const a of u.arrows) portOff.set(`${a.id}@${u.box}`, u.offset);
   }

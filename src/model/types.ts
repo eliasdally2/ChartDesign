@@ -36,9 +36,19 @@ export interface Box {
    * this box run together. Kept only while arrows really join there.
    */
   join?: JoinLabel;
+  /**
+   * Arrows pointing at this box kept apart rather than joined: they meet its
+   * edge this many pixels apart, evenly either side of the middle. Kept only
+   * while two or more arrows point at the box; a joined-line label stays,
+   * unseen, for when they join again.
+   */
+  apart?: number;
   /** The category (main part of the chart) the box belongs to, by id: it takes the category's colour. */
   category?: string;
 }
+
+/** Gap in pixels between arrows kept apart into one box: the range offered, and where it starts. */
+export const APART_GAP = { min: 8, max: 80, start: 24 } as const;
 
 /** A main part of the chart, such as "Physiology": its boxes share a background colour. */
 export interface Category {

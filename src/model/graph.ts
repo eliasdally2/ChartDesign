@@ -113,21 +113,38 @@ export interface Join {
  * join nothing.
  */
 export function joinOf(idx: ChartIndex, boxId: string): Join | null {
-  const top = (idx.incoming.get(boxId) ?? []).filter((a) => !a.up && !a.hidden);
-  if (top.length >= 2) return { edge: 'top', arrows: top };
-  const bottom = (idx.outgoing.get(boxId) ?? []).filter((a) => a.up && !a.hidden);
-  if (bottom.length >= 2) return { edge: 'bottom', arrows: bottom };
+  return idx.boxById.get(boxId)?.apart ? null : meetingOf(idx, boxId);
+}
+
+/**
+ * The arrows pointing at one edge of a box that would join there, whether or
+ * not the box keeps them apart: two or more into its top, or else into its bottom.
+ */
+export function meetingOf(idx: ChartIndex, boxId: string): Join | null {
+  for (const edge of ['top', 'bottom'] as const) {
+    const arrows = pointingInto(idx, boxId, edge);
+    if (arrows.length >= 2) return { edge, arrows };
+  }
   return null;
+}
+
+/** The drawn arrows from neighbouring rows pointing at one edge of a box: down into its top, or up into its bottom. */
+export function pointingInto(idx: ChartIndex, boxId: string, edge: 'top' | 'bottom'): Arrow[] {
+  if (edge === 'top') return (idx.incoming.get(boxId) ?? []).filter((a) => !a.up && !a.hidden);
+  return (idx.outgoing.get(boxId) ?? []).filter((a) => a.up && !a.hidden);
 }
 
 /** The box at the other end of a joined arrow, seen from the box it points at. */
 export const otherEnd = (a: Arrow, boxId: string) => (a.from === boxId ? a.to : a.from);
 
-/** Drops the joined-line label of every box whose arrows no longer join. */
+/**
+ * Drops the joined-line label, and the gap for arrows kept apart, of every box
+ * that two or more arrows no longer point at.
+ */
 export function cleanJoins(chart: Chart): Chart {
-  if (!chart.rows.some((r) => r.boxes.some((b) => b.join))) return chart;
+  if (!chart.rows.some((r) => r.boxes.some((b) => b.join || b.apart !== undefined))) return chart;
   const idx = indexChart(chart);
-  const stale = (b: Box) => !!b.join && !joinOf(idx, b.id);
+  const stale = (b: Box) => (!!b.join || b.apart !== undefined) && !meetingOf(idx, b.id);
   if (!chart.rows.some((r) => r.boxes.some(stale))) return chart;
   return {
     ...chart,
@@ -137,7 +154,7 @@ export function cleanJoins(chart: Chart): Chart {
             ...row,
             boxes: row.boxes.map((b) => {
               if (!stale(b)) return b;
-              const { join: _gone, ...rest } = b;
+              const { join: _gone, apart: _apart, ...rest } = b;
               return rest;
             }),
           }

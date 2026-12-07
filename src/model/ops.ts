@@ -1,5 +1,6 @@
-import { arrowKey, indexChart, joinOf, normalize, orderedParents, sideLevels } from './graph';
+import { arrowKey, indexChart, joinOf, meetingOf, normalize, orderedParents, sideLevels } from './graph';
 import {
+  APART_GAP,
   ARROW_COLORS,
   CATEGORY_COLORS,
   cleanColor,
@@ -479,6 +480,26 @@ export function updateJoin(chart: Chart, boxId: string, patch: Partial<JoinLabel
   if (!box || isSideBox(chart, boxId) || !joinOf(indexChart(chart), boxId)) return chart;
   const join: JoinLabel = { label: '', kind: 'default', ...box.join, ...patch };
   return mapBox(chart, boxId, (b) => ({ ...b, join }));
+}
+
+/**
+ * Keeps the arrows pointing at `boxId` apart, `gap` pixels from each other
+ * (whole, within APART_GAP), rather than joined; null joins them again. Does
+ * nothing unless two or more arrows point at the box.
+ */
+export function setApart(chart: Chart, boxId: string, gap: number | null): Chart {
+  const box = findBox(chart, boxId);
+  if (!box || isSideBox(chart, boxId) || !meetingOf(indexChart(chart), boxId)) return chart;
+  if (gap === null) {
+    if (box.apart === undefined) return chart;
+    return mapBox(chart, boxId, (b) => {
+      const { apart: _gone, ...rest } = b;
+      return rest;
+    });
+  }
+  if (!Number.isFinite(gap)) return chart;
+  const apart = Math.min(APART_GAP.max, Math.max(APART_GAP.min, Math.round(gap)));
+  return mapBox(chart, boxId, (b) => ({ ...b, apart }));
 }
 
 export function removeJoin(chart: Chart, boxId: string): Chart {
