@@ -25,7 +25,18 @@ function thumb(id: string, measure: Measure): string {
  * The start of a new chart: empty, or one of the presets, each shown with a
  * drawing of its shape and a line on what it is for.
  */
-export function NewChartDialog({ measure, onPick, onClose }: { measure: Measure; onPick: (presetId: string | null) => void; onClose: () => void }) {
+export function NewChartDialog({
+  measure,
+  onPick,
+  onPicture,
+  onClose,
+}: {
+  measure: Measure;
+  onPick: (presetId: string | null) => void;
+  /** A chart from a picture of one: the file picker opens from this tap. */
+  onPicture: () => void;
+  onClose: () => void;
+}) {
   const first = useRef<HTMLButtonElement>(null);
   const thumbs = useMemo(() => PRESETS.map((p) => thumb(p.id, measure)), [measure]);
 
@@ -53,7 +64,7 @@ export function NewChartDialog({ measure, onPick, onClose }: { measure: Measure;
           </button>
         </header>
         <div className="dialog-body">
-          <p className="hint">Start empty, or from a preset: a shape with sample text to type over. Undo brings the chart you have now back.</p>
+          <p className="hint">Start empty, from a picture of a chart, or from a preset: a shape with sample text to type over. Undo brings the chart you have now back.</p>
           <div className="preset-grid">
             <button ref={first} type="button" className="preset" onClick={() => onPick(null)}>
               <span className="preset-thumb blank" aria-hidden>
@@ -63,6 +74,17 @@ export function NewChartDialog({ measure, onPick, onClose }: { measure: Measure;
               </span>
               <span className="preset-name">Blank</span>
               <span className="preset-use">One empty box. Type the list yourself, or paste your notes and tap Prepare.</span>
+            </button>
+            <button type="button" className="preset" onClick={onPicture}>
+              <span className="preset-thumb blank" aria-hidden>
+                <svg viewBox="0 0 120 60" width="120" height="60" fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+                  <rect x="30" y="8" width="60" height="44" rx="5" />
+                  <circle cx="45" cy="22" r="4.5" />
+                  <path d="M32 47l17-15 10 9 12-13 17 19" />
+                </svg>
+              </span>
+              <span className="preset-name">From a picture</span>
+              <span className="preset-use">A photo or screenshot of a chart, from a book, slides or your notes. The AI reads it into a chart you can edit.</span>
             </button>
             {PRESETS.map((p, i) => (
               <button key={p.id} type="button" className="preset" onClick={() => onPick(p.id)}>

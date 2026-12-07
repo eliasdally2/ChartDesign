@@ -87,7 +87,7 @@ export interface CheckAnswer {
   notes: MedicalNote[];
 }
 
-const obj = (properties: Record<string, unknown>, description?: string) => ({
+export const obj = (properties: Record<string, unknown>, description?: string) => ({
   type: 'object',
   ...(description ? { description } : {}),
   properties,
@@ -95,8 +95,8 @@ const obj = (properties: Record<string, unknown>, description?: string) => ({
   additionalProperties: false,
 });
 
-const LINK_TYPE = { type: 'string', enum: ['stimulates', 'inhibits', 'plain'] } as const;
-const TITLE = { type: 'string', description: 'A short title for the chart, 2 to 6 words.' } as const;
+export const LINK_TYPE = { type: 'string', enum: ['stimulates', 'inhibits', 'plain'] } as const;
+export const TITLE = { type: 'string', description: 'A short title for the chart, 2 to 6 words.' } as const;
 const BOXES = {
   type: 'array',
   description: 'The key steps, things or states, one box each.',
@@ -105,7 +105,7 @@ const BOXES = {
     text: { type: 'string', description: 'The key words shown in the box: exactly one of the terms.' },
   }),
 };
-const CONNECTIONS = {
+export const CONNECTIONS = {
   type: 'array',
   description: 'Cause → effect arrows between boxes.',
   items: obj({
@@ -115,7 +115,7 @@ const CONNECTIONS = {
     label: { type: 'string', description: 'A few words on the arrow, or an empty string.' },
   }),
 };
-const TERMS = {
+export const TERMS = {
   type: 'array',
   description: 'One entry for each distinct thing the chart names: every box text, and every arrow label that names a thing.',
   items: obj({

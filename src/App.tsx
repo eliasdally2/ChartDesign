@@ -37,6 +37,7 @@ import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STOR
 import { useFormatCheck } from './ui/useFormatCheck';
 import { useAutoName } from './ui/useAutoName';
 import { usePrepare } from './ui/usePrepare';
+import { PictureStatus, usePicture } from './ui/usePicture';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
@@ -186,6 +187,30 @@ export default function App() {
     onMade: (c) => baseline.current(c),
   });
   const preparing = prepare.run.state === 'running';
+  const pictureInput = useRef<HTMLInputElement>(null);
+  const picture = usePicture({
+    chart,
+    apiKey,
+    onMade: (made, problems) => {
+      startChart(made);
+      const n = made.rows.reduce((k, r) => k + r.boxes.length, 0);
+      setToast({
+        kind: 'info',
+        text: `Made “${made.name}” from the picture: ${n} ${n === 1 ? 'box' : 'boxes'}, ${made.arrows.length} ${made.arrows.length === 1 ? 'arrow' : 'arrows'}. Check it against the picture; Undo brings back the chart before.`,
+        detail: problems.length ? problems : undefined,
+      });
+    },
+  });
+  /** Opens the picture picker (Photos, the camera or Files on iPad); without a key, the AI settings first. */
+  const choosePicture = () => {
+    setChoosing(false);
+    if (!apiKey) {
+      setAiSettings(true);
+      setToast({ kind: 'info', text: 'Add your OpenAI API key first: the AI reads the picture. Then choose the picture again.' });
+      return;
+    }
+    pictureInput.current?.click();
+  };
   const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: preparing || naming });
   const formatCheck = useFormatCheck({
     chart,
@@ -318,6 +343,7 @@ export default function App() {
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
     prepare.stop();
+    picture.stop();
     reset(next);
     autoName.reset();
     formatCheck.baseline(next);
@@ -416,21 +442,25 @@ export default function App() {
   const dragging = useRef(false);
   const mainRef = useRef<HTMLDivElement>(null);
 
-  /** Starts a new chart: an empty one, or a preset with sample text to type over. */
-  const newChart = (presetId: string | null) => {
-    const blank = (presetId && presetChart(presetId)) || blankChart();
+  /** Puts a new chart in place of this one (Undo brings this one back). */
+  function startChart(next: Chart, focus?: string) {
     setChoosing(false);
     prepare.stop();
-    reset(blank);
+    reset(next);
     autoName.reset();
-    formatCheck.baseline(blank);
+    formatCheck.baseline(next);
     prepare.dismiss();
     setSelection(null);
     setEditing(null);
     setLinking(null);
     setTab('list');
     setEditorHidden(false);
-    setFocusBox('n1');
+    if (focus) setFocusBox(focus);
+  }
+  /** Starts a new chart: an empty one, or a preset with sample text to type over. */
+  const newChart = (presetId: string | null) => {
+    picture.stop();
+    startChart((presetId && presetChart(presetId)) || blankChart(), 'n1');
   };
   const extra = EXTRA_VIEWS.find((v) => v.id === tab);
 
@@ -463,6 +493,17 @@ export default function App() {
             <Icon name="redo" />
           </button>
           <input
+            ref={pictureInput}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void picture.read(f);
+            }}
+          />
+          <input
             ref={fileInput}
             type="file"
             // iPad's file picker greys out files whose type it does not know (.mmd), so allow all there.
@@ -490,6 +531,7 @@ export default function App() {
             writingCount={writingCount}
             onNew={() => setChoosing(true)}
             onOpen={() => fileInput.current?.click()}
+            onPicture={choosePicture}
             onAI={() => setAiSettings(true)}
             onView={(t) => {
               setEditorHidden(false);
@@ -520,6 +562,7 @@ export default function App() {
       >
         <div className="pane left" hidden={editorHidden}>
           <TabBar tab={tab} setTab={setTab} />
+          <PictureStatus pic={picture} onSettings={() => setAiSettings(true)} />
           {extra && (
             <div className="view-head">
               <button type="button" className="ghost small" onClick={() => setTab('list')}>
@@ -635,7 +678,7 @@ export default function App() {
         </div>
       )}
       {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
-      {choosing && <NewChartDialog measure={measure} onPick={newChart} onClose={closeChoosing} />}
+      {choosing && <NewChartDialog measure={measure} onPick={newChart} onPicture={choosePicture} onClose={closeChoosing} />}
     </div>
   );
 }
@@ -670,12 +713,14 @@ function MoreMenu({
   writingCount,
   onNew,
   onOpen,
+  onPicture,
   onView,
   onAI,
 }: {
   writingCount: number;
   onNew: () => void;
   onOpen: () => void;
+  onPicture: () => void;
   onView: (t: Tab) => void;
   onAI: () => void;
 }) {
@@ -706,7 +751,8 @@ function MoreMenu({
       </button>
       {open && (
         <div className="menu-list" role="menu">
-          {item('New chart…', 'Start empty or from a preset. Undo brings this one back.', onNew)}
+          {item('New chart…', 'Start empty, from a picture or from a preset. Undo brings this one back.', onNew)}
+          {item('Chart from a picture…', 'A photo or screenshot of a chart: the AI reads it into one you can edit.', onPicture)}
           {item('Open a file…', 'A .md made here, a Mermaid .mmd file, or a .json chart.', onOpen)}
           {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
           {item('AI settings…', 'Your OpenAI key for Prepare, and the notation check.', onAI, { divided: true })}

@@ -24,6 +24,7 @@ import {
 import { FORMAT_PROMPT, FORMAT_SCHEMA, formatMessage, readFormatAnswer, type FormatFix } from './format';
 import { AI_MODEL } from './model';
 import { NAME_PROMPT, NAME_SCHEMA, nameMessage, readName } from './naming';
+import { PICTURE_MESSAGE, PICTURE_PROMPT, PICTURE_SCHEMA, readPicture, type PictureRead } from './picture';
 import type { Chart } from '../model/types';
 import { CHECK_PROMPT, checkMessage, DRAFT_PROMPT, draftMessage } from './prompt';
 
@@ -197,12 +198,52 @@ export async function nameChart(chart: Chart, opts: RequestOptions): Promise<{ n
   return { name: readName(res.raw), inputTokens: res.inputTokens, outputTokens: res.outputTokens };
 }
 
+/**
+ * Reads the flowchart in a picture (a data URL): its boxes with their rows,
+ * its arrows with their types and labels, its title and its terms.
+ */
+export async function chartFromImage(
+  image: string,
+  opts: RequestOptions & { onProgress?: (p: Progress) => void },
+): Promise<{ read: PictureRead; model: string; inputTokens: number; outputTokens: number }> {
+  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  if (!image) throw new AIError('Choose a picture of a chart first.', 'other');
+  opts.onProgress?.({ phase: 'thinking', connections: 0 });
+  const res = await streamJSON(
+    makeClient(opts, 5 * 60 * 1000),
+    {
+      name: 'flowchart_picture',
+      schema: PICTURE_SCHEMA,
+      instructions: PICTURE_PROMPT,
+      input: [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: PICTURE_MESSAGE },
+            { type: 'input_image', image_url: image, detail: 'high' },
+          ],
+        },
+      ],
+      maxTokens: 16000,
+    },
+    opts,
+    (soFar) => opts.onProgress?.({ phase: 'writing', connections: (soFar.match(/"cause"/g) ?? []).length }),
+  );
+  let read: PictureRead;
+  try {
+    read = readPicture(res.raw);
+  } catch {
+    throw new AIError('No chart was found in this picture. Try a clearer photo, taken straight on, with the whole chart in it.', 'bad-answer');
+  }
+  return { read, model: res.model, inputTokens: res.inputTokens, outputTokens: res.outputTokens };
+}
+
 interface Request {
   /** The answer format's name. */
   name: string;
   schema: object;
   instructions: string;
-  input: string;
+  input: string | OpenAI.Responses.ResponseInput;
   maxTokens: number;
   /** How hard the model thinks before answering; medium when absent. */
   effort?: 'low' | 'medium';

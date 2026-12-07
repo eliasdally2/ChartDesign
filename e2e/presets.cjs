@@ -64,7 +64,7 @@ const focused = (page) =>
     return t && 'selectionStart' in t ? { text: t.value, all: t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value.length > 0 } : null;
   });
 
-const NAMES = ['Blank', 'Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
+const NAMES = ['Blank', 'From a picture', 'Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
 
 (async () => {
   const browser = await chromium.launch();
@@ -82,7 +82,7 @@ const NAMES = ['Blank', 'Flow chart', 'Split and rejoin', 'Two pathways that mee
 
   /* ---------- the chooser ---------- */
   await openChooser(page);
-  same(await dialog(page).locator('.preset .preset-name').allTextContents(), NAMES, 'New chart offers a blank chart and eight presets');
+  same(await dialog(page).locator('.preset .preset-name').allTextContents(), NAMES, 'New chart offers a blank chart, a chart from a picture, and eight presets');
   check((await dialog(page).locator('.preset .preset-thumb svg').count()) === NAMES.length, 'each has a drawing of its shape');
   const uses = await dialog(page).locator('.preset .preset-use').allTextContents();
   check(uses.length === NAMES.length && uses.every((u) => u.trim().length > 10), 'and a line on what it is for');

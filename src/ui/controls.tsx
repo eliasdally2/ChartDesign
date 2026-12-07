@@ -193,7 +193,8 @@ export type IconName =
   | 'link'
   | 'look'
   | 'box-left'
-  | 'box-right';
+  | 'box-right'
+  | 'picture';
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const p = {
@@ -285,6 +286,8 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return <svg {...p}><rect x="9.5" y="4.5" width="5.5" height="7" rx="1" fill="currentColor" fillOpacity="0.22" /><rect x="1" y="4.5" width="5.5" height="7" rx="1" strokeDasharray="2 1.4" /><path d="M3.75 6.6v2.8M2.35 8h2.8" /><path d="M9.5 8H6.5" /></svg>;
     case 'box-right':
       return <svg {...p}><rect x="1" y="4.5" width="5.5" height="7" rx="1" fill="currentColor" fillOpacity="0.22" /><rect x="9.5" y="4.5" width="5.5" height="7" rx="1" strokeDasharray="2 1.4" /><path d="M12.25 6.6v2.8M10.85 8h2.8" /><path d="M6.5 8h3" /></svg>;
+    case 'picture':
+      return <svg {...p}><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><circle cx="5.2" cy="6" r="1.2" /><path d="M2 12l3.6-3.4 2.4 2.2 2.6-3 3.4 3.8" /></svg>;
   }
 }
 
