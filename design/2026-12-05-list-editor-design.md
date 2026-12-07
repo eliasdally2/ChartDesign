@@ -105,7 +105,7 @@ screen go; their engines stay.
 - [x] C: List tab and new shell
 - [x] D: Prepare, terms replaced, formatting check
 - [x] E: boxes beside a box
-- [ ] F: e2e, README, Pages build, live check, review
+- [x] F: e2e, README, Pages build, live check, review
 - [x] G: presets (asked for on 2026-12-05, after F shipped)
 
 ## Presets (stage G)
@@ -132,3 +132,31 @@ boxes; and more where good for medical students.
   were meant, that is a change to the layout engine, not to the presets.
 - Ruling: Prepare does not take a preset as a wanted shape; it still
   builds the list from the notes alone.
+
+## Final review (stage F)
+
+A fresh reviewer read the whole overhaul (551430c..ff9be12): 2 Critical,
+9 Important, the rest Minor. One fix pass, each fix test first. Suite at
+the end: 437 passed, 1 skipped; all five e2e scripts pass.
+
+- Final: fixed Prepare's answer replacing a chart started or opened while it ran — e2e/prepare.cjs "and its answer does not replace the new chart" RED→GREEN, suite 437/437
+- Final: fixed an arrow that is not drawn losing its type, label and line in a saved file — mermaid.test.ts "keeps the type, label and line of an arrow that is not drawn" RED→GREEN, suite 437/437
+- Final: fixed a box with no arrow listed under the wrong item, or in the middle of another item's branch — outline.test.ts "a box with no arrow from the row above" (4 tests) RED→GREEN, suite 437/437
+- Final: fixed Enter and Add re-reading a text that was not typed ("T4 → T3 conversion" split in two, "(1) Check airway" made a label) — e2e/list.cjs "Enter in a text that was not typed leaves it whole", "so does Add under" RED→GREEN, suite 437/437
+- Final: fixed brackets at the start of a name read as a label ("(R)-warfarin", "(Pro)renin") — outline.test.ts readTyped cases RED→GREEN, suite 437/437
+- Final: fixed a held Backspace deleting the item and going on into the one above — e2e/list.cjs "Backspace held down empties the item and stops there" RED→GREEN, suite 437/437
+- Final: fixed the notation fix moving the cursor to the end of the field being typed in — format.test.ts "the cursor in a text whose notation is fixed" and e2e/prepare.cjs "the cursor stays where it was" RED→GREEN, suite 437/437; the joined-line label field now counts as being typed in
+- Final: fixed the notation check accepting changed signs, numbers, capitals and line breaks ("-80 mV" → "80 mV", "3-5" → "35", "pH" → "PH", two lines run together) — format.test.ts "never drops a sign, joins two numbers, or changes a capital or a line break" and "asks about a text of two lines on one line" RED→GREEN, suite 437/437
+- Final: fixed a chart brought back by Undo after New, Open or Prepare having its texts checked and rewritten — e2e/prepare.cjs "with its texts as they were left, not changed again" RED→GREEN, suite 437/437
+- Final: fixed Backspace or Delete on a focused button deleting the selected item, and Enter not pressing the button — e2e/list.cjs "Backspace on a button does not delete the selected item", "and Enter presses the button" RED→GREEN, suite 437/437
+- Final: fixed deep items at 820 px wide (iPad upright) whose arrow settings were cut off — e2e/list.cjs "at 820 wide, the arrow settings of a level 9 item are all within reach" RED→GREEN, suite 437/437
+- Final: fixed lists pasted from Word (levels given by the bullet, not by indents) — outline.test.ts "reads a list copied from Word, whose levels are its bullets" RED→GREEN, suite 437/437 (graded up from Minor: pasting from Word is a flow the app offers)
+- Final: Ruling: a box with no arrow sits under the host, not under the box beside it — the box beside is part of the host's row, so the list reads the way the chart does — if wrong, such a box shows one level off in the list; the chart is unchanged
+- Final: Ruling: Safari's confirm-Enter for an input method is left as is — it cannot be tried here, and `isComposing` already guards it — if wrong, Enter that confirms a word may also add an item
+- Final: Ruling: "- " at the start of a line stays a bullet or an inhibit mark as before; "A -> B" still splits typed text into two items; "(1) Check airway" typed by hand still gives a label; Tab stays in the list; notes are kept in exported files; Prepare keeps an old arrow's hidden state and colour; the Type button resets a custom colour — each is how the list was designed to read — if wrong, each is a one-line change
+- Final: minor (deferred): a wrong key fails without a word in the notation check, which keeps retrying every minute (`useFormatCheck.ts`, `client.ts`)
+- Final: minor (deferred): Level up or down drops, without saying so, an arrow whose two boxes end up in one row
+- Final: minor (deferred): the Link and Look buttons' accessible names lack the word they show (`ListPanel.tsx`)
+- Final: minor (deferred): "Type as lines" can regroup a box with two parents in the list (`outline.ts`)
+- Final: minor (deferred): the dialogs keep no focus inside them and do not give it back when they close
+

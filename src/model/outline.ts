@@ -88,18 +88,21 @@ function context(input: Chart): Ctx {
   };
   // Boxes with no box to hang from, in the order the chart draws them; one
   // below the top row waits until a box of the row above it is listed, so it
-  // has an item to sit under: the last one of that row.
+  // has an item to sit under: the last one of that row (for a box beside
+  // another, the box it is beside). It is listed after everything under that
+  // item, so the list's levels never skip one.
   const root = (r: string) => {
     const row = idx.rowOf.get(r)!;
-    let parent: OutlineItem | undefined;
-    for (let i = items.length - 1; i >= 0 && row > 0; i--) {
-      if (items[i].row < row - 1) break;
-      if (items[i].row === row - 1) {
-        parent = items[i];
-        break;
-      }
-    }
-    visit(r, parent ? parent.depth + 1 : row, parent?.box.id);
+    let p = -1;
+    for (let i = items.length - 1; i >= 0 && row > 0 && p < 0; i--) if (items[i].row === row - 1) p = i;
+    while (p >= 0 && items[p].side) p = items.findIndex((it) => it.box.id === items[p].parent);
+    if (p < 0) return visit(r, row, undefined);
+    const under = items[p];
+    let end = p + 1;
+    while (end < items.length && items[end].depth > under.depth) end++;
+    const after = items.splice(end);
+    visit(r, under.depth + 1, under.box.id);
+    items.push(...after);
   };
   const ready = (r: string) => idx.rowOf.get(r) === 0 || items.some((it) => it.row === idx.rowOf.get(r)! - 1);
   let waiting: string[] = [];
@@ -417,7 +420,8 @@ export interface TypedPart {
 
 const RIGHT_ARROW = /\s*(?:-->|->|—>|–>|=>|→|⟶|➔|➜|➝|➞|⇒|⟹)\s*/;
 const SIGN = /^([+⊕]|[-−–⊖])\s+(?=\S)/;
-const BRACKET = /^\(((?:[^()]|\([^()]*\))*)\)\s*(?=\S)/;
+// A space must follow the brackets: "(R)-warfarin" and "(Pro)renin" are names.
+const BRACKET = /^\(((?:[^()]|\([^()]*\))*)\)\s+(?=\S)/;
 
 const segments = (raw: string) => raw.split(RIGHT_ARROW).map((s) => s.trim()).filter(Boolean);
 
@@ -488,21 +492,53 @@ export interface TextItem {
   text: string;
 }
 
-const BULLET = /^([ \t]*)(?:(?:[-*+•▪◦‣·–—]|\d{1,3}[.)])\s+)?(.*)$/;
+/**
+ * The marks that start a list's line, by the level their kind stands for.
+ * Word copies a list without its indents: the level is in the mark alone,
+ * "•" then "o" then a square, or "1." then "a." then "i.", each with a tab
+ * after it. A letter counts only before a tab, so "n. vagus" stays text.
+ */
+const MARKS: [RegExp, number][] = [
+  [/^(?:[-*+•‣·–—\uF0B7]|\d{1,3}[.)])\s+/, 0],
+  [/^(?:◦\s+|o\t)/, 1],
+  [/^[▪§\uF0A7]\s+/, 2],
+];
+const LETTER = /^([a-z])[.)]\t/;
+const ROMAN = /^(?:i{1,3}|iv|vi{0,3}|ix|x)[.)]\t/;
 
 /**
  * Reads typed or pasted lines as a list: deeper indent is a level down;
- * bullets and numbers are dropped. An item is never more than one level
- * deeper than the item before it.
+ * bullets and numbers are dropped, and where their kind gives the level
+ * (see MARKS) it counts like an indent. An item is never more than one
+ * level deeper than the item before it.
  */
 export function parseOutlineText(text: string): TextItem[] {
   const out: TextItem[] = [];
   const open: number[] = [];
+  /** The last letter that numbered a line, so that "i." after "h." is a letter and not the Roman one. */
+  let letter = '';
   for (const raw of text.split(/\r?\n/)) {
-    const m = BULLET.exec(raw)!;
-    const body = m[2].trim();
+    const indent = /^[ \t]*/.exec(raw)![0];
+    let rest = raw.slice(indent.length);
+    let down = 0;
+    const mark = MARKS.find(([re]) => re.test(rest));
+    const abc = LETTER.exec(rest);
+    const roman = ROMAN.exec(rest);
+    if (mark) {
+      rest = rest.replace(mark[0], '');
+      down = mark[1];
+      if (!down) letter = '';
+    } else if (abc && !(roman && abc[1].charCodeAt(0) !== letter.charCodeAt(0) + 1)) {
+      rest = rest.slice(abc[0].length);
+      down = 1;
+      letter = abc[1];
+    } else if (roman) {
+      rest = rest.slice(roman[0].length);
+      down = 2;
+    }
+    const body = rest.trim();
     if (!body) continue;
-    const width = [...m[1]].reduce((w, ch) => w + (ch === '\t' ? 4 : 1), 0);
+    const width = [...indent].reduce((w, ch) => w + (ch === '\t' ? 4 : 1), 0) + 4 * down;
     while (open.length && width < open[open.length - 1]) open.pop();
     if (!open.length || width > open[open.length - 1]) open.push(width);
     out.push({ depth: open.length - 1, text: body });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import type { AIErrorCode } from '../ai/client';
-import { applyFormatFixes, chartSpots, spotKey, spotsToCheck, type FormatFix, type SpotFix } from '../ai/format';
+import { applyFormatFixes, caretAfterFix, chartSpots, spotKey, spotsToCheck, type FormatFix, type SpotFix } from '../ai/format';
 import type { Chart } from '../model/types';
 import type { Apply } from './history';
 
@@ -84,7 +85,14 @@ export function useFormatCheck(opts: Options): { baseline: (chart: Chart) => voi
     }
     const { changed } = applyFormatFixes(now.chart, fixes);
     if (!changed.length) return;
-    now.apply((c) => applyFormatFixes(c, fixes).chart);
+    // The field with the cursor may be one of them: its cursor stays by the same characters.
+    const field = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    const mine = field && 'setSelectionRange' in field ? fixes.find((f) => f.where === field.getAttribute('data-spot') && f.from === field.value) : undefined;
+    const caret = mine && field ? [field.selectionStart ?? 0, field.selectionEnd ?? 0] : undefined;
+    flushSync(() => now.apply((c) => applyFormatFixes(c, fixes).chart));
+    if (mine && field && caret && document.activeElement === field && field.value === mine.to) {
+      field.setSelectionRange(caretAfterFix(mine.from, mine.to, caret[0]), caretAfterFix(mine.from, mine.to, caret[1]));
+    }
     const back = fixes.map((f) => ({ where: f.where, from: f.to, to: f.from }));
     now.onFixed({ changed, undo: () => latest.current.apply((c) => applyFormatFixes(c, back).chart) });
   }, []);
@@ -109,9 +117,13 @@ export function useFormatCheck(opts: Options): { baseline: (chart: Chart) => voi
     notBefore.current = 0;
   }, [apiKey]);
 
-  /** Takes a chart's texts as they are: they are not sent for checking. */
+  /**
+   * Takes a chart's texts as they are: they are not sent for checking. The
+   * texts taken before stay taken, so that a chart brought back by Undo is
+   * left as it was too.
+   */
   const baseline = useCallback((c: Chart) => {
-    seen.current = new Set(chartSpots(c).map(spotKey));
+    for (const s of chartSpots(c)) seen.current!.add(spotKey(s));
   }, []);
   return { baseline };
 }

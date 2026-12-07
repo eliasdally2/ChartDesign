@@ -43,6 +43,18 @@ describe('mermaid', () => {
     expect(strip(back.chart)).toEqual(strip(c));
   });
 
+  it('keeps the type, label and line of an arrow that is not drawn', () => {
+    const base = sampleChart();
+    const look = { hidden: true as const, line: { dash: 'dashed' as const, width: 2.6 }, color: '#1f6feb' };
+    const c = normalize({ ...base, arrows: base.arrows.map((a) => (a.id === 'e3' ? { ...a, ...look } : a.id === 'e1' ? { ...a, hidden: true as const } : a)) });
+    expect(c.arrows.find((a) => a.id === 'e3')).toMatchObject({ kind: 'negative', label: 'gluconeogenesis', hidden: true });
+    const code = toMermaid(c);
+    // To a plain Mermaid renderer it is still an invisible link.
+    expect(code).toContain('n2 ~~~ n4');
+    expect(code).not.toMatch(/n2 \S+\|[^\n]*gluconeogenesis/);
+    expect(strip(fromMermaid(code).chart)).toEqual(strip(c));
+  });
+
   it('round-trips awkward text', () => {
     let c = updateBoxText(emptyChart(), 'n1', 'Na+ / K+ "pump" <ATPase> #1 | 50%\nsecond line');
     c = addChildBox(c, 'n1', 'α-cells ↑ glucagon ≥ 5 mmol/L').chart;

@@ -130,13 +130,16 @@ export function toMermaid(chart: Chart): string {
   }
   // By the arrow's place among the links: its own colour, 1 when hidden, and
   // for a sideways arrow the side its second box sits on (`back`: the link
-  // is written from that box to its host).
-  const extra: Record<string, { color?: string; hidden?: 1; side?: 'left' | 'right'; back?: 1 }> = {};
+  // is written from that box to its host). A hidden arrow is an invisible
+  // link, which says nothing more, so its type, label and line are kept here
+  // for the day it is drawn again.
+  const extra: Record<string, { color?: string; hidden?: 1; side?: 'left' | 'right'; back?: 1; kind?: ArrowKind; label?: string; line?: LineStyle }> = {};
   c.arrows.forEach((a, i) => {
     if (!a.color && !a.hidden && !a.side) return;
+    const line = a.hidden ? cleanLine(a.line) : undefined;
     extra[i] = {
       ...(a.color ? { color: a.color } : {}),
-      ...(a.hidden ? { hidden: 1 as const } : {}),
+      ...(a.hidden ? { hidden: 1 as const, ...(a.kind !== 'default' ? { kind: a.kind } : {}), ...(a.label ? { label: a.label } : {}), ...(line ? { line } : {}) } : {}),
       ...(a.side ? { side: a.side, ...(a.up ? { back: 1 as const } : {}) } : {}),
     };
   });
@@ -446,7 +449,7 @@ export function fromMermaid(src: string): ImportResult {
   let metaNL: NaturalText | undefined;
   let metaCat: [string, string, string, string[]][] = [];
   let metaTerms: Record<string, TermInfo> | undefined;
-  let metaArrow: Record<string, { color?: unknown; hidden?: unknown; side?: unknown; back?: unknown }> = {};
+  let metaArrow: Record<string, { color?: unknown; hidden?: unknown; side?: unknown; back?: unknown; kind?: unknown; label?: unknown; line?: unknown }> = {};
   for (const line of text.split('\n')) {
     const m = /^\s*%%\s*cd:(chart|rows|side|join|nl|cat|terms|arrow)\s+(.*)$/.exec(line);
     if (!m) continue;
@@ -697,7 +700,14 @@ export function fromMermaid(src: string): ImportResult {
     const set = linkLines.get(e.index) ?? linkLines.get('default');
     const dash = set?.dash === undefined ? (e.dotted ? 'dashed' : undefined) : (set.dash ?? undefined);
     const width = set?.width ?? (e.thick ? 2.6 : undefined);
-    const line = cleanLine({ dash, width });
+    let line = cleanLine({ dash, width });
+    if (e.hidden) {
+      // An invisible link says none of this: it is as ChartDesign saved it.
+      if (saved?.kind === 'positive' || saved?.kind === 'negative') kind = saved.kind;
+      if (typeof saved?.label === 'string') label = saved.label;
+      if (saved?.line && typeof saved.line === 'object') line = cleanLine(saved.line as LineStyle);
+      if (color === ARROW_COLORS[kind]) color = undefined;
+    }
     arrows.push({
       id: `e${arrows.length + 1}`,
       from,

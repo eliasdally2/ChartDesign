@@ -119,6 +119,9 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
   }, [blank, selId]);
 
   const typingHere = () => !!document.activeElement?.closest?.('.li-row');
+  /** The items typed in since their text was last read: only what was typed is read for arrows, labels and new items. */
+  const typed = useRef(new Set<string>());
+  const commit = (c: Chart, id: string) => (typed.current.delete(id) ? commitTyped(c, id) : { chart: c, boxId: id });
   const created = (res: { chart: Chart; boxId: string }) => {
     if (!res.boxId) return;
     apply(() => res.chart);
@@ -148,8 +151,8 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
       act(id, (c) => outdentItem(c, id));
       return;
     }
-    const typed = commitTyped(chart, id);
-    created(addItemAfter(typed.chart, typed.boxId));
+    const read = commit(chart, id);
+    created(addItemAfter(read.chart, read.boxId));
   };
   const paste = (it: OutlineItem, text: string): boolean => {
     const lines = parseOutlineText(text);
@@ -173,9 +176,9 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
         linking={!!linking}
         onLevel={(d) => sel && level(sel.box.id, d)}
         onMove={(d) => sel && act(sel.box.id, (c) => moveItem(c, sel.box.id, d))}
-        onAddBelow={() => sel && created(addItemAfter(commitTyped(chart, sel.box.id).chart, sel.box.id))}
-        onAddUnder={() => sel && created(addChildItem(commitTyped(chart, sel.box.id).chart, sel.box.id))}
-        onAddBeside={(s) => sel && created(addBesideItem(commitTyped(chart, sel.box.id).chart, sel.box.id, s))}
+        onAddBelow={() => sel && created(addItemAfter(commit(chart, sel.box.id).chart, sel.box.id))}
+        onAddUnder={() => sel && created(addChildItem(commit(chart, sel.box.id).chart, sel.box.id))}
+        onAddBeside={(s) => sel && created(addBesideItem(commit(chart, sel.box.id).chart, sel.box.id, s))}
         onLink={() => sel && setLinking(linking ? null : sel.box.id)}
         onLook={() => setLook(!look)}
         onDelete={() => {
@@ -252,6 +255,7 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
                     setBlank(open ? null : id);
                   }
                 }}
+                typed={typed.current}
                 onEnter={() => enter(it)}
                 onBackEmpty={() => remove(i)}
                 onLevel={(d) => level(id, d)}
@@ -458,6 +462,8 @@ interface RowProps {
   open: boolean;
   dup: boolean;
   focus: boolean;
+  /** The ids of the items typed in since their text was last read. */
+  typed: Set<string>;
   onFocused: () => void;
   /** While an arrow is being drawn: where it starts, or whether it can go to this box. */
   pick: 'from' | { ok: boolean; why?: string } | undefined;
@@ -480,8 +486,6 @@ function ItemRow(p: RowProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const typing = useTyping();
   const labelTyping = useTyping();
-  /** Typed in since the field took the focus, so what it says is read when it is left. */
-  const dirty = useRef(false);
 
   useLayoutEffect(() => {
     const t = ref.current;
@@ -507,7 +511,6 @@ function ItemRow(p: RowProps) {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      dirty.current = false;
       p.onEnter();
     } else if (e.key === 'Tab') {
       e.preventDefault();
@@ -570,20 +573,18 @@ function ItemRow(p: RowProps) {
           }}
           onBlur={() => {
             typing.onBlur();
-            if (dirty.current) {
-              dirty.current = false;
-              apply((c) => commitTyped(c, id).chart);
-            }
+            if (p.typed.delete(id)) apply((c) => commitTyped(c, id).chart);
           }}
           onChange={(e) => {
-            dirty.current = true;
+            p.typed.add(id);
             apply((c) => updateBoxText(c, id, e.target.value), `text:${id}`);
           }}
           onKeyDown={(e) => {
             const t = e.currentTarget;
             if (e.key === 'Backspace' && !t.value) {
               e.preventDefault();
-              p.onBackEmpty();
+              // A held key stops once the item is empty: taking it away needs a press of its own.
+              if (!e.repeat) p.onBackEmpty();
             } else if (e.key === 'ArrowUp' && !e.altKey && t.selectionStart === 0 && t.selectionEnd === 0) {
               e.preventDefault();
               p.onStep(-1);

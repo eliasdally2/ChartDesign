@@ -12,7 +12,8 @@ import type { Chart, TermInfo } from '../model/types';
 
 /* ---------- which texts to ask about ---------- */
 
-const GREEK_NAME = /(?<![\p{L}])(?:alpha|beta|gamma|delta|epsilon|kappa|lambda|omega|theta|sigma)(?![\p{L}])/iu;
+const GREEK = 'alpha|beta|gamma|delta|epsilon|kappa|lambda|omega|theta|sigma';
+const GREEK_NAME = new RegExp(`(?<![\\p{L}])(?:${GREEK})(?![\\p{L}])`, 'iu');
 /** A charge sign at the end of a symbol: "Na+", "Cl-", "Na+/K+". */
 const CHARGE = /[\p{L}\d)\]][+-](?=$|[\s,;:/)\]])/u;
 
@@ -55,7 +56,7 @@ export const FORMAT_PROMPT = `You correct the notation in short labels from a me
 - Superscripts, as Unicode characters: ion charges and powers. "Ca2+" → "Ca²⁺", "Na+" → "Na⁺", "HCO3-" → "HCO₃⁻", "10^9/L" → "10⁹/L".
 - Greek letters written out as part of a name: "TNF-alpha" → "TNF-α", "beta blocker" → "β-blocker", "alpha1 receptor" → "α₁ receptor".
 
-Change the notation only. Never add, remove, reorder or respell a word, and never change a number's value, capitals or punctuation. A number that is a plain count, type, phase, grade or amount, or part of a name, stays as typed ("Type 2 diabetes", "Phase 1", "IL-6", "CD4", "GLUT4", "5 mg", "2 hours"). When unsure whether something is notation, leave the text out.
+Change the notation only. Never add, remove, reorder or respell a word, and never change a number's value, a sign, capitals or punctuation. A "↵" in a text marks a line break: keep each one exactly where it is. A number that is a plain count, type, phase, grade or amount, or part of a name, stays as typed ("Type 2 diabetes", "Phase 1", "IL-6", "CD4", "GLUT4", "5 mg", "2 hours"). When unsure whether something is notation, leave the text out.
 
 Return only the texts you change, each with its number and its corrected text. Return an empty list when nothing needs changing.`;
 
@@ -80,8 +81,11 @@ export const FORMAT_SCHEMA = {
   additionalProperties: false,
 };
 
+/** A line break inside a text, written so that the text stays on one line of the list. */
+const BREAK = '↵';
+
 export const formatMessage = (texts: string[]) =>
-  `<texts>\n${texts.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n</texts>\n\nReturn the texts whose notation needs correcting.`;
+  `<texts>\n${texts.map((t, i) => `${i + 1}. ${t.replace(/\s*\n\s*/g, ` ${BREAK} `)}`).join('\n')}\n</texts>\n\nReturn the texts whose notation needs correcting.`;
 
 /* ---------- the answer ---------- */
 
@@ -97,14 +101,34 @@ const PLAIN: Record<string, string> = {
   α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', Δ: 'delta', ε: 'epsilon', κ: 'kappa', λ: 'lambda', ω: 'omega', Ω: 'omega', θ: 'theta', σ: 'sigma',
 };
 
-/** A text with its notation typed plainly, and nothing that formatting may add or drop (spaces, hyphens, carets). */
+const GREEK_WORD = new RegExp(`(?<![\\p{L}])(?:${GREEK})(?![\\p{L}])`, 'giu');
+const GREEK_THEN_NUMBER = new RegExp(`(?<![\\p{L}])(${GREEK}) (?=\\d)`, 'gu');
+
+/**
+ * A text with its notation typed plainly, to compare two spellings of it.
+ * Only what formatting may change is made the same: sub- and superscripts,
+ * carets, a Greek letter and its name, and the space or hyphen that joins a
+ * word to the next ("beta blocker", "β-blocker"). Every sign, digit, capital
+ * and line break stays, so that "-80 mV" is not "80 mV" and "3-5" is not "35".
+ */
 function plain(text: string): string {
   let out = '';
   for (const ch of text) out += PLAIN[ch] ?? ch;
-  return out.toLowerCase().replace(/[\s^_-]+/g, '');
+  return (
+    out
+      .replace(/[\^_]/g, '')
+      .replace(GREEK_WORD, (g) => g.toLowerCase())
+      .replace(/[^\S\n]+/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
+      .trim()
+      // Between two digits a hyphen is a range or a minus and a space parts two numbers: both stay.
+      .replace(/(?<=[\p{L}\d])[ -](?=[\p{L}\d])/gu, (join, at: number, all: string) => (/\d/.test(all[at - 1]) && /\d/.test(all[at + 1]) ? join : ' '))
+      // "alpha 1", "alpha-1" and "α₁" are one name.
+      .replace(GREEK_THEN_NUMBER, '$1')
+  );
 }
 
-/** Whether `to` is `from` with only its notation changed: the same words and numbers, character for character. */
+/** Whether `to` is `from` with only its notation changed: the same words, numbers, signs and lines, character for character. */
 export function isFormatOnly(from: string, to: string): boolean {
   return !!to.trim() && to !== from && plain(from) === plain(to);
 }
@@ -117,11 +141,30 @@ export function readFormatAnswer(raw: unknown, asked: string[]): FormatFix[] {
   for (const it of items as { n?: unknown; formatted?: unknown }[]) {
     if (!it || typeof it.formatted !== 'string' || !Number.isInteger(it.n)) continue;
     const from = asked[(it.n as number) - 1];
-    const to = it.formatted.replace(/\s+/g, ' ').trim();
+    const to = it.formatted
+      .replace(new RegExp(`\\s*${BREAK}\\s*`, 'g'), '\n')
+      .replace(/[^\S\n]+/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
+      .trim();
     if (from === undefined || !isFormatOnly(from, to) || out.some((f) => f.from === from)) continue;
     out.push({ from, to });
   }
   return out;
+}
+
+/**
+ * Where a cursor at `pos` in `from` goes once the text reads `to`: it keeps to
+ * the same characters, so typing goes on where it was. A cursor inside the
+ * part that changed goes to the end of that part.
+ */
+export function caretAfterFix(from: string, to: string, pos: number): number {
+  let head = 0;
+  while (head < from.length && head < to.length && from[head] === to[head]) head++;
+  let tail = 0;
+  while (tail < from.length - head && tail < to.length - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
+  if (pos <= head) return pos;
+  if (pos >= from.length - tail) return pos + to.length - from.length;
+  return to.length - tail;
 }
 
 /* ---------- into the chart ---------- */

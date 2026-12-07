@@ -63,6 +63,8 @@ export function usePrepare(opts: Options): Prepare {
         terms: [],
         onProgress: (progress) => setRun((r) => (r.state === 'running' && r.ctrl === ctrl ? { ...r, progress } : r)),
       });
+      // Stopped meanwhile (another chart was started or opened): the answer is for a chart that is gone.
+      if (ctrl.signal.aborted) return setRun({ state: 'idle' });
       const made = applyPrepared(latest.current.chart, result);
       latest.current.apply(() => made);
       latest.current.onMade(made);

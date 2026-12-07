@@ -260,8 +260,8 @@ export default function App() {
       }
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable]');
-      // In a dialog or a menu the keys belong to it, not to the chart's selection behind it.
-      if (typing || t.closest('[role="dialog"], [role="menu"]')) return;
+      // In a dialog or a menu, and on a button or a link, the keys belong to it, not to the chart's selection behind it.
+      if (typing || t.closest('[role="dialog"], [role="menu"], button, a[href], summary')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
         e.preventDefault();
         if (selection.type === 'box') apply((c) => (isSideBox(c, selection.id) ? removeBox(c, selection.id) : removeItem(c, selection.id)));
@@ -312,6 +312,7 @@ export default function App() {
   );
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
+    prepare.stop();
     reset(next);
     formatCheck.baseline(next);
     prepare.dismiss();
@@ -408,6 +409,7 @@ export default function App() {
   const newChart = (presetId: string | null) => {
     const blank = (presetId && presetChart(presetId)) || blankChart();
     setChoosing(false);
+    prepare.stop();
     reset(blank);
     formatCheck.baseline(blank);
     prepare.dismiss();

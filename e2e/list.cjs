@@ -63,6 +63,33 @@ const newChart = async (page) => {
   await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).click();
 };
 
+/** Opens a chart as one that was saved: its rows of [id, text], and its arrows as [from, to]. */
+const open = async (page, rows, arrows) => {
+  await page.waitForTimeout(450);
+  await page.evaluate(
+    ({ rows, arrows }) => {
+      const key = 'chartdesign:chart:v1';
+      const base = JSON.parse(localStorage.getItem(key));
+      const chart = {
+        version: 1,
+        name: base.name,
+        settings: base.settings,
+        rows: rows.map((r, i) => ({ id: `r${i + 1}`, boxes: r.map(([id, text]) => ({ id, text, style: {} })) })),
+        arrows: arrows.map(([from, to], i) => ({ id: `e${i + 1}`, from, to, kind: 'default', label: '' })),
+      };
+      // The app saves once more as the page goes: this is written after that.
+      const write = () => localStorage.setItem(key, JSON.stringify(chart));
+      window.addEventListener('pagehide', write);
+      document.addEventListener('visibilitychange', write);
+      write();
+    },
+    { rows, arrows },
+  );
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+};
+const focusedText = (page) => page.evaluate(() => document.activeElement?.value);
+
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
@@ -304,6 +331,89 @@ const newChart = async (page) => {
   check(await page.locator('.list').isVisible(), 'and the way back leads to the list');
 
   await page.screenshot({ path: path.join(OUT, 'list.png') });
+
+  /* ---- text that was not typed is not read again ---- */
+  const drug = [[['n1', 'Thyroid']], [['n2', 'T4 → T3 conversion']], [['n3', '(1) Check airway']]];
+  const chain = (rows) => rows.slice(1).map((_, i) => [`n${i + 1}`, `n${i + 2}`]);
+  await open(page, drug, chain(drug));
+  same(await list(page), ['Thyroid', '  T4 → T3 conversion', '    (1) Check airway'], 'a chart whose texts hold an arrow and brackets');
+  await field(page, 'T4 → T3 conversion').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  let l = await list(page);
+  check(l.length === 4 && l.includes('  T4 → T3 conversion') && l.includes('    (1) Check airway'), `Enter in a text that was not typed leaves it whole (${l.join(' | ')})`);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await field(page, '(1) Check airway').click();
+  await add(page, 'Under');
+  l = await list(page);
+  check(l.length === 4 && l.includes('    (1) Check airway') && l.includes('  T4 → T3 conversion'), `so does Add under (${l.join(' | ')})`);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await field(page, '(1) Check airway').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' -> Open it');
+  await page.keyboard.press('Enter');
+  l = await list(page);
+  check(l.includes('      Open it') && !l.some((x) => x.includes('->')), `what is typed is still read (${l.join(' | ')})`);
+
+  /* ---- a held key ---- */
+  const two = [[['n1', 'Alpha']], [['n2', 'Beta']]];
+  await open(page, two, chain(two));
+  await field(page, 'Beta').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('xy');
+  for (let k = 0; k < 6; k++) await page.keyboard.down('Backspace');
+  await page.keyboard.up('Backspace');
+  same(await list(page), ['Alpha', '  Beta', '  '], 'Backspace held down empties the item and stops there');
+  await page.keyboard.press('Backspace');
+  same(await list(page), ['Alpha', '  Beta'], 'pressed again, it takes the empty item away');
+  check((await focusedText(page)) === 'Beta', 'and the cursor goes to the item above');
+
+  /* ---- keys on a button ---- */
+  await tool(page, 'Look').click();
+  const larger = page.getByRole('button', { name: 'Larger text', exact: true });
+  await larger.click();
+  const size = async () => {
+    await page.waitForTimeout(450);
+    return (await stored(page)).rows[1]?.boxes[0].style.fontSize;
+  };
+  const sizeBefore = await size();
+  await page.keyboard.press('Backspace');
+  same(await list(page), ['Alpha', '  Beta'], 'Backspace on a button does not delete the selected item');
+  await larger.focus();
+  await page.keyboard.press('Enter');
+  check((await size()) > sizeBefore, 'and Enter presses the button');
+  await tool(page, 'Look').click();
+
+  /* ---- a deep list in a narrow pane ---- */
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const deep = Array.from({ length: 9 }, (_, i) => [[`n${i + 1}`, `Level ${i + 1} of the chain`]]);
+  await open(page, deep, chain(deep));
+  await page.locator('.list .li').nth(8).locator('.li-arrow').click();
+  await page.locator('.arrow-card').waitFor();
+  await page.locator('.arrow-card').scrollIntoViewIfNeeded();
+  const fit = await page.evaluate(() => {
+    const scroller = document.querySelector('.list-scroll');
+    const pane = scroller.getBoundingClientRect();
+    const inside = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.left >= pane.left - 1 && r.right <= pane.right + 1;
+    };
+    const card = document.querySelector('.arrow-card');
+    const out = [...card.querySelectorAll('button, input')].filter((c) => !inside(c)).map((c) => c.getAttribute('aria-label') || c.textContent.trim());
+    return {
+      pane: Math.round(pane.width),
+      card: Math.round(card.getBoundingClientRect().width),
+      text: Math.round(document.querySelectorAll('.list .li')[8].querySelector('.li-text').getBoundingClientRect().width),
+      out,
+      sideways: scroller.scrollWidth > scroller.clientWidth + 1,
+    };
+  });
+  await page.screenshot({ path: path.join(OUT, 'list-deep-820.png') });
+  check(fit.out.length === 0 && !fit.sideways, `at 820 wide, the arrow settings of a level 9 item are all within reach (pane ${fit.pane}, card ${fit.card}; cut off: ${fit.out.join(', ') || 'none'})`);
+  check(fit.card >= Math.min(300, fit.pane - 40), `and the card has room (${fit.card} of ${fit.pane})`);
+  check(fit.text >= 150, `the item itself keeps a text field to type in (${fit.text} wide)`);
+
   same(errors, [], 'no errors in the console');
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

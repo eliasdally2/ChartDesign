@@ -261,6 +261,24 @@ describe('text to list', () => {
     expect(parseOutlineText('   \n')).toEqual([]);
   });
 
+  it('reads a list copied from Word, whose levels are its bullets', () => {
+    const levels = (t: string) => parseOutlineText(t).map((i) => `${i.depth}${i.text}`);
+    // Word writes the second level as "o" and the third as a square, with a tab after each.
+    expect(levels('•\tStress\no\tCRH released\n§\tACTH\no\tAdrenaline\n•\tInfection')).toEqual(['0Stress', '1CRH released', '2ACTH', '1Adrenaline', '0Infection']);
+    expect(levels('\uF0B7\tStress\no\tCRH\n\uF0A7\tACTH')).toEqual(['0Stress', '1CRH', '2ACTH']);
+    // The same list with its indents kept is no deeper for it.
+    expect(levels('•\tStress\n\to\tCRH\n\t\t§\tACTH\n•\tInfection')).toEqual(['0Stress', '1CRH', '2ACTH', '0Infection']);
+    expect(levels('• Stress\n◦ CRH\n▪ ACTH')).toEqual(['0Stress', '1CRH', '2ACTH']);
+    // Numbered: 1. then a. then i.
+    expect(levels('1.\tAxis\na.\tHypothalamus\ni.\tCRH\nii.\tAVP\nb.\tPituitary\n2.\tFeedback')).toEqual(['0Axis', '1Hypothalamus', '2CRH', '2AVP', '1Pituitary', '0Feedback']);
+    expect(levels('1.\tA\nh.\tEighth\ni.\tNinth')).toEqual(['0A', '1Eighth', '1Ninth']);
+  });
+
+  it('leaves a letter that is part of the text', () => {
+    const texts = (t: string) => parseOutlineText(t).map((i) => i.text);
+    expect(texts('n. vagus\no negative blood\na) first')).toEqual(['n. vagus', 'o negative blood', 'a) first']);
+  });
+
   it('builds a chart from a list', () => {
     const c = chartFromOutline(parseOutlineText('Stress\n  Hypothalamus\n    Pituitary\n  Other\nSecond'), emptyChart('Mine'));
     expect(show(c)).toEqual(['Stress', '  ↓Hypothalamus', '    ↓Pituitary', '  ↓Other', 'Second']);
@@ -283,6 +301,12 @@ describe('what a typed item says', () => {
     expect(readTyped('  Low-dose (5 mg) aspirin ')).toEqual([{ text: 'Low-dose (5 mg) aspirin' }]);
     expect(readTyped('-ve feedback')).toEqual([{ text: '-ve feedback' }]);
     expect(readTyped('(optional)')).toEqual([{ text: '(optional)' }]);
+    // Brackets that are part of a name: nothing stands between them and the word.
+    expect(readTyped('(R)-warfarin')).toEqual([{ text: '(R)-warfarin' }]);
+    expect(readTyped('(Pro)renin receptor')).toEqual([{ text: '(Pro)renin receptor' }]);
+    expect(readTyped('(+)-catechin')).toEqual([{ text: '(+)-catechin' }]);
+    expect(readTyped('(Na+, K+)-ATPase')).toEqual([{ text: '(Na+, K+)-ATPase' }]);
+    expect(readTyped('+ (S)-ketamine')).toEqual([{ text: '(S)-ketamine', kind: 'positive' }]);
   });
 
   it('reads + or - and a space at the start as the arrow’s type', () => {
@@ -511,10 +535,50 @@ describe('a box beside a box', () => {
     expect(idOf(linked, 'X')).toBe(x());
   });
 
-  it('keeps a box with no arrow under the box beside its host when that is the item above it', () => {
-    // Z is in the row below, with no arrow: it sits under X, the last item of the row above listed before it.
+  it('keeps a box with no arrow under the host, not under the box beside it', () => {
+    // Z is in the row below, with no arrow: it sits under A, so a box added beside A does not regroup the list.
     const base = mk([['A', 'X'], ['Z']], [['A', 'X', 'right']]);
-    expect(show(base)).toEqual(['A', '  →X', '    Z']);
-    expect(outline(base).find((i) => i.box.id === 'Z')).toMatchObject({ parent: 'X', row: 1 });
+    expect(show(base)).toEqual(['A', '  →X', '  Z']);
+    expect(outline(base).find((i) => i.box.id === 'Z')).toMatchObject({ parent: 'A', row: 1, depth: 1 });
+  });
+});
+
+describe('a box with no arrow from the row above', () => {
+  // S leads down a chain to Im; In also leads to Im, and nothing leads to In.
+  const chain = () => mk([['S'], ['C', 'Ad'], ['AC'], ['Co', 'In'], ['Im']], [['S', 'C'], ['S', 'Ad'], ['C', 'AC'], ['AC', 'Co'], ['Co', 'Im'], ['In', 'Im']]);
+
+  it('is listed with the boxes of its row: after everything under the last box of the row above', () => {
+    expect(rows(chain())).toEqual([['S'], ['C', 'Ad'], ['AC'], ['Co', 'In'], ['Im']]);
+    expect(show(chain())).toEqual(['S', '  ↓C', '    ↓AC', '      ↓Co', '        ↓Im', '      In', '        ~↓Im', '  ↓Ad']);
+    const it = outline(chain()).find((x) => x.box.id === 'In')!;
+    expect([it.depth, it.row, it.parent, it.arrow]).toEqual([3, 3, 'AC', undefined]);
+  });
+
+  it('can be moved a level, and given an arrow from the box it sits under', () => {
+    const c = chain();
+    expect(canOutdent(c, 'In')).toBe(true);
+    expect(rows(outdentItem(c, 'In'))[2]).toEqual(['AC', 'In']);
+    const drawn = setOwnArrow(c, 'In', { dir: 'down' });
+    expect(show(drawn)).toContain('      ↓In');
+    expect(drawn.arrows.some((a) => a.from === 'AC' && a.to === 'In' && !a.up)).toBe(true);
+  });
+
+  it('sits under the box of the row above, not under a box beside that one', () => {
+    const c = mk([['A'], ['B', 'D'], ['C']], [['A', 'B'], ['B', 'C'], ['D', 'C']]);
+    expect(show(c)).toEqual(['A', '  ↓B', '    ↓C', '  D', '    ~↓C']);
+    const { chart } = addBesideItem(c, 'A', 'right', 'S');
+    expect(show(chart)).toEqual(['A', '  →S', '  ↓B', '    ↓C', '  D', '    ~↓C']);
+    expect(outline(chart).find((x) => x.box.id === 'D')!.parent).toBe('A');
+  });
+
+  it('keeps every box once, in a list whose levels never skip one', () => {
+    for (const c of [chain(), mk([['A'], ['B', 'D'], ['C']], [['A', 'B'], ['B', 'C'], ['D', 'C']]), mk([['A', 'X'], ['B'], ['C', 'Y'], ['Z']], [['A', 'B'], ['B', 'C'], ['Y', 'Z']])]) {
+      const items = outline(c);
+      expect(items.map((x) => x.box.id).sort()).toEqual(c.rows.flatMap((r) => r.boxes.map((b) => b.id)).sort());
+      items.forEach((x, i) => {
+        expect(x.depth, x.box.id).toBeLessThanOrEqual(i ? items[i - 1].depth + 1 : 0);
+        if (x.parent) expect(items.find((p) => p.box.id === x.parent)!.depth, x.box.id).toBe(x.depth - 1);
+      });
+    }
   });
 });

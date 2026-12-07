@@ -166,6 +166,7 @@ export function JoinLook({ chart, apply, boxId }: { chart: Chart; apply: Apply; 
         value={value.label}
         placeholder="Label of the joined line"
         aria-label="Joined line label"
+        data-spot={`join:${box.id}`}
         onChange={(e) => apply((c) => updateJoin(c, box.id, { label: e.target.value }), `join:${box.id}`)}
       />
       <button type="button" className="ghost small danger" disabled={!box.join} onClick={() => apply((c) => removeJoin(c, box.id))} title="Clear the joined line's label and type">

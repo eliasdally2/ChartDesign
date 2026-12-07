@@ -3,7 +3,7 @@ import { normalize } from '../model/graph';
 import { termList } from '../model/terms';
 import { DEFAULT_SETTINGS, type Chart } from '../model/types';
 import { AIError, checkFormatting } from './client';
-import { applyFormatFixes, chartSpots, isFormatOnly, mayNeedFormatting, readFormatAnswer, spotKey, spotsToCheck } from './format';
+import { applyFormatFixes, caretAfterFix, chartSpots, FORMAT_PROMPT, formatMessage, isFormatOnly, mayNeedFormatting, readFormatAnswer, spotKey, spotsToCheck } from './format';
 import { answerEvents, apiError, fakeApi, streamed } from './testApi';
 
 describe('texts that may need formatting', () => {
@@ -30,9 +30,33 @@ describe('a change that is formatting only', () => {
       ['Cl-', 'Cl⁻'],
       ['TNF alpha', 'TNF-α'],
       ['Beta blocker', 'β-blocker'],
+      ['TNF-alpha', 'TNF-α'],
+      ['alpha1 receptor', 'α₁ receptor'],
+      ['alpha-1 antitrypsin', 'α₁-antitrypsin'],
       ['10^9/L', '10⁹/L'],
+      ['10^-3 mol/L', '10⁻³ mol/L'],
+      ['Na+/K+ ATPase', 'Na⁺/K⁺ ATPase'],
+      ['Low Ca2+\nin plasma', 'Low Ca²⁺\nin plasma'],
     ];
     for (const [from, to] of ok) expect(isFormatOnly(from, to), `${from} → ${to}`).toBe(true);
+  });
+
+  it('never drops a sign, joins two numbers, or changes a capital or a line break', () => {
+    const bad: [string, string][] = [
+      ['-80 mV', '80 mV'],
+      ['Base excess -5', 'Base excess 5'],
+      ['3-5 days', '35 days'],
+      ['10^-3', '10³'],
+      ['Cl-', 'Cl'],
+      ['Cl- channel', 'Cl channel'],
+      ['pH 7.4', 'PH 7.4'],
+      ['5 mg', '5 Mg'],
+      ['IL-6', 'IL6'],
+      ['H1 receptor', 'H₁receptor'],
+      ['Alphabet 2', 'alphabet 2'],
+      ['Low Ca2+\nin plasma', 'Low Ca²⁺ in plasma'],
+    ];
+    for (const [from, to] of bad) expect(isFormatOnly(from, to), `${from} → ${to}`).toBe(false);
   });
 
   it('never adds, removes or changes a word or a number', () => {
@@ -71,6 +95,17 @@ describe('the answer to a formatting check', () => {
       ],
     };
     expect(readFormatAnswer(raw, asked)).toEqual([{ from: 'H1 receptor', to: 'H₁ receptor' }]);
+  });
+
+  it('asks about a text of two lines on one line, and puts its line break back', () => {
+    const two = ['Low Ca2+\nin plasma', 'CO2'];
+    const lines = formatMessage(two).split('\n');
+    expect(lines.filter((l) => /^\d+\. /.test(l))).toEqual(['1. Low Ca2+ ↵ in plasma', '2. CO2']);
+    expect(FORMAT_PROMPT).toContain('↵');
+    expect(readFormatAnswer({ items: [{ n: 1, formatted: 'Low Ca²⁺ ↵ in plasma' }] }, two)).toEqual([{ from: 'Low Ca2+\nin plasma', to: 'Low Ca²⁺\nin plasma' }]);
+    expect(readFormatAnswer({ items: [{ n: 1, formatted: 'Low Ca²⁺↵in plasma' }] }, two)).toEqual([{ from: 'Low Ca2+\nin plasma', to: 'Low Ca²⁺\nin plasma' }]);
+    // An answer that runs the two lines together would change the box: it is left out.
+    expect(readFormatAnswer({ items: [{ n: 1, formatted: 'Low Ca²⁺ in plasma' }] }, two)).toEqual([]);
   });
 
   it('gives nothing for an answer in another shape', () => {
@@ -195,5 +230,18 @@ describe('checkFormatting: the request', () => {
     const err = await checkFormatting(['CO2'], { apiKey: 'sk-bad', fetch: api.fetch }).catch((e) => e);
     expect(err).toBeInstanceOf(AIError);
     expect(err.code).toBe('key');
+  });
+});
+
+describe('the cursor in a text whose notation is fixed', () => {
+  it('stays by the same characters', () => {
+    // Before the change, after it, and inside it.
+    expect(caretAfterFix('H2 receptor blocker', 'H₂ receptor blocker', 11)).toBe(11);
+    expect(caretAfterFix('TNF-alpha level', 'TNF-α level', 15)).toBe(11);
+    expect(caretAfterFix('TNF-alpha level', 'TNF-α level', 2)).toBe(2);
+    expect(caretAfterFix('TNF-alpha level', 'TNF-α level', 7)).toBe(5);
+    expect(caretAfterFix('beta blocker', 'β-blocker', 12)).toBe(9);
+    expect(caretAfterFix('CO2', 'CO₂', 0)).toBe(0);
+    expect(caretAfterFix('CO2', 'CO₂', 3)).toBe(3);
   });
 });

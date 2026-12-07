@@ -1636,11 +1636,19 @@ details.ai-part > summary {
 }
 .li {
   --d: 0;
-  padding-left: calc(var(--d) * 22px);
+  /* A level steps in 22px, less in a narrow pane, so that a deep item keeps half the width to type in. */
+  --step: min(22px, calc(48cqw / max(var(--d), 1)));
+  --indent: calc(var(--d) * var(--step));
+  padding-left: var(--indent);
   border-radius: 10px;
   /* A faint line down each level the item is under. */
-  background-image: repeating-linear-gradient(to right, transparent 0 15px, var(--border) 15px 16px, transparent 16px 22px);
-  background-size: calc(var(--d) * 22px) 100%;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0 calc(var(--step) - 7px),
+    var(--border) calc(var(--step) - 7px) calc(var(--step) - 6px),
+    transparent calc(var(--step) - 6px) var(--step)
+  );
+  background-size: var(--indent) 100%;
   background-repeat: no-repeat;
 }
 .li-row {
@@ -1772,6 +1780,11 @@ input.li-label::placeholder {
 }
 .li-under.link {
   margin-left: 64px;
+}
+/* What opens under a deep item starts further left than the item, so that it has room. */
+.li > .arrow-card,
+.li > .li-under {
+  margin-left: calc(min(var(--indent) + 42px, 18cqw) - var(--indent));
 }
 /* Picking the box an arrow goes to: every item is one big button. */
 .list.picking .li-row.off {
@@ -1927,9 +1940,9 @@ input.li-label::placeholder {
   margin: 0;
 }
 @container (max-width: 400px) {
-  .arrow-card,
-  .li-under {
-    margin-left: 8px;
+  .li > .arrow-card,
+  .li > .li-under {
+    margin-left: calc(8px - var(--indent));
   }
   .ac-name {
     width: 100%;

@@ -96,7 +96,7 @@ const newChart = async (page) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** What the notation check is answered with. */
-const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO₂' };
+const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ receptor blocker', 'Ca2+': 'Ca²⁺', CO2: 'CO₂' };
 
 (async () => {
   const samples = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'ai', 'samples.ts')).href);
@@ -157,7 +157,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
     }
     const answer = answerFor(input, body.text?.format?.name);
     if (!answer) return route.fulfill({ status: 500, headers: CORS, body: 'no answer for this text' });
-    await wait(400);
+    await wait(input.includes('Take your time') ? 1500 : 400);
     return ok(answer);
   });
 
@@ -291,6 +291,20 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
   same(await list(page), [''], 'Stop leaves the chart as it was');
   check(await prepareTop.isEnabled(), 'and Prepare can be used again');
 
+  // A chart started while Prepare is still reading is not the one its answer is for.
+  await notes.fill(`Take your time. ${HPA}`);
+  await prepareTop.click();
+  await page.getByText('Reading your notes…').waitFor();
+  await menu(page, 'New chart');
+  await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Cycle/ }).click();
+  same(await list(page), ['Step 1', '  Step 2', '    Step 3', '      Step 4'], 'a new chart can be started while Prepare is reading');
+  await page.locator('.ai-status').waitFor({ state: 'detached' });
+  check(await prepareTop.isEnabled(), 'that stops Prepare');
+  await wait(4500);
+  same(await list(page), ['Step 1', '  Step 2', '    Step 3', '      Step 4'], 'and its answer does not replace the new chart');
+  check((await page.locator('.chart-name').inputValue()) === 'Untitled flowchart' && (await result.count()) === 0, 'which keeps its name, with no result shown');
+  await newChart(page);
+
   await menu(page, 'AI settings');
   check((await dialog.locator('.ai-key-line').innerText()).includes('…0000'), 'the AI settings show the saved key, shortened');
   await dialog.getByRole('button', { name: 'Change' }).click();
@@ -339,7 +353,32 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
   same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'and they are left alone after that');
   check(named('text_formatting').length === 1, 'without asking again');
 
+  // A chart that comes back by Undo is the one that was left: its texts are not looked at again.
+  await newChart(page);
+  same(await list(page), [''], 'a new chart');
+  await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } });
+  await page.getByRole('button', { name: 'Undo' }).click();
+  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'Undo brings the chart from before back');
+  await wait(4000);
+  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'with its texts as they were left, not changed again');
+
+  // The field with the cursor: its notation is written a little later, and the cursor stays in its place.
+  await page.locator('.li-text').last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('H2 receptor blocker');
+  for (let k = 0; k < 8; k++) await page.keyboard.press('ArrowLeft');
+  const caret = () => page.evaluate(() => [document.activeElement.value, document.activeElement.selectionStart, document.activeElement.selectionEnd]);
+  same(await caret(), ['H2 receptor blocker', 11, 11], 'the cursor is put in the middle of a text just typed');
+  await wait(4000);
+  same(await caret(), ['H2 receptor blocker', 11, 11], 'while the cursor is in it, the text is left alone at first');
+  await page.waitForFunction(() => document.activeElement?.value === 'H₂ receptor blocker', null, { timeout: 9000 });
+  same(await caret(), ['H₂ receptor blocker', 11, 11], 'then its notation is written, and the cursor stays where it was');
+  await page.keyboard.type('s');
+  same((await caret())[0], 'H₂ receptors blocker', 'so that typing goes on in the same place');
+
   // Switched off, nothing is sent.
+  const askedSoFar = named('text_formatting').length;
   await menu(page, 'AI settings');
   await dialog.getByRole('checkbox').uncheck();
   await dialog.getByRole('button', { name: 'Close' }).click();
@@ -348,7 +387,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'Ca2+': 'Ca²⁺', CO2: 'CO�
   await page.keyboard.type('CO2');
   await page.keyboard.press('Enter');
   await wait(4000);
-  check(named('text_formatting').length === 1 && (await list(page)).includes('  CO2'), 'with the notation check switched off, nothing is sent or changed');
+  check(named('text_formatting').length === askedSoFar && (await list(page)).includes('  CO2'), 'with the notation check switched off, nothing is sent or changed');
   await menu(page, 'AI settings');
   await dialog.getByRole('checkbox').check();
   await dialog.getByRole('button', { name: 'Close' }).click();
