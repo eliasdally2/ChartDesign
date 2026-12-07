@@ -7,6 +7,7 @@ import {
   parseSubId,
   removeSideChart,
   removeSideLink,
+  setSideLinkKind,
   sideChartView,
   subId,
   withSideChartView,
@@ -96,6 +97,8 @@ describe('a flow chart beside an arrow', () => {
     expect(addSideLink(c, 'A>B', { from: made.boxId, to: 'nope', kind: 'default' })).toBe(c);
     expect(addSideLink(c, 'A>B', { from: 'nope', to: 'C', kind: 'default' })).toBe(c);
     expect(removeSideLink(c, 'A>B', links[0].id).arrows[0].sideChart!.links!.map((l) => l.to)).toEqual(['A>C']);
+    expect(setSideLinkKind(c, 'A>B', links[0].id, 'negative').arrows[0].sideChart!.links!.map((l) => l.kind)).toEqual(['negative', 'negative']);
+    expect(setSideLinkKind(c, 'A>B', 'nope', 'negative')).toBe(c);
   });
 
   it('loses links to what is gone, and an empty flow chart, when the chart is tidied', () => {

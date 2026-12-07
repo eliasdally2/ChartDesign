@@ -96,3 +96,10 @@ export function removeSideLink(chart: Chart, arrowId: string, linkId: string): C
   const { links: _old, ...rest } = sc;
   return setSideChart(chart, arrowId, links.length ? { ...rest, links } : rest);
 }
+
+/** Changes the type of an arrow from the flow chart into the main chart. */
+export function setSideLinkKind(chart: Chart, arrowId: string, linkId: string, kind: ArrowKind): Chart {
+  const sc = arrowWith(chart, arrowId)?.sideChart;
+  if (!sc?.links?.some((l) => l.id === linkId)) return chart;
+  return setSideChart(chart, arrowId, { ...sc, links: sc.links.map((l) => (l.id === linkId ? { ...l, kind } : l)) });
+}

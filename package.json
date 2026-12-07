@@ -17,6 +17,7 @@
     "e2e:prepare": "node e2e/prepare.cjs",
     "e2e:presets": "node e2e/presets.cjs",
     "e2e:picture": "node e2e/picture.cjs",
+    "e2e:beside": "node e2e/beside.cjs",
     "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {

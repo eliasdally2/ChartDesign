@@ -174,7 +174,7 @@ const toList = async (page) => {
   check((await page.locator('.li-row.tint').count()) === 2, 'and its green and red arrows');
 
   /* ---- opening a saved file ---- */
-  await page.locator('input[type=file]').setInputFiles(kept);
+  await page.locator('input[type=file]:not([accept="image/*"])').setInputFiles(kept);
   await page.waitForTimeout(200);
   check((await boxes(page)) === 6 && (await arrows(page)) === 6, 'the saved .md opens again, every box and arrow in it');
   check((await page.getByLabel('Chart name (used as the file name)').inputValue()) === 'Insulin and glucose', 'with its name');

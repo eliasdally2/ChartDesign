@@ -38,6 +38,7 @@ import { useFormatCheck } from './ui/useFormatCheck';
 import { useAutoName } from './ui/useAutoName';
 import { usePrepare } from './ui/usePrepare';
 import { PictureStatus, usePicture } from './ui/usePicture';
+import { SideChartEditor } from './ui/SideChartEditor';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
@@ -336,14 +337,30 @@ export default function App() {
   const select = useCallback(
     (s: Selection) => {
       if (linkingRef.current && s?.type === 'box' && !isSideBox(latest.current, s.id)) linkTo(s.id);
-      else setSelection(s);
+      else {
+        // Something of the main chart picked on the chart: back to its list.
+        if (s) setBeside(null);
+        setSelection(s);
+      }
     },
     [linkTo],
   );
+  /** The flow chart beside an arrow being edited, with the last of its boxes tapped (or made). */
+  const [beside, setBeside] = useState<{ arrowId: string; tap: { id?: string; type?: boolean; n: number } } | null>(null);
+  const openBeside = useCallback((arrowId: string, boxId?: string, type = !!boxId) => {
+    setSelection(null);
+    setEditing(null);
+    setLinking(null);
+    setBeside({ arrowId, tap: { id: boxId, type, n: Date.now() + Math.random() } });
+    setTab('list');
+    setEditorHidden(false);
+  }, []);
+  const closeBeside = useCallback(() => setBeside(null), []);
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
     prepare.stop();
     picture.stop();
+    setBeside(null);
     reset(next);
     autoName.reset();
     formatCheck.baseline(next);
@@ -446,6 +463,7 @@ export default function App() {
   function startChart(next: Chart, focus?: string) {
     setChoosing(false);
     prepare.stop();
+    setBeside(null);
     reset(next);
     autoName.reset();
     formatCheck.baseline(next);
@@ -571,7 +589,17 @@ export default function App() {
               <b>{extra.label}</b>
             </div>
           )}
-          {tab === 'list' ? (
+          {tab === 'list' && beside ? (
+            <SideChartEditor
+              key={beside.arrowId}
+              chart={chart}
+              apply={apply}
+              arrowId={beside.arrowId}
+              tap={beside.tap}
+              onDone={closeBeside}
+              onInfo={(text) => setToast({ kind: 'info', text })}
+            />
+          ) : tab === 'list' ? (
             <ListPanel
               chart={chart}
               apply={apply}
@@ -582,6 +610,7 @@ export default function App() {
               linking={linking}
               setLinking={setLinking}
               onLinkTo={linkTo}
+              onSideChart={openBeside}
               top={
                 <NotesBox
                   chart={chart}
@@ -646,6 +675,8 @@ export default function App() {
             setEditing={setEditing}
             editorHidden={editorHidden}
             onToggleEditor={() => setEditorHidden(!editorHidden)}
+            besideOpen={beside?.arrowId}
+            onBeside={(arrowId, part) => openBeside(arrowId, part, false)}
           />
         </div>
       </main>

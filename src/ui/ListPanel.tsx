@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { indexChart, joinOf } from '../model/graph';
 import { boxKey } from '../model/nl';
 import { addSideBox, canMoveBox, removeArrow, removeBox, sideTree, updateArrow, updateBoxText } from '../model/ops';
@@ -24,6 +24,7 @@ import {
   type Side,
 } from '../model/outline';
 import { isSampleText } from '../model/presets';
+import { addSideChart, removeSideChart } from '../model/sideChart';
 import { duplicateTexts, joinSameText } from '../model/terms';
 import { ARROW_COLORS, ARROW_PALETTE, arrowColor, LINE_WIDTH, type Arrow, type ArrowKind, type Box, type Chart, type LineDash } from '../model/types';
 import { ArrowMark, boxCaption, Icon, usePopup, type IconName, type Selection } from './controls';
@@ -45,7 +46,12 @@ interface Props {
   onLinkTo: (target: string) => void;
   /** Shown above the list (the notes to prepare the chart from). */
   top?: ReactNode;
+  /** Opens the flow chart beside an arrow, to edit it (with the box to type in first); absent where none can be made. */
+  onSideChart?: (arrowId: string, boxId?: string) => void;
 }
+
+/** How an arrow card opens the flow chart beside its arrow. */
+const SideChartOpener = createContext<((arrowId: string, boxId?: string) => void) | undefined>(undefined);
 
 /** Keeps the focus, and the iPad keyboard, in the field being typed in while a button is tapped. */
 const keepFocus = (e: React.SyntheticEvent) => e.preventDefault();
@@ -81,7 +87,7 @@ function rowLook(a: Arrow | undefined): { style?: CSSProperties; cls: string } {
  * settings, the field beside the text is its label, and the bar on top moves
  * the selected item between levels.
  */
-export function ListPanel({ chart, apply, selection, select, focusBox, setFocusBox, linking, setLinking, onLinkTo, top }: Props) {
+export function ListPanel({ chart, apply, selection, select, focusBox, setFocusBox, linking, setLinking, onLinkTo, top, onSideChart }: Props) {
   const items = useMemo(() => outline(chart), [chart]);
   const dups = useMemo(() => new Set(duplicateTexts(chart).map((d) => d.key)), [chart]);
   const [look, setLook] = useState(false);
@@ -167,6 +173,7 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
   const fresh = items.length <= 1 && !items[0]?.box.text.trim();
 
   return (
+    <SideChartOpener.Provider value={onSideChart}>
     <div className="list-panel">
       <ListBar
         chart={chart}
@@ -298,6 +305,7 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
         )}
       </div>
     </div>
+    </SideChartOpener.Provider>
   );
 }
 
@@ -712,6 +720,46 @@ function LinkRow({
   );
 }
 
+/** Makes, opens or takes away the flow chart beside an arrow. */
+function BesideRow({ chart, apply, arrow, open }: { chart: Chart; apply: Apply; arrow: Arrow; open: (arrowId: string, boxId?: string) => void }) {
+  const n = arrow.sideChart?.rows.reduce((k, r) => k + r.boxes.length, 0) ?? 0;
+  return (
+    <div className="ac-row beside">
+      <span className="ac-name">Beside</span>
+      {arrow.sideChart ? (
+        <>
+          <button type="button" className="small" title="Change the flow chart beside this arrow" onClick={() => open(arrow.id)}>
+            <Icon name="pen" /> Flow chart beside it ({n} box{n === 1 ? '' : 'es'})
+          </button>
+          <button
+            type="button"
+            className="ghost icon danger"
+            title="Remove the flow chart beside this arrow"
+            aria-label="Remove the flow chart beside this arrow"
+            onClick={() => apply((c) => removeSideChart(c, arrow.id))}
+          >
+            <Icon name="trash" />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="ghost small"
+          title="A small flow chart of its own, in a frame beside this arrow's label; its boxes can point into this chart"
+          onClick={() => {
+            const res = addSideChart(chart, arrow.id);
+            if (!res.boxId) return;
+            apply(() => res.chart);
+            open(arrow.id, res.boxId);
+          }}
+        >
+          <Icon name="plus" /> Flow chart beside this arrow
+        </button>
+      )}
+    </div>
+  );
+}
+
 /* ---------- an arrow's settings ---------- */
 
 const DASHES: { dash: LineDash | undefined; title: string; da?: string }[] = [
@@ -743,6 +791,7 @@ function ArrowCard({
 }) {
   const id = it.box.id;
   const shown = !!arrow && !arrow.hidden;
+  const openSideChart = useContext(SideChartOpener);
   const dir = !shown ? 'none' : arrow.up ? 'up' : 'down';
   const idx = useMemo(() => indexChart(chart), [chart]);
   const parent = it.parent ? idx.boxById.get(it.parent) : undefined;
@@ -911,6 +960,7 @@ function ArrowCard({
               </button>
             </div>
           </div>}
+          {!arrow.side && openSideChart && <BesideRow chart={chart} apply={apply} arrow={arrow} open={openSideChart} />}
         </>
       ) : (
         own && (

@@ -19,6 +19,10 @@ interface Props {
   /** The editor on the left is hidden, so the chart has the whole width. */
   editorHidden: boolean;
   onToggleEditor: () => void;
+  /** The arrow whose flow chart is being edited, to mark it on the chart. */
+  besideOpen?: string;
+  /** A tap on the flow chart beside an arrow: on one of its boxes or arrows (`part`), or anywhere in its frame. */
+  onBeside?: (arrowId: string, part?: string) => void;
 }
 
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -32,7 +36,7 @@ function renderPrim(p: Prim, key: number): ReactNode {
 /** Two taps (or clicks) on the same thing within this many ms count as a double tap. */
 const DOUBLE_TAP_MS = 450;
 
-export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor }: Props) {
+export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<'fit' | number>('fit');
@@ -102,6 +106,28 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   const labelGroups = scene.groups.filter((g) => g.ref?.type === 'arrow');
   const joinGroups = scene.groups.filter((g) => g.ref?.type === 'join');
   const boxGroups = scene.groups.filter((g) => g.ref?.type === 'box');
+  const frameGroups = scene.groups.filter((g) => g.under);
+  const besideGroups = scene.groups.filter((g) => g.ref?.type === 'beside' && !g.under);
+  const openFrame = besideOpen ? layout.sideCharts.find((s) => s.arrowId === besideOpen)?.frame : undefined;
+  /** A group of the flow chart beside an arrow: a tap opens it, at the box or arrow tapped. */
+  const besideGroup = (g: (typeof scene.groups)[number]) => {
+    const ref = g.ref as { type: 'beside'; id: string; part?: string };
+    return (
+      <g
+        key={g.key}
+        className="hit-group"
+        data-beside={ref.id}
+        data-part={ref.part}
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditing(null);
+          onBeside?.(ref.id, ref.part);
+        }}
+      >
+        {g.prims.map(renderPrim)}
+      </g>
+    );
+  };
   const selBox = selection?.type === 'box' ? layout.boxes.find((b) => b.id === selection.id) : undefined;
   const selArrow = selection?.type === 'arrow' ? layout.arrows.find((a) => a.id === selection.id) : undefined;
   const selJoin = selection?.type === 'join' ? layout.joins.find((j) => j.boxId === selection.id) : undefined;
@@ -135,6 +161,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
               aria-label={`Flowchart: ${chart.name}`}
             >
               <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" onClick={deselect} />
+              {frameGroups.map(besideGroup)}
               {lines && <g>{lines.prims.map(renderPrim)}</g>}
               {legend && (
                 <g className="legend" pointerEvents="none">
@@ -235,6 +262,19 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                   </g>
                 );
               })}
+              {besideGroups.map(besideGroup)}
+              {openFrame && (
+                <rect
+                  className="sel-box"
+                  x={openFrame.x - 4}
+                  y={openFrame.y - 4}
+                  width={openFrame.width + 8}
+                  height={openFrame.height + 8}
+                  rx={14}
+                  fill="none"
+                  pointerEvents="none"
+                />
+              )}
               {selBox && !editBox && (
                 <rect
                   className="sel-box"

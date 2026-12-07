@@ -61,6 +61,7 @@ Each item is a box. An item **one level down** sits under the item above it: its
   - **Line**: solid, dashed or dotted, and *Thick*.
   - **Colour**: black, green, red, blue, orange, purple or grey, for any type of arrow.
   - **Notes**: *Note box beside the label* adds a small box with a short arrow pointing at the label (for a drug, a receptor, a remark…).
+  - **Beside**: *Flow chart beside this arrow* starts a small flow chart of its own next to the arrow (see below).
 - The **label** field on the right of an item is the label of its arrow.
 - The bar above the list works on the selected item:
 
@@ -82,6 +83,15 @@ Each item is a box. An item **one level down** sits under the item above it: its
 - With a keyboard: **Tab** and **Shift+Tab** change the level, **Alt+↑** and **Alt+↓** move the item, **Backspace** in an empty item deletes it.
 - While you type a box or a label, matching **terms** show under the field: tap one to put it in. If what you type looks like a term already in the chart (what it stands for, another name for it, a likely typo), a hint asks *Same as Cortisol?*.
 - Where arrows run together into one box, their arrow settings have **Label the joined line…**: the shared stretch of line can have its own label and type.
+
+### A flow chart beside an arrow
+
+An arrow can have a small flow chart of its own beside it: how a drug acts on that step, what a receptor sets off, a side pathway. It is drawn in a dashed frame beyond the arrow's label, with a short arrow from the frame to the label, and the main chart makes room for it.
+
+- Open the arrow's settings and tap **Flow chart beside this arrow**. The list switches to the new flow chart, with the cursor in its first box: type it like the main list (Enter, Tab, Level up and down, Add, Link, Look, note boxes all work the same).
+- **Arrows into the main chart**, above its list, let its boxes point at boxes **or arrows** of the main chart: pick the box, the type (*points at*, *stimulates* ⊕, *inhibits* ⊖) and what it points at, then **Add arrow**. They are drawn with right angles, the way that crosses the fewest boxes, labels and lines; one into an arrow ends just short of its line, away from its label.
+- **Main chart** goes back to the main list. Tapping a box of the flow chart on the chart opens it again, at that box; tapping a box of the main chart goes back to the main list.
+- In the arrow's settings, **Flow chart beside it** opens it and the bin removes it (Undo brings it back).
 
 ### Notes and Prepare: the list from your text
 
@@ -112,6 +122,14 @@ While it works, the box shows what it is doing and **Stop** cancels. Then it sho
 **When it fails.** OpenAI does not let a web page see why it turned a request away, so in the browser a wrong key, an account with no credit and a lost connection all show the same message: check the key, the credit and the connection. If the check fails, the list is not used, and the message says so. Requests ask OpenAI not to store the response (`store: false`).
 
 **Check the AI's answers** (in AI settings) sends five test paragraphs (stress hormones, blood pressure, insulin, inflammation, and one that writes out a term the chart already has as *ACTH*) and scores each checked answer against what that chart must show. Each answer can be opened as a chart, and **Copy report** copies the results. It costs about as much as five charts (about 30 cents).
+
+### The chart's name
+
+Once a chart has a few boxes, the AI gives it a short name from what it shows (*Histamine and itch*), shown at the top for a moment. Every download takes that name as its file name. It is asked once per chart, never over a name you typed yourself, and **Save** waits a few seconds for it if it is not there yet. **⋯ → AI settings… → Name my charts** switches this off.
+
+### Chart from a picture
+
+**⋯ → Chart from a picture…** (or **From a picture** in New chart) reads a photo or screenshot of a flow chart, from a book, slides, a handwritten page or another app, and makes it a chart you can edit: the same boxes with the same words, the same rows, and the arrows with their direction, ⊕ or ⊖ and labels. The picture is made smaller and sent to OpenAI with your key, in one request; **Stop** cancels it. Arrows between boxes the picture has side by side become *beside* arrows where they can, else the box they point at goes into a row of its own just below. Check the result against the picture; Undo brings back the chart from before.
 
 ### Presets: a shape to start from
 
@@ -147,7 +165,8 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 
 ### More (⋯)
 
-- **New chart…** offers an empty chart or a **preset** (see below). Undo brings the old chart back.
+- **New chart…** offers an empty chart, a chart from a picture or a **preset** (see below). Undo brings the old chart back.
+- **Chart from a picture…** makes an editable chart from a photo or screenshot of one (see above).
 - **Open a file…** opens a `.md` made here, a Mermaid `.mmd` file or a `.json` chart.
 - **Check the writing** goes through all the chart's text and finds:
   - a box that starts with a small letter, a lone `i`, capitals in the middle of a known word (`HEart`);
@@ -177,6 +196,7 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 - **Double-click (double-tap) a box** (or press Enter) to edit its text in place. Ctrl/⌘+Enter, Esc, or clicking elsewhere finishes.
 - **Tap an arrow or its label** to open its settings in the list.
 - **Tap the stretch where arrows join** (or its label) to label that joined line.
+- **Tap a flow chart beside an arrow** to edit it in the list.
 - Zoom with the buttons in the corner, by pinching (iPad, trackpad), or with Ctrl+scroll. **Fit to width** fits the chart to its half. Boxes cannot be moved.
 - Undo and redo: Ctrl/⌘+Z and Ctrl/⌘+Shift+Z. Delete or Backspace removes the selected box or arrow.
 
@@ -204,6 +224,7 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 - A box fed by several boxes sits **centred between them** when there is room.
 - A label sits **beside its arrow**, level with the middle of the arrow's own vertical stretch. In the **left half** of the chart it goes on the **left** of the line, in the **right half** on the **right**, so mirrored arrows have mirrored labels and labels face outwards. A ⊕/⊖ preset puts its coloured symbol between the line and the label.
 - A **note box** sits further out than its label, on the same side, and the chart makes room for it so it never covers other text, boxes or lines. Note boxes in a chain sit in columns by level, each level with the middle of the boxes pointing at it; boxes of the same level share a column.
+- A **flow chart beside an arrow** follows these same rules inside its frame. The frame stands where a note box would, below the arrow's note boxes, and is kept clear of everything else. Its arrows into the main chart bend only at 90°, meet a box away from the points its arrows use, and end just short of an arrow's line.
 - A box placed **beside** another sits in its row, right next to it on that side, and the two are joined by a short straight arrow at mid-height, with its label above the line. The boxes under each of them stay under it, and the two keep enough distance for the label.
 - An arrow that **inhibits** ends in a flat bar across the line, whatever its colour. An arrow drawn with **No arrow** takes no room: its box keeps its place and nothing is drawn. Where arrows of different colours share an end, the shared tip is black.
 - **Category colours** fill the whole box; the legend sits under the chart, left-aligned, in the order the categories were made.
@@ -217,6 +238,8 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 - A box has one box on its left and one on its right at most, and the arrow between them has no note boxes.
 - Two boxes are joined by one arrow each way at most: with an arrow down already there, the arrow back up runs around the outside of the chart.
 - A joined line has a label but no note box.
+- A flow chart beside an arrow cannot have flow charts beside its own arrows, and the arrow between a box and the box beside it has none. Its text is not in the Terms tab or the writing check, and plain Mermaid apps do not draw it (it is kept in the file for this app).
+- Chart from a picture reads one chart per picture, and its arrows only as far as the picture shows them clearly.
 - The writing check knows the words in its built-in lists and their usual endings. A word it doesn't know is not flagged unless it is one letter away from a medical term on its list (so it won't catch every slip), and its spelling suggestions are suggestions: tap Ignore for any you don't want.
 - Only boxes and arrows. Subgraphs and other Mermaid shapes are drawn as boxes.
 
@@ -234,6 +257,9 @@ src/
 ```
 
 - **Layout.** Each box with parents gets one *primary* parent (the middle one), which turns the chart into a tree. A tidy-tree pass then places it bottom-up. Each subtree keeps its outline per row (boxes, plus arrow lines and labels in the gaps), and siblings are spaced evenly at the smallest distance that keeps every pair of outlines apart. A box with several parents is then slid to their midpoint, together with everything below it, as far as its neighbours allow. Each line then gets its point on its box's edge, in the order of the boxes at its other end, and its own horizontal "track": a run with another line's start inside it goes below that line's run, one with another line's end inside it goes above, so lines cross as little as they can and never overlap.
+- **Flow charts beside arrows** (`src/model/sideChart.ts`) are stored on their arrow (`sideChart`: rows, arrows, note boxes, links into the main chart), with ids of their own. They are edited through a view: a chart with the main chart's settings and colours, written back on every change, so the list editor and the layout work on them unchanged. The layout lays each out as a chart of its own and treats its frame as one more note box of the arrow; then it tries routes with up to four bends for each link, from its box to free points on the target box's edges or along the target line, through channels near the target, beside the box and outside the frame, and keeps the one that runs through the fewest boxes and labels and along or across the fewest lines. In Mermaid code they are kept in a `%% cd:beside` line, with a link into an arrow naming that arrow by its place among the links.
+- **Naming** (`src/ai/naming.ts`, `src/ui/useAutoName.ts`) sends the chart as lines, with the notes, once it has two boxes and has been still for 3 seconds, and asks for a title in a small structured answer. A name typed by the user, or a new chart started meanwhile, wins over a late answer.
+- **Pictures** (`src/ai/picture.ts`, `src/ui/usePicture.tsx`) are drawn onto a canvas at most 2048 px across and sent as a JPEG with one structured request: boxes with their text, row (from the top) and place across, connections with cause, effect, type and label, terms and a title. Rows come from the picture; the order within a row is the app's own, so arrows do not cross.
 - **Mermaid format.** The output is a standard `flowchart TD` with `style`, `classDef` and `linkStyle` lines, so any Mermaid renderer can draw it. `%% cd:` comment lines, which Mermaid ignores, store the exact rows, note boxes (with the box each points at and its level), joined-line labels, categories, settings, the notes and the terms. ⊕/⊖ arrows are written as labels starting with ⊕/⊖ and coloured with `linkStyle`; dashed and dotted arrows are written `-.->`, thick ones `==>`, with the exact dash and width in `linkStyle`. An upward arrow is written the way it points (`lower --> upper`). A note box is an ordinary node, tied to its arrow's box by an invisible `~~~` link written after all real arrows. An arrow with *No arrow* is an invisible link too, and a `%% cd:arrow` line keeps what a link cannot say: an arrow's own colour, that it is hidden, and for a box beside another the side it sits on.
 - **Gap zones.** Each gap between rows has zones above the arrows' horizontal runs, below them, and just above the next row. Lines run through the zones they really cross, and a label is only kept apart from what shares its zone, so labels above and below the runs never push boxes apart for nothing.
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
@@ -258,6 +284,8 @@ npm run e2e:list     # the list editor: levels, arrows, links, boxes beside a bo
 npm run e2e:prepare  # Prepare and the notation check, with the API played by the test (saved answers; no key needed)
 npm run e2e:presets  # New chart: the presets
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
+npm run e2e:picture  # Chart from a picture, with the API played by the test
+npm run e2e:beside   # a flow chart beside an arrow: making it, arrows into the main chart, the file
 ```
 
 The unit tests check the requests the app sends and how it reads the answers, against a stand-in for the API that streams saved drafts and checks: a check that puts a sign right wins over the draft, notes are returned but not applied, the long name of a term becomes the chart's term, and a failed check means no chart. A good answer for each test paragraph must pass every check, and a poor one (a step from outside the text, feedback drawn as stimulating, a missing box) must fail the right ones. To check the model's real answers, run the live test with your own key (it makes ten requests, about 30 cents in all):

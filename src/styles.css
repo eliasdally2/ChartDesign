@@ -2190,3 +2190,63 @@ input.li-label::placeholder {
   }
 }
 
+
+/* ---------- the flow chart beside an arrow ---------- */
+.beside-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.beside-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.beside-title {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.beside-hint {
+  margin: 0;
+}
+.into-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #f6f8fa;
+  border: 1px dashed #8c959f;
+  border-radius: 10px;
+}
+.into-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.into-row,
+.into-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.into-text {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.into-add select {
+  flex: 1 1 130px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ac-row.beside .small {
+  min-width: 0;
+}
