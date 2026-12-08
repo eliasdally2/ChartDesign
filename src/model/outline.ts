@@ -538,11 +538,30 @@ export function removeBranch(input: Chart, id: string): Chart {
   return all.reduce((chart, k) => removeBox(chart, k), c.chart);
 }
 
-/** Whether an item with a parent and no sub-items can give way to an arrow from that parent to the box `otherId`. */
+/**
+ * Whether an item with a parent and no sub-items can give way to an arrow from its parent to another box: nothing
+ * would go with its box but the arrow that hangs it (no other arrow, no note box or flow chart beside that arrow, and
+ * no look of its own).
+ */
+function givesWay(c: Ctx, id: string): boolean {
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it?.parent || c.kids.get(id)!.length) return false;
+  const own = it.arrow;
+  if (c.chart.arrows.some((a) => a.id !== own?.id && (a.from === id || a.to === id))) return false;
+  if (own && (own.sideChart || (c.chart.sideBoxes ?? []).some((s) => s.arrowId === own.id))) return false;
+  return it.box.category === undefined && Object.values(it.box.style).every((v) => v === undefined);
+}
+
+/** Whether an item can give way to an arrow from its parent to any other box (see pointToBox). */
+export function canGiveWay(chart: Chart, id: string): boolean {
+  return givesWay(context(chart), id);
+}
+
+/** Whether an item can give way to an arrow from its parent to the box `otherId` (see pointToBox). */
 export function canPointToBox(chart: Chart, id: string, otherId: string): boolean {
   const c = context(chart);
   const it = c.items[c.at.get(id) ?? -1];
-  if (!it?.parent || c.kids.get(id)!.length || otherId === id || otherId === it.parent || !c.at.has(otherId)) return false;
+  if (!it?.parent || !givesWay(c, id) || otherId === id || otherId === it.parent || !c.at.has(otherId)) return false;
   return canArrow(c.chart, it.parent, otherId).ok;
 }
 
