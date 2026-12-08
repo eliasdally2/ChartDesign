@@ -13,6 +13,7 @@ import { computeLayout } from './layout/layout';
 import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
 import { fromMermaid } from './mermaid/mermaid';
 import { readNaturalText } from './model/nl';
+import { capitalizeChart } from './model/capitals';
 import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sampleChart, updateBoxText } from './model/ops';
 import { addLink, linkTargets, removeItem } from './model/outline';
@@ -123,7 +124,7 @@ const IS_IOS =
   /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 export default function App() {
-  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(loadSaved);
+  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(loadSaved, capitalizeChart);
   const fontsReady = useFontsReady();
   const measure = useMemo(() => createCanvasMeasure(), [fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const layout = useMemo(() => computeLayout(chart, measure), [chart, measure]);

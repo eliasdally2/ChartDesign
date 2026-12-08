@@ -1,7 +1,7 @@
-import { useCallback, useReducer } from 'react';
+import { useCallback, useReducer, useState } from 'react';
 import type { Chart } from '../model/types';
 
-interface State {
+export interface HistoryState {
   past: Chart[];
   present: Chart;
   future: Chart[];
@@ -9,7 +9,7 @@ interface State {
   lastTime: number;
 }
 
-type Action =
+export type HistoryAction =
   | { type: 'apply'; fn: (c: Chart) => Chart; key?: string }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -18,10 +18,17 @@ type Action =
 const LIMIT = 200;
 const COALESCE_MS = 1200;
 
-function reducer(s: State, a: Action): State {
+/** Puts the last touches on a changed chart; `finished` is false while a field is being typed in. */
+export type Finish = (chart: Chart, finished: boolean) => Chart;
+
+/**
+ * The history's steps. Every change goes through `finish`: a change with a
+ * key (typing into a field) as unfinished, any other as finished.
+ */
+export const historyReducer = (finish: Finish) => (s: HistoryState, a: HistoryAction): HistoryState => {
   switch (a.type) {
     case 'apply': {
-      const next = a.fn(s.present);
+      const next = finish(a.fn(s.present), !a.key);
       if (next === s.present) return s;
       const now = Date.now();
       // Typing into the same field within a moment is one undo step.
@@ -44,16 +51,19 @@ function reducer(s: State, a: Action): State {
       return { past: [...s.past, s.present], present: s.future[0], future: s.future.slice(1), lastTime: 0 };
     }
     case 'reset':
-      return { past: [...s.past, s.present].slice(-LIMIT), present: a.chart, future: [], lastTime: 0 };
+      return { past: [...s.past, s.present].slice(-LIMIT), present: finish(a.chart, true), future: [], lastTime: 0 };
   }
-}
+};
+
+const asIs: Finish = (c) => c;
 
 export type Apply = (fn: (c: Chart) => Chart, key?: string) => void;
 
-export function useChartHistory(initial: () => Chart) {
-  const [state, dispatch] = useReducer(reducer, undefined, () => ({
+export function useChartHistory(initial: () => Chart, finish: Finish = asIs) {
+  const [reducer] = useState(() => historyReducer(finish));
+  const [state, dispatch] = useReducer(reducer, undefined, (): HistoryState => ({
     past: [],
-    present: initial(),
+    present: finish(initial(), true),
     future: [],
     lastTime: 0,
   }));
