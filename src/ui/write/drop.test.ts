@@ -36,7 +36,18 @@ describe('dropTarget', () => {
   it('the lines being dragged are skipped', () => {
     const block = new Set(['B', 'D']);
     expect(dropTarget(lines, block, 100, 0, 1)).toMatchObject({ gap: 1, still: true });
-    expect(dropTarget(lines, block, 150, 0, 1)).toMatchObject({ after: 'C' });
+    // Past the middle of C, the line after the block (144 to 192).
+    expect(dropTarget(lines, block, 175, 0, 1)).toMatchObject({ after: 'C' });
+  });
+
+  it('a small drift of an item with sub-items is still: its own gap is anywhere over its faded block', () => {
+    const l = stack([['A', 0], ['P', 0], ['X', 0], ['X1', 1], ['X2', 1], ['X3', 1], ['X4', 1], ['N', 0]]);
+    const block = new Set(['X', 'X1', 'X2', 'X3', 'X4']);
+    // The grip is in the middle of X's line, 96 to 144.
+    for (const y of [115, 120, 125]) expect(dropTarget(l, block, y, 0, 0), `y ${y}`).toMatchObject({ gap: 2, still: true, y: 96 });
+    // Past the middle of the line before it or after it, it moves.
+    expect(dropTarget(l, block, 70, 0, 0)).toMatchObject({ gap: 1, after: 'A', still: false });
+    expect(dropTarget(l, block, 370, 0, 0)).toMatchObject({ gap: 3, after: 'N', still: false });
   });
 
   it('a tie takes the lower gap; with no other lines it stays', () => {
