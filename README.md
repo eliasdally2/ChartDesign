@@ -65,6 +65,7 @@ The first time you open the app (or whenever nothing has been written in the sav
 - **Blank**: one empty box. Type the list.
 - **From notes**: a blank chart with the cursor in the Ask AI box's notes. Paste or write your notes and tap **Ask**.
 - **From a picture**: a photo or screenshot of a chart, read by the AI (see below).
+- **From the clipboard**: reads what you copied. Text becomes a new chart's notes and the AI asks at once; Mermaid code opens as a chart; a picture is read like **From a picture**. If the iPad asks, tap **Paste**.
 - **Open a file**: a `.md` made here, a Mermaid `.mmd` file or a `.json` chart, from Files.
 - **Paste Mermaid code**: opens the Mermaid code window at its paste field.
 
@@ -300,6 +301,7 @@ npm run e2e:ask      # the Ask AI box: notes, the chart made again, a change in 
 npm run e2e:prepare  # asking with notes in detail, and notation left as typed until Save, with the API played by the test (saved answers; no key needed)
 npm run e2e:start    # the Start screen, and the Mermaid code window under Save
 npm run e2e:presets  # New chart: the presets
+npm run e2e:clipboard  # From the clipboard, with the clipboard and the API played by the test
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 npm run e2e:picture  # Chart from a picture, with the API played by the test
 npm run e2e:beside   # a flow chart beside an arrow: making it, arrows into the main chart, the file

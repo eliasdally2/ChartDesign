@@ -76,6 +76,14 @@ function runtime() {
   window.claude = { use: async (name) => (name === 'sample' ? sample : name === 'downloads' ? downloads : null) };
 }
 
+/** A clipboard the frame refuses to read, as a Claude page's can be. */
+function refusingClipboard() {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { read: async () => { throw new DOMException('Not allowed', 'NotAllowedError'); } },
+    configurable: true,
+  });
+}
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
 const log = (page) => page.evaluate(() => window.__claudeLog);
@@ -95,6 +103,7 @@ const CHART = {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   await context.addInitScript(runtime);
+  await context.addInitScript(refusingClipboard);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -109,6 +118,20 @@ const CHART = {
 
   await page.goto(URL);
   await startWithSample(page, { 'chartdesign.tab': 'write' }, CHART);
+
+  /* ---- 0. From the clipboard: the tile is there, and a refused read says what to do instead ---- */
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: /New chart/ }).click();
+  const start = page.getByRole('dialog', { name: 'New chart' });
+  const clipTile = start.getByRole('button', { name: /^From the clipboard/ });
+  await clipTile.waitFor();
+  check(true, 'the Start screen has From the clipboard');
+  await clipTile.click();
+  const clipNote = start.locator('.start-note');
+  await clipNote.waitFor();
+  check(/The clipboard could not be read\. If the iPad shows Paste, tap it/.test(await clipNote.innerText()), `a refused read says what to do (${await clipNote.innerText()})`);
+  check((await stored(page)).rows.length === CHART.rows.length, 'and the chart is unchanged');
+  await start.getByRole('button', { name: 'Close' }).click();
 
   /* ---- 1. the AI settings say Claude, with no key ---- */
   await page.getByRole('button', { name: 'More' }).click();
