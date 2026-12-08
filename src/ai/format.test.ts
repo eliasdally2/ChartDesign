@@ -3,7 +3,7 @@ import { normalize } from '../model/graph';
 import { termList } from '../model/terms';
 import { DEFAULT_SETTINGS, type Chart } from '../model/types';
 import { AIError, checkFormatting } from './client';
-import { applyFormatFixes, caretAfterFix, chartSpots, FORMAT_PROMPT, formatMessage, isFormatOnly, mayNeedFormatting, readFormatAnswer, spotKey, spotsToCheck } from './format';
+import { applyFormatFixes, chartSpots, FORMAT_PROMPT, formatMessage, isFormatOnly, mayNeedFormatting, readFormatAnswer } from './format';
 import { answerEvents, apiError, fakeApi, streamed } from './testApi';
 
 describe('texts that may need formatting', () => {
@@ -143,17 +143,6 @@ describe('the texts of a chart', () => {
       { where: 'side:s1', text: 'CO2' },
     ]);
   });
-
-  it('are checked once: those that may need formatting and were not looked at before', () => {
-    const c = chart();
-    expect(spotsToCheck(c, new Set()).map((s) => s.where)).toEqual(['box:n2', 'box:n3', 'label:e1', 'side:s1']);
-    const seen = new Set([spotKey({ where: 'box:n2', text: 'H1 receptor' }), spotKey({ where: 'box:n3', text: 'Something else' })]);
-    expect(spotsToCheck(c, seen).map((s) => s.where)).toEqual(['box:n3', 'label:e1', 'side:s1']);
-  });
-
-  it('leave out the one being typed in', () => {
-    expect(spotsToCheck(chart(), new Set(), 'label:e1').map((s) => s.where)).toEqual(['box:n2', 'box:n3', 'side:s1']);
-  });
 });
 
 describe('putting formatting fixes in the chart', () => {
@@ -230,18 +219,5 @@ describe('checkFormatting: the request', () => {
     const err = await checkFormatting(['CO2'], { apiKey: 'sk-bad', fetch: api.fetch }).catch((e) => e);
     expect(err).toBeInstanceOf(AIError);
     expect(err.code).toBe('key');
-  });
-});
-
-describe('the cursor in a text whose notation is fixed', () => {
-  it('stays by the same characters', () => {
-    // Before the change, after it, and inside it.
-    expect(caretAfterFix('H2 receptor blocker', 'H₂ receptor blocker', 11)).toBe(11);
-    expect(caretAfterFix('TNF-alpha level', 'TNF-α level', 15)).toBe(11);
-    expect(caretAfterFix('TNF-alpha level', 'TNF-α level', 2)).toBe(2);
-    expect(caretAfterFix('TNF-alpha level', 'TNF-α level', 7)).toBe(5);
-    expect(caretAfterFix('beta blocker', 'β-blocker', 12)).toBe(9);
-    expect(caretAfterFix('CO2', 'CO₂', 0)).toBe(0);
-    expect(caretAfterFix('CO2', 'CO₂', 3)).toBe(3);
   });
 });

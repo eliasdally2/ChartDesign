@@ -11,7 +11,7 @@ const KEYS_URL = 'https://platform.openai.com/api-keys';
 
 /**
  * The AI's settings, in a dialog: the user's own OpenAI key (kept in this
- * browser, sent only to OpenAI), whether notation typed by hand is checked,
+ * browser, sent only to OpenAI), whether notation is checked when saving,
  * and a test of the AI's answers.
  */
 export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => void }) {
@@ -78,11 +78,10 @@ export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => vo
           <label className="check-line">
             <input type="checkbox" checked={format !== 'off'} onChange={(e) => setFormat(e.target.checked ? '' : 'off')} />
             <span>
-              <b>Fix notation as I type</b>
+              <b>Check notation when saving</b>
               <span className="hint">
                 {' '}
-                “H1 receptor” becomes “H₁ receptor”, “CO2” becomes “CO₂”. A moment after you stop typing, texts with numbers, charges or Greek letter names are
-                sent to {AI_PROVIDER} to be checked. Each check costs a fraction of a cent, and can be undone.
+                When you save, texts with numbers, charges or Greek letter names are sent to {AI_PROVIDER}, and each correction is offered for you to accept.
               </span>
             </span>
           </label>

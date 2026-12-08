@@ -34,8 +34,7 @@ import { StartScreen } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
-import { useFormatCheck } from './ui/useFormatCheck';
+import { API_KEY_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
 import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
@@ -180,7 +179,6 @@ export default function App() {
 
   /* The AI: the Ask box makes the chart from the notes, or changes it; typed notation is checked as it is written. */
   const [apiKey] = useStored(API_KEY_STORE);
-  const [formatPref] = useStored(FORMAT_CHECK_STORE);
   const [namePref] = useStored(NAME_STORE);
   /** The chart's name is being typed: the AI does not name it meanwhile. */
   const [naming, setNaming] = useState(false);
@@ -202,7 +200,6 @@ export default function App() {
   const [codeOpen, setCodeOpen] = useState(false);
   // A key saved for the earlier AI provider is not sent anywhere else.
   useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
-  const baseline = useRef<(c: Chart) => void>(() => {});
   const ask = useAsk({
     chart,
     apply,
@@ -218,7 +215,6 @@ export default function App() {
       setEditing(null);
       setLinking(null);
     },
-    onMade: (c) => baseline.current(c),
   });
   const asking = ask.run.state === 'running';
   /** What the AI's last answer changed, while the chart is still the one it made. */
@@ -250,24 +246,6 @@ export default function App() {
     pictureInput.current?.click();
   };
   const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: asking || naming });
-  const formatCheck = useFormatCheck({
-    chart,
-    apply,
-    apiKey,
-    enabled: formatPref !== 'off',
-    paused: asking || !!editing || codeOpen,
-    onFixed: ({ changed, undo: back }) => {
-      const line = (f: { from: string; to: string }) => `${f.from} → ${f.to}`;
-      setToast({
-        kind: 'info',
-        text: changed.length === 1 ? `Notation fixed: ${line(changed[0])}` : `Notation fixed in ${changed.length} texts:`,
-        detail: changed.length === 1 ? undefined : changed.map(line),
-        action: { label: 'Undo', run: back },
-      });
-    },
-    onStopped: (message) => setToast({ kind: 'error', text: `The notation check has stopped: ${message}` }),
-  });
-  baseline.current = formatCheck.baseline;
 
   // Drop a selection that no longer exists (after undo, delete, …).
   useEffect(() => {
@@ -400,7 +378,6 @@ export default function App() {
     setBeside(null);
     reset(next, fresh.current);
     autoName.reset();
-    formatCheck.baseline(next);
     ask.dismiss();
     setSelection(null);
     setEditing(null);
@@ -508,7 +485,6 @@ export default function App() {
     setBeside(null);
     reset(next, fresh.current);
     autoName.reset();
-    formatCheck.baseline(next);
     ask.dismiss();
     setSelection(null);
     setEditing(null);

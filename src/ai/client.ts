@@ -171,7 +171,6 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   };
 }
 
-export { MAX_FORMAT_TEXTS };
 
 /**
  * Asks which of these short texts have notation typed plainly ("H1 receptor",

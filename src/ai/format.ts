@@ -28,8 +28,6 @@ export interface TextSpot {
   text: string;
 }
 
-export const spotKey = (s: TextSpot) => `${s.where}\n${s.text}`;
-
 /** Every text the chart shows: its boxes, the labels of joined lines, the labels of the arrows it draws, its note boxes. */
 export function chartSpots(chart: Chart): TextSpot[] {
   const out: TextSpot[] = [];
@@ -38,15 +36,6 @@ export function chartSpots(chart: Chart): TextSpot[] {
   for (const a of chart.arrows) if (!a.hidden && a.label) out.push({ where: `label:${a.id}`, text: a.label });
   for (const s of chart.sideBoxes ?? []) out.push({ where: `side:${s.id}`, text: s.text });
   return out.filter((s) => s.text.trim());
-}
-
-/**
- * The texts to check now: those that may need formatting and were not looked
- * at before (`seen` holds the keys of those that were), leaving out the one
- * being typed in.
- */
-export function spotsToCheck(chart: Chart, seen: ReadonlySet<string>, typingIn?: string): TextSpot[] {
-  return chartSpots(chart).filter((s) => s.where !== typingIn && !seen.has(spotKey(s)) && mayNeedFormatting(s.text));
 }
 
 /* ---------- the request ---------- */
@@ -153,21 +142,6 @@ export function readFormatAnswer(raw: unknown, asked: string[]): FormatFix[] {
     out.push({ from, to });
   }
   return out;
-}
-
-/**
- * Where a cursor at `pos` in `from` goes once the text reads `to`: it keeps to
- * the same characters, so typing goes on where it was. A cursor inside the
- * part that changed goes to the end of that part.
- */
-export function caretAfterFix(from: string, to: string, pos: number): number {
-  let head = 0;
-  while (head < from.length && head < to.length && from[head] === to[head]) head++;
-  let tail = 0;
-  while (tail < from.length - head && tail < to.length - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
-  if (pos <= head) return pos;
-  if (pos >= from.length - tail) return pos + to.length - from.length;
-  return to.length - tail;
 }
 
 /* ---------- into the chart ---------- */
