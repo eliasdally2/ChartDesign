@@ -1,6 +1,6 @@
 # Title Case, and the check at Save (P) — design
 
-Status: draft for the user's approval, 2026-12-08.
+Status: approved by the user, 2026-12-08.
 
 ## Why
 
