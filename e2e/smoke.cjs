@@ -214,6 +214,8 @@ const toList = async (page) => {
   const fills = () =>
     page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.chart-svg [data-box]')].map((g) => [g.textContent.trim(), g.querySelector('rect').getAttribute('fill')])));
   await page.getByRole('tab', { name: 'Style' }).click();
+  const oneBox = (await page.locator('.style-panel .hint', { hasText: 'For one box' }).textContent()) ?? '';
+  check(oneBox.includes('Write') && !/\blist\b/i.test(oneBox), 'the Style tab says where one box or arrow is styled: in Write, not the List');
   await page.getByLabel('New category name').fill('Physiology');
   await page.getByRole('button', { name: 'Add category' }).click();
   const phys = page.getByRole('region', { name: 'Category Physiology' });
