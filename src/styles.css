@@ -714,7 +714,8 @@ textarea.code {
 .canvas-inner {
   display: flex;
   justify-content: center;
-  padding: 24px;
+  /* Room for the + buttons round a box at the edge of the chart. */
+  padding: 40px;
   box-sizing: border-box;
   min-width: 100%;
   width: max-content;
@@ -757,6 +758,38 @@ textarea.code {
   stroke-linejoin: round;
   stroke-linecap: round;
   pointer-events: none;
+}
+.plus-btn {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(16, 24, 40, 0.3);
+  touch-action: manipulation;
+}
+.plus-btn:hover {
+  filter: brightness(1.1);
+}
+.label-editor {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  padding: 2px 8px;
+  background: #fff;
+  color: var(--text);
+  font-family: inherit;
+  outline: none;
 }
 .inline-editor {
   position: absolute;

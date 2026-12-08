@@ -2,10 +2,12 @@ import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, t
 import type { Layout } from '../layout/layout';
 import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
 import { setKeepCase } from '../model/capitals';
-import { findBox, updateBoxText } from '../model/ops';
+import { findBox, updateArrow, updateBoxText } from '../model/ops';
+import { addAboveItem, addBesideItem, addChildItem, addStepOnArrow, canAddStep, commitTyped } from '../model/outline';
 import type { BoxStyle, Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { CapsHint, useCapsField } from './CapsHint';
+import { LabelEditor, PlusButtons, StepButton, type PlusWhere } from './ChartTools';
 import { Icon, type Selection } from './controls';
 import type { Apply } from './history';
 import { TermSuggest } from './TermSuggest';
@@ -41,6 +43,7 @@ const DOUBLE_TAP_MS = 450;
 export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const holderRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<'fit' | number>('fit');
   const [avail, setAvail] = useState({ w: 800, h: 600 });
   const lastTap = useRef<{ id: string; t: number } | null>(null);
@@ -53,11 +56,71 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
     return () => ro.disconnect();
   }, []);
 
-  const fitScale = Math.max(0.25, Math.min(1.5, (avail.w - 48) / layout.width));
+  const fitScale = Math.max(0.25, Math.min(1.5, (avail.w - 80) / layout.width));
   const scale = zoom === 'fit' ? fitScale : zoom;
   const setScale = (s: number) => setZoom(Math.round(Math.max(0.25, Math.min(3, s)) * 100) / 100);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  // A selection out of view (picked in the list, or just made) is brought into it.
+  const selKey = selection ? `${selection.type}:${selection.id}` : '';
+  useEffect(() => {
+    const el = scrollRef.current;
+    const holder = holderRef.current;
+    if (!el || !holder || !selection) return;
+    const L = layoutRef.current;
+    const k = scaleRef.current;
+    let r: { x: number; y: number; w: number; h: number } | undefined;
+    if (selection.type === 'box') {
+      const b = L.boxes.find((x) => x.id === selection.id);
+      if (b) r = { x: b.x, y: b.y, w: b.width, h: b.height };
+    } else {
+      const pts = selection.type === 'arrow' ? L.arrows.find((a) => a.id === selection.id)?.points : L.joins.find((j) => j.boxId === selection.id)?.points;
+      if (pts?.length) {
+        const xs = pts.map((p) => p.x);
+        const ys = pts.map((p) => p.y);
+        r = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      }
+    }
+    if (!r) return;
+    const view = el.getBoundingClientRect();
+    const h = holder.getBoundingClientRect();
+    const [left, top] = [h.left + r.x * k, h.top + r.y * k];
+    const [right, bottom] = [left + r.w * k, top + r.h * k];
+    const outX = left < view.left || right > view.right;
+    const outY = top < view.top || bottom > view.bottom;
+    if (!outX && !outY) return;
+    el.scrollBy({
+      left: outX ? (left + right) / 2 - (view.left + view.right) / 2 : 0,
+      top: outY ? (top + bottom) / 2 - (view.top + view.bottom) / 2 : 0,
+      behavior: 'smooth',
+    });
+    // Only a new selection moves the chart, not every change to the chart while it stays selected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey]);
+
+  /** The arrow whose label is being typed on the chart. */
+  const [labelEdit, setLabelEdit] = useState<string | null>(null);
+  useEffect(() => {
+    if (labelEdit && !(selection?.type === 'arrow' && selection.id === labelEdit)) setLabelEdit(null);
+  }, [selection, labelEdit]);
+  /** The box typed in on the chart since it was opened, so closing it reads arrows typed in it. */
+  const typedOnChart = useRef<string | null>(null);
+  // However the typing on the chart ends (leaving it, a tap elsewhere, Escape),
+  // it is finished: arrows typed in a box are drawn, and capitals are given.
+  const wasEditing = useRef<{ box: string | null; label: string | null }>({ box: null, label: null });
+  useEffect(() => {
+    const was = wasEditing.current;
+    wasEditing.current = { box: editing, label: labelEdit };
+    const box = was.box && was.box !== editing ? was.box : null;
+    const label = was.label && was.label !== labelEdit;
+    if (!box && !label) return;
+    const changed = !!box && typedOnChart.current === box;
+    if (changed) typedOnChart.current = null;
+    apply((c) => (changed ? commitTyped(c, box).chart : c));
+  }, [editing, labelEdit, apply]);
 
   // Pinch to zoom the chart (Safari gesture events on iPad and Mac trackpads;
   // Ctrl+wheel, which other browsers send for a trackpad pinch).
@@ -101,6 +164,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   const deselect = () => {
     select(null);
     setEditing(null);
+    setLabelEdit(null);
   };
 
   const lines = scene.groups.find((g) => g.key === 'lines');
@@ -139,6 +203,24 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
     if (isDoubleTap(`join:${boxId}`)) focusLabelInput();
   };
   const editBox = editing ? layout.boxes.find((b) => b.id === editing) : undefined;
+  const labelArrow = labelEdit && selArrow?.id === labelEdit ? selArrow : undefined;
+  const typing = !!editBox || !!labelArrow;
+  /** The box with + buttons round it: a box of the chart's rows, selected, with nothing being typed on the chart. */
+  const plusBox = !typing && selBox && selBox.row >= 0 ? selBox : undefined;
+  const stepArrow = !typing && selArrow && canAddStep(chart, selArrow.id) ? selArrow : undefined;
+  /** A new box, selected and open for typing. */
+  const made = (res: { chart: Chart; boxId: string }) => {
+    if (!res.boxId) return;
+    apply(() => res.chart);
+    select({ type: 'box', id: res.boxId });
+    setEditing(res.boxId);
+  };
+  const addBox = (where: PlusWhere) => {
+    if (!plusBox) return;
+    const id = plusBox.id;
+    made(where === 'below' ? addChildItem(chart, id) : where === 'above' ? addAboveItem(chart, id) : addBesideItem(chart, id, where));
+  };
+  const addStep = () => stepArrow && made(addStepOnArrow(chart, stepArrow.id));
 
   // Selection happens on click (a tap on a touch screen), so starting a
   // scroll with a finger on the chart does not change the selection.
@@ -153,7 +235,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
         }}
       >
         <div className="canvas-inner">
-          <div className="chart-holder" style={{ width: layout.width * scale, height: layout.height * scale }}>
+          <div className="chart-holder" ref={holderRef} style={{ width: layout.width * scale, height: layout.height * scale }}>
             <svg
               className="chart-svg"
               width={layout.width * scale}
@@ -181,6 +263,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                 <polyline
                   key={`hit-${a.id}`}
                   className="hit"
+                  data-arrow={a.id}
                   points={a.points.map((p) => `${p.x},${p.y}`).join(' ')}
                   fill="none"
                   stroke="transparent"
@@ -234,11 +317,14 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                   <g
                     key={g.key}
                     className="hit-group"
+                    data-label={a.id}
                     onClick={(e) => {
                       e.stopPropagation();
+                      // A tap on the label of the selected arrow types over it.
+                      const was = selection?.type === 'arrow' && selection.id === a.id;
                       setEditing(null);
                       select({ type: 'arrow', id: a.id });
-                      if (isDoubleTap(`label:${a.id}`)) focusLabelInput(a.id);
+                      if (was) setLabelEdit(a.id);
                     }}
                   >
                     <rect x={lb.x - 3} y={lb.y - 3} width={lb.width + 6} height={lb.height + 6} fill="transparent" />
@@ -255,8 +341,10 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                     data-box={id}
                     onClick={(e) => {
                       e.stopPropagation();
+                      // A tap on the selected box, or a double tap, opens it for typing.
+                      const was = selection?.type === 'box' && selection.id === id;
                       select({ type: 'box', id });
-                      if (isDoubleTap(`box:${id}`)) setEditing(id);
+                      if (isDoubleTap(`box:${id}`) || was) setEditing(id);
                       else if (editing !== id) setEditing(null);
                     }}
                   >
@@ -299,13 +387,25 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                 scale={scale}
                 rect={editBox}
                 padTop={Math.max(0, editBox.textTop - editBox.y)}
-                onChange={(t) => apply((c) => updateBoxText(c, editBox.id, t), `text:${editBox.id}`)}
-                onKeep={(t) => apply((c) => setKeepCase(c, t, true))}
-                onDone={() => {
-                  setEditing(null);
-                  // Leaving the text finishes it: a single word gets its capital now.
-                  apply((c) => c);
+                onChange={(t) => {
+                  typedOnChart.current = editBox.id;
+                  apply((c) => updateBoxText(c, editBox.id, t), `text:${editBox.id}`);
                 }}
+                onKeep={(t) => apply((c) => setKeepCase(c, t, true))}
+                onDone={() => setEditing(null)}
+              />
+            )}
+            {plusBox && <PlusButtons box={plusBox} scale={scale} chart={chart} onAdd={addBox} />}
+            {stepArrow && <StepButton arrow={stepArrow} scale={scale} onAdd={addStep} />}
+            {labelArrow && (
+              <LabelEditor
+                key={labelArrow.id}
+                arrow={labelArrow}
+                text={chart.arrows.find((a) => a.id === labelArrow.id)?.label ?? ''}
+                scale={scale}
+                onChange={(t) => apply((c) => updateArrow(c, labelArrow.id, { label: t }), `label:${labelArrow.id}`)}
+                onKeep={(t) => apply((c) => setKeepCase(c, t, true))}
+                onDone={() => setLabelEdit(null)}
               />
             )}
           </div>
