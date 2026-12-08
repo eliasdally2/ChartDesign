@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { parseNL } from './nl';
-import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
+import { addArrow, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
+import { addSideChart } from './sideChart';
 import { randomFull, rng } from '../test/randomCharts';
 import {
   addAboveItem,
@@ -17,6 +18,7 @@ import {
   canAddStep,
   canIndent,
   canOutdent,
+  canPlaceItem,
   chartFromOutline,
   commitTyped,
   dropItem,
@@ -28,6 +30,7 @@ import {
   outline,
   parseOutlineText,
   pasteItems,
+  placeItem,
   readTyped,
   removeItem,
   setOwnArrow,
@@ -938,5 +941,38 @@ describe('dropItem', () => {
       }
       for (const a of next.arrows) if (!a.side) expect(rowOf.get(a.from), `seed ${seed}: ${a.id}`).not.toBe(rowOf.get(a.to));
     }
+  });
+});
+
+describe('placeItem', () => {
+  it('left turns an item into a box beside its parent', () => {
+    const c = updateArrow(tree(), 'A>B', { label: 'Raises' });
+    const next = placeItem(c, 'B', 'left');
+    expect(show(next)).toEqual(['A', '  ←B (Raises)', '    ↓D', '  ↓C']);
+    expect(rows(next)[0]).toEqual(['B', 'A']);
+  });
+
+  it('under brings a box beside back under its parent', () => {
+    const x = mk([['A', 'S'], ['D']], [['A', 'S', 'right'], ['S', 'D']]);
+    const next = placeItem(x, 'S', 'under');
+    expect(show(next)).toEqual(['A', '  ↓S', '    ↓D']);
+    expect(rows(next)).toEqual([['A'], ['S'], ['D']]);
+  });
+
+  it('canPlaceItem says no where it cannot', () => {
+    const c = tree();
+    for (const p of ['under', 'left', 'right'] as const) expect(canPlaceItem(c, 'A', p)).toBe(false);
+    expect(canPlaceItem(c, 'B', 'under')).toBe(false);
+    expect(placeItem(c, 'B', 'under')).toBe(c);
+    const x = mk([['A', 'S'], ['C']], [['A', 'S', 'right'], ['A', 'C']]);
+    expect(canPlaceItem(x, 'C', 'right')).toBe(false);
+    expect(placeItem(x, 'C', 'right')).toBe(x);
+    expect(canPlaceItem(x, 'S', 'right')).toBe(false);
+    const note = addSideBox(tree(), 'A>B').chart;
+    expect(canPlaceItem(note, 'B', 'left')).toBe(false);
+    expect(placeItem(note, 'B', 'left')).toBe(note);
+    const flow = addSideChart(tree(), 'A>B').chart;
+    expect(canPlaceItem(flow, 'B', 'left')).toBe(false);
+    expect(placeItem(flow, 'B', 'left')).toBe(flow);
   });
 });

@@ -149,9 +149,14 @@ function previousAtLevel(c: Ctx, i: number): OutlineItem | undefined {
  * (a box that was beside another no longer is); with none it goes, and `link`
  * gives a box that had no arrow a new one. Other arrows keep pointing at the
  * same boxes the same way; one whose boxes end up in one row goes, unless it
- * holds one beside the other.
+ * holds one beside the other. With `side` the box goes right before (left) or
+ * after (right) `parent` in its row, and its arrow keeps that side.
  */
-function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number; after?: string; before?: string; link?: boolean }): Chart {
+function moveSubtree(
+  c: Ctx,
+  id: string,
+  target: { parent?: string; row: number; after?: string; before?: string; link?: boolean; side?: Side },
+): Chart {
   const { chart, idx } = c;
   const moved: string[] = [];
   const collect = (b: string) => {
@@ -190,7 +195,7 @@ function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number;
     if (a.id === own?.id) {
       if (!target.parent || joined(target.parent, id, !!a.up)) continue;
       const { side: _side, ...rest } = a;
-      next = { ...rest, from: target.parent };
+      next = { ...rest, from: target.parent, ...(target.side ? { side: target.side } : {}) };
     }
     const rf = newRow(next.from);
     const rt = newRow(next.to);
@@ -205,7 +210,8 @@ function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number;
     arrows.push(next);
   }
   if (!own && target.link && target.parent && !joined(target.parent, id, false)) {
-    arrows.push({ id: nextId(chart, 'e'), from: target.parent, to: id, kind: 'default', label: '' });
+    const side = target.side ? { side: target.side } : {};
+    arrows.push({ id: nextId(chart, 'e'), from: target.parent, to: id, kind: 'default', label: '', ...side });
   }
   // The labels of arrows it drops stay as terms.
   return keepRemoved(chart, normalize({ ...chart, rows, arrows }));
@@ -405,6 +411,32 @@ export function outdentItem(input: Chart, id: string): Chart {
   // With no arrow there is nothing to hang it from: it goes up a row, past every box in that line.
   while (p.side) p = c.items[c.at.get(p.parent!)!];
   return moveSubtree(c, id, { parent: p.parent, row: p.row, after: p.box.id });
+}
+
+export type Place = 'under' | Side;
+
+/**
+ * Whether an item with a parent can be put under it (when it is beside it), or beside it on a side: there is room
+ * there, the item is not on that side already, and its arrow has no note box or flow chart beside it.
+ */
+export function canPlaceItem(chart: Chart, id: string, place: Place): boolean {
+  const c = context(chart);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it?.parent) return false;
+  if (place === 'under') return !!it.side;
+  if (it.side === place || !canAddBeside(chart, it.parent, place)) return false;
+  const a = it.arrow;
+  return !a || (!a.sideChart && !(chart.sideBoxes ?? []).some((s) => s.arrowId === a.id));
+}
+
+/** Puts an item, with everything under it, under its parent or in its row beside it. */
+export function placeItem(input: Chart, id: string, place: Place): Chart {
+  if (!canPlaceItem(input, id, place)) return input;
+  const c = context(input);
+  const parent = c.items[c.at.get(id)!].parent!;
+  const row = c.idx.rowOf.get(parent)!;
+  if (place === 'under') return moveSubtree(c, id, { parent, row: row + 1, before: firstUnder(c, parent, id), link: true });
+  return moveSubtree(c, id, { parent, row, ...(place === 'left' ? { before: parent } : { after: parent }), link: true, side: place });
 }
 
 /** Where a dragged item lands: after the item `after` in the list (none: first), at level `depth`. */
