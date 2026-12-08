@@ -51,6 +51,9 @@ export function spotsToCheck(chart: Chart, seen: ReadonlySet<string>, typingIn?:
 
 /* ---------- the request ---------- */
 
+/** The most texts one formatting check takes. */
+export const MAX_FORMAT_TEXTS = 60;
+
 export const FORMAT_PROMPT = `You correct the notation in short labels from a medical or biological flowchart, so each is written the way a textbook prints it. For each numbered text, decide whether its notation is typed plainly, and if so return it corrected:
 - Subscripts, as Unicode characters: receptor and molecule subtypes, and the counts in chemical formulas. "H1 receptor" → "H₁ receptor", "CO2" → "CO₂", "PaO2" → "PaO₂", "T4" (thyroxine) → "T₄", "vitamin B12" → "vitamin B₁₂".
 - Superscripts, as Unicode characters: ion charges and powers. "Ca2+" → "Ca²⁺", "Na+" → "Na⁺", "HCO3-" → "HCO₃⁻", "10^9/L" → "10⁹/L".

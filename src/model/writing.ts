@@ -7,6 +7,9 @@
 import { normalize } from './graph';
 import { boxKey, buildFromNL, nlInSync, nlSignature } from './nl';
 import { findBox, isSideBox, updateArrow, updateBoxText, updateCategory, updateJoin } from './ops';
+import { sideChartView, withSideChartView } from './sideChart';
+import { renameTerm } from './terms';
+import { LIST_LINE } from './textList';
 import type { Chart, NaturalText } from './types';
 import { ABBREVIATIONS, COMMON, FORMULAS, LOWER_START, MEDICAL, MISSPELLINGS, MIXED_CASE } from './words';
 
@@ -19,7 +22,13 @@ export type TextWhere =
   | { type: 'join'; id: string }
   | { type: 'category'; id: string }
   | { type: 'title' }
-  | { type: 'list'; line: number };
+  | { type: 'list'; line: number }
+  /** A text in the flow chart beside an arrow. */
+  | { type: 'beside'; arrow: string; inner: { type: 'box' | 'arrow' | 'join'; id: string } }
+  /** A term (written nowhere else in the chart), one of its other names, its meaning; `term` as the chart's terms hold it. */
+  | { type: 'term'; term: string }
+  | { type: 'other'; term: string; index: number }
+  | { type: 'meaning'; term: string };
 
 export interface TextItem {
   where: TextWhere;
@@ -335,6 +344,36 @@ export function checkText(text: string, kind: TextKind): Finding[] {
 
 /* ---------- the chart's text ---------- */
 
+/** The texts of a flow chart beside an arrow: its boxes, label boxes, arrow labels and joined-line labels. */
+function besideItems(chart: Chart): TextItem[] {
+  const items: TextItem[] = [];
+  for (const a of chart.arrows) {
+    const sc = a.sideChart;
+    if (!sc) continue;
+    const at = (inner: { type: 'box' | 'arrow' | 'join'; id: string }, kind: TextKind, text: string) =>
+      items.push({ where: { type: 'beside', arrow: a.id, inner }, kind, place: 'Beside an arrow', text });
+    for (const r of sc.rows) for (const b of r.boxes) at({ type: 'box', id: b.id }, 'box', b.text);
+    for (const s of sc.sideBoxes ?? []) at({ type: 'box', id: s.id }, 'box', s.text);
+    for (const x of sc.arrows) if (x.label.trim()) at({ type: 'arrow', id: x.id }, 'label', x.label);
+    for (const r of sc.rows) for (const b of r.boxes) if (b.join?.label.trim()) at({ type: 'join', id: b.id }, 'label', b.join.label);
+  }
+  return items;
+}
+
+/** The terms' texts: a term not written anywhere else in the chart, then each term's other names and meaning. */
+function termItems(chart: Chart, written: TextItem[]): TextItem[] {
+  const items: TextItem[] = [];
+  const keys = new Set(written.map((i) => boxKey(i.where.type === 'list' ? LIST_LINE.exec(i.text)![2] : i.text)));
+  for (const [term, info] of Object.entries(chart.terms ?? {})) {
+    if (term.trim() && !keys.has(boxKey(term))) items.push({ where: { type: 'term', term }, kind: 'name', place: 'Term', text: term });
+    (info.other ?? []).forEach((o, index) => {
+      if (o.trim()) items.push({ where: { type: 'other', term, index }, kind: 'name', place: `Other name of “${term}”`, text: o });
+    });
+    if (info.meaning?.trim()) items.push({ where: { type: 'meaning', term }, kind: 'name', place: `Meaning of “${term}”`, text: info.meaning });
+  }
+  return items;
+}
+
 /** Every piece of text in the chart, in reading order. */
 export function textItems(chart: Chart): TextItem[] {
   const items: TextItem[] = [];
@@ -359,12 +398,36 @@ export function textItems(chart: Chart): TextItem[] {
   (chart.textList ?? '').split('\n').forEach((line, i) => {
     if (line.trim()) items.push({ where: { type: 'list', line: i }, kind: 'list', place: 'Terms tab', text: line });
   });
+  items.push(...besideItems(chart));
+  items.push(...termItems(chart, items));
   return items;
 }
 
-const whereKey = (w: TextWhere) => (w.type === 'title' ? 'title' : w.type === 'list' ? `list:${w.line}` : `${w.type}:${w.id}`);
+/** One key for each place a text can be. */
+export function whereKey(w: TextWhere): string {
+  switch (w.type) {
+    case 'title':
+      return 'title';
+    case 'list':
+      return `list:${w.line}`;
+    case 'beside':
+      return `beside:${w.arrow}:${w.inner.type}:${w.inner.id}`;
+    case 'term':
+    case 'meaning':
+      return `${w.type}:${w.term}`;
+    case 'other':
+      return `other:${w.term}:${w.index}`;
+    default:
+      return `${w.type}:${w.id}`;
+  }
+}
 
-/** The issues in the chart's text, leaving out those ignored. */
+/** What Skip remembers for an issue: this one slip, in this one text, wherever the text stands. */
+export const skipKey = (issue: WritingIssue) => `${issue.ignore}\n${issue.item.text}`;
+/** What Skip remembers for a text's notation. */
+export const notationSkipKey = (text: string) => `notation\n${text}`;
+
+/** The issues in the chart's text, leaving out those ignored: by their kind of slip (Ignore, before), or for their text (Skip). */
 export function checkChart(chart: Chart, ignored: ReadonlySet<string> = new Set()): WritingIssue[] {
   const out: WritingIssue[] = [];
   // A text kept as typed starts with a small letter on purpose.
@@ -372,7 +435,8 @@ export function checkChart(chart: Chart, ignored: ReadonlySet<string> = new Set(
   for (const item of textItems(chart)) {
     checkText(item.text, item.kind).forEach((f, i) => {
       if (f.rule === 'capital' && kept.has(boxKey(item.text))) return;
-      if (!ignored.has(f.ignore)) out.push({ ...f, item, key: `${whereKey(item.where)}#${i}` });
+      const issue: WritingIssue = { ...f, item, key: `${whereKey(item.where)}#${i}` };
+      if (!ignored.has(f.ignore) && !ignored.has(skipKey(issue))) out.push(issue);
     });
   }
   return out;
@@ -392,10 +456,21 @@ export function textAt(chart: Chart, where: TextWhere): string | undefined {
       return chart.categories?.find((k) => k.id === where.id)?.name;
     case 'list':
       return (chart.textList ?? '').split('\n')[where.line];
+    case 'beside': {
+      const view = sideChartView(chart, where.arrow);
+      return view ? textAt(view, where.inner) : undefined;
+    }
+    case 'term':
+      return Object.keys(chart.terms ?? {}).find((t) => t === where.term);
+    case 'other':
+      return chart.terms?.[where.term]?.other?.[where.index];
+    case 'meaning':
+      return chart.terms?.[where.term]?.meaning;
   }
 }
 
-function setTextAt(chart: Chart, where: TextWhere, text: string): Chart {
+/** The chart with the text at `where` changed; a term is renamed everywhere it stands. */
+export function setTextAt(chart: Chart, where: TextWhere, text: string): Chart {
   switch (where.type) {
     case 'title':
       return { ...chart, name: text };
@@ -411,6 +486,20 @@ function setTextAt(chart: Chart, where: TextWhere, text: string): Chart {
       const lines = (chart.textList ?? '').split('\n');
       lines[where.line] = text;
       return { ...chart, textList: lines.join('\n') };
+    }
+    case 'beside': {
+      const view = sideChartView(chart, where.arrow);
+      return view ? withSideChartView(chart, where.arrow, setTextAt(view, where.inner, text)) : chart;
+    }
+    case 'term':
+      return renameTerm(chart, where.term, text);
+    case 'other':
+    case 'meaning': {
+      const info = chart.terms?.[where.term];
+      if (!info) return chart;
+      const next =
+        where.type === 'meaning' ? { ...info, meaning: text } : { ...info, other: (info.other ?? []).map((o, i) => (i === where.index ? text : o)) };
+      return { ...chart, terms: { ...chart.terms, [where.term]: next } };
     }
   }
 }
