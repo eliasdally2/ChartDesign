@@ -20,7 +20,7 @@ import type { Chart } from '../../model/types';
 import { SideChartOpener } from '../arrowParts';
 import { boxCaption, Icon, type Linking, type Selection } from '../controls';
 import type { Apply } from '../history';
-import { shownItems } from './fold';
+import { levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
 import { WriteLine, type Pick } from './WriteLine';
 
 export interface WriteProps {
@@ -46,6 +46,9 @@ export interface WriteProps {
   /** The items whose sub-items are hidden, by box id; kept while the app is open. */
   folded: ReadonlySet<string>;
   setFolded: (f: ReadonlySet<string>) => void;
+  /** The Show level in force (null once an item was folded or opened by hand); kept next to `folded`. */
+  level: ShowLevel | null;
+  setLevel: (l: ShowLevel | null) => void;
   /** Says which arrows a change took away, with Undo. */
   onNotice?: (text: string) => void;
 }
@@ -64,6 +67,7 @@ export function WritePanel(p: WriteProps) {
   const items = useMemo(() => outline(chart), [chart]);
   const at = useMemo(() => new Map(items.map((it, i) => [it.box.id, i])), [items]);
   const shown = useMemo(() => shownItems(items, p.folded), [items, p.folded]);
+  const under = useMemo(() => underCounts(items), [items]);
   const dups = useMemo(() => new Set(duplicateTexts(chart).map((d) => d.key)), [chart]);
   const [panel, setPanel] = useState<OpenPanel | null>(null);
   const [width, setWidth] = useState(0);
@@ -84,12 +88,46 @@ export function WritePanel(p: WriteProps) {
     return () => ro.disconnect();
   }, []);
 
+  // A selected line is never left hidden: the items above it open when the selection changes or it moves under another item.
+  const selParent = selId === undefined ? undefined : items[at.get(selId) ?? -1]?.parent;
+  useEffect(() => {
+    if (!selId) return;
+    const next = openAbove(items, p.folded, selId);
+    if (next === p.folded) return;
+    p.setFolded(next);
+    p.setLevel(null);
+  }, [selId, selParent]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selShown = selId !== undefined && shown.some((it) => it.box.id === selId);
+
   // Keep the selected line in view when it was picked on the chart.
   useEffect(() => {
     if (!selId) return;
     const el = lineRefs.current.get(selId);
     if (el && !el.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [selId, arrowId]);
+  }, [selId, arrowId, selShown]);
+
+  /** Folds or opens one item by hand; a selected line that goes out of sight is replaced by the item. */
+  const toggleFold = (id: string) => {
+    const next = new Set(p.folded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    p.setFolded(next);
+    p.setLevel(null);
+    if (selId && !shownItems(items, next).some((it) => it.box.id === selId)) select({ type: 'box', id });
+  };
+  const showLevel = (l: ShowLevel) => {
+    const next = levelFold(items, l);
+    p.setFolded(next);
+    p.setLevel(l);
+    if (selId && !shownItems(items, next).some((it) => it.box.id === selId)) {
+      // The selected line goes with its block: select the item that holds it.
+      let top = items[at.get(selId) ?? -1];
+      while (top && top.parent !== undefined && !shownItems(items, next).some((it) => it.box.id === top.box.id)) {
+        top = items[at.get(top.parent) ?? -1];
+      }
+      if (top) select({ type: 'box', id: top.box.id });
+    }
+  };
 
   const typingHere = () => !!document.activeElement?.matches?.('.wl-text');
   /** The items typed in since their text was last read: only what was typed is read for arrows, labels and new items. */
@@ -120,9 +158,9 @@ export function WritePanel(p: WriteProps) {
   };
   const level = (id: string, dir: -1 | 1) => act(id, (c) => (dir > 0 ? indentItem(c, id) : outdentItem(c, id)));
   const remove = (it: OutlineItem) => {
-    const i = at.get(it.box.id) ?? -1;
+    const i = shown.indexOf(it);
     if (i < 0 || items.length <= 1) return;
-    const to = items[i - 1] ?? items[i + 1];
+    const to = shown[i - 1] ?? shown[i + 1];
     const typing = typingHere();
     const next = removeItem(chart, it.box.id);
     apply(() => next);
@@ -163,7 +201,7 @@ export function WritePanel(p: WriteProps) {
     return out;
   }, [chart, items, linking]);
   const linkFrom = linking ? boxCaption(items[at.get(linking.id) ?? -1]?.box, 24) : '';
-  const lastTop = [...items].reverse().find((it) => it.depth === 0) ?? items[items.length - 1];
+  const lastTop = [...shown].reverse().find((it) => it.depth === 0) ?? shown[shown.length - 1];
   const fresh = items.length <= 1 && !items[0]?.box.text.trim();
 
   return (
@@ -189,6 +227,16 @@ export function WritePanel(p: WriteProps) {
         )}
         <div className="write-scroll" ref={scroller}>
           {p.top}
+          <div className="write-show" role="group" aria-label="Show">
+            <span className="write-show-label" aria-hidden>
+              Show
+            </span>
+            {([1, 2, 3, 'all'] as const).map((l) => (
+              <button key={l} type="button" aria-pressed={p.level === l} onClick={() => showLevel(l)}>
+                {l === 'all' ? 'All' : `Level ${l}`}
+              </button>
+            ))}
+          </div>
           <div className={`write-list${linking ? ' picking' : ''}`} role="list" aria-label="The chart, written as a list">
             {shown.map((it, j) => {
               const id = it.box.id;
@@ -204,6 +252,9 @@ export function WritePanel(p: WriteProps) {
                   selected={id === selId}
                   dup={dups.has(boxKey(it.box.text))}
                   marked={marked}
+                  kids={under.get(id) ?? 0}
+                  folded={p.folded.has(id)}
+                  onFold={() => toggleFold(id)}
                   focus={p.focusBox === id}
                   typed={typed.current}
                   onFocused={() => setFocusBox(null)}

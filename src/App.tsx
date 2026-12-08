@@ -40,6 +40,7 @@ import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
 import { SideChartEditor } from './ui/SideChartEditor';
+import type { ShowLevel } from './ui/write/fold';
 import { WritePanel } from './ui/write/WritePanel';
 import { inPage, PAGE_KEY } from './page';
 
@@ -180,6 +181,7 @@ export default function App() {
   linkingRef.current = linking;
   /** The items of Write whose sub-items are hidden: kept while the app is open, not in the chart. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [showLevel, setShowLevel] = useState<ShowLevel | null>(null);
   const { ignored: writingIgnored } = useWritingIgnore();
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
@@ -416,6 +418,7 @@ export default function App() {
     setEditing(null);
     setLinking(null);
     setFolded(new Set());
+    setShowLevel(null);
     setTab(listTab());
     setToast(
       warnings.length
@@ -526,6 +529,7 @@ export default function App() {
     setEditing(null);
     setLinking(null);
     setFolded(new Set());
+    setShowLevel(null);
     setTab(listTab());
     setEditorHidden(false);
     if (focus) setFocusBox(focus);
@@ -711,6 +715,8 @@ export default function App() {
               marks={marks}
               folded={folded}
               setFolded={setFolded}
+              level={showLevel}
+              setLevel={setShowLevel}
               onNotice={(text) => setToast({ kind: 'info', text, action: { label: 'Undo', run: undo }, lastChange: true })}
               top={askBox}
             />

@@ -1979,6 +1979,45 @@ input.li-label::placeholder {
   flex: none;
   width: 44px;
   height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+}
+.wl-fold.open {
+  transform: rotate(90deg);
+}
+.wl-hidden {
+  flex: none;
+  align-self: center;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.write-show {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 8px 4px;
+}
+.write-show-label {
+  color: var(--muted);
+  font-size: 14px;
+  margin-right: 2px;
+}
+.write-show button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.write-show button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent);
 }
 .wl-bullet {
   flex: none;

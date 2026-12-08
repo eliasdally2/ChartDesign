@@ -28,6 +28,11 @@ export interface LineProps {
   dup: boolean;
   /** Ids of the boxes and arrows the AI's last answer changed. */
   marked: Set<string>;
+  /** How many items are under it, at every level. */
+  kids: number;
+  /** What is under it is hidden. */
+  folded: boolean;
+  onFold: () => void;
   focus: boolean;
   /** The ids of the items typed in since their text was last read. */
   typed: Set<string>;
@@ -138,7 +143,22 @@ export function WriteLine(p: LineProps) {
           ⠿
         </button>
         <span className="wl-indent" aria-hidden />
-        <span className="wl-fold" aria-hidden />
+        {p.kids > 0 ? (
+          <button
+            type="button"
+            className={`wl-fold${p.folded ? '' : ' open'}`}
+            aria-expanded={!p.folded}
+            aria-label={`${p.folded ? 'Show' : 'Hide'} what is under “${caption}”`}
+            disabled={picking}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={p.onFold}
+          >
+            ▸
+          </button>
+        ) : (
+          <span className="wl-fold" aria-hidden />
+        )}
         <span className="wl-bullet" aria-hidden style={{ color: look.color }}>
           {look.bullet}
         </span>
@@ -196,6 +216,7 @@ export function WriteLine(p: LineProps) {
               if (/\n/.test(text) && p.onPaste(text)) e.preventDefault();
             }}
           />
+          {p.folded && p.kids > 0 && <span className="wl-hidden">+{p.kids} hidden</span>}
           {label && (
             <button
               type="button"
