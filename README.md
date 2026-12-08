@@ -19,7 +19,7 @@ After changing the code, rebuild the site with `npm run build:pages` and commit 
 ### On iPad
 
 - In the list, tap an item to select it; the bar above the list then works on it, and the keyboard stays up while you use the bar.
-- On the chart, **tap** a box or an arrow to select it; **double-tap** a box to type its text right on the chart. **Pinch** to zoom.
+- On the chart, **tap** a box or an arrow to select it, and **tap it again** to type its text right on the chart. The big **+** buttons round a selected box add a box below, beside or above it; the **+** on a selected arrow puts a box on it; the toolbar by the selection changes it. **Pinch** to zoom. Nothing on the chart is dragged.
 - Drag the line between the two halves to give either side more room. In a narrow Split View window the halves stack, with the editor above the chart. **Full width** (bottom right of the chart) hides the editor; **Show editor** brings it back.
 - **Save** saves to the *Downloads* folder in the Files app. Safari asks first. From Files, open the `.md` in your Markdown-to-PDF app.
 - **⋯ → Open a file…** reads a `.md` made here (or a Mermaid file) from Files.
@@ -185,9 +185,11 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 
 ### Right half: the live chart
 
-- **Tap a box** to select it; it is selected in the list too, so the bar and **Look** work on it.
-- **Double-click (double-tap) a box** (or press Enter) to edit its text in place. Ctrl/⌘+Enter, Esc, or clicking elsewhere finishes.
-- **Tap an arrow or its label** to open its settings in the list.
+- **Tap a box** to select it; it is selected in the list too, so the bar and **Look** work on it. Round it are four **+** buttons: **below** adds a box under it with an arrow, **left** and **right** add a box beside it with a sideways arrow, and **above** puts a new box between it and the box it hangs from. The new box opens for typing.
+- **Tap the selected box again** (or double-tap a box, or press Enter) to type its text on the chart. It is read as an item of the list is: `CRH → cortisol` draws an arrow to the *Cortisol* already there, `(via portal) CRH` puts a label on its arrow, and the first letter gets its capital. Ctrl/⌘+Enter, Esc, or a tap elsewhere finishes.
+- **The toolbar** by a selected box (above it, or below the top boxes): **Edit text**; its arrow **plain**, **⊕ stimulating** or **⊖ inhibiting**; its **category colour**; a **note box** on its arrow; **Move out** and **Move in**; **Keep as typed** (don't capitalize); **Delete**; **All settings** (⋯) opens its look in the list.
+- **Tap an arrow** to select it; its settings open in the list. A **+** on it puts a new box on the arrow, and its toolbar sets the type, the **label**, the **colour**, a **solid** or **dashed** line and which way it points, or deletes it. **Tap the label** of a selected arrow to type over it on the chart.
+- **Picking an item in the list** brings its box or arrow into view on the chart.
 - **Tap the stretch where arrows join** (or its label) to label that joined line.
 - **Tap a flow chart beside an arrow** to edit it in the list.
 - Zoom with the buttons in the corner, by pinching (iPad, trackpad), or with Ctrl+scroll. **Fit to width** fits the chart to its half. Boxes cannot be moved.
@@ -281,6 +283,8 @@ npm run e2e:presets  # New chart: the presets
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 npm run e2e:picture  # Chart from a picture, with the API played by the test
 npm run e2e:beside   # a flow chart beside an arrow: making it, arrows into the main chart, the file
+npm run e2e:typing   # typing in the list by touch: Move in/out, arrow words, capitals, kept terms
+npm run e2e:chart    # editing on the chart by touch: + buttons, a box on an arrow, the toolbar, no dragging
 ```
 
 The unit tests check the requests the app sends and how it reads the answers, against a stand-in for the API that streams saved drafts and checks: a check that puts a sign right wins over the draft, notes are returned but not applied, the long name of a term becomes the chart's term, and a failed check means no chart. A good answer for each test paragraph must pass every check, and a poor one (a step from outside the text, feedback drawn as stimulating, a missing box) must fail the right ones. To check the model's real answers, run the live test with your own key (it makes ten requests, about 30 cents in all):
