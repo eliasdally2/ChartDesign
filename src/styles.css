@@ -1811,6 +1811,18 @@ textarea.wl-text:focus {
   border-color: var(--border-strong);
   background: #fff;
 }
+/* On touch screens Write's fields are 16 px or more, so iOS does not zoom in on one as it takes the focus. A line's size
+   is set on its field: from level 3 (15 px) it comes up to 16; level 1 keeps its 17. */
+@media (pointer: coarse) {
+  .write-list input:not([type]),
+  .write-list input[type='text'],
+  .write .look-panel input:not([type]) {
+    font-size: 16px;
+  }
+  .wl:not([data-depth='0']) textarea.wl-text {
+    font-size: 16px !important;
+  }
+}
 .wl-label {
   flex: 0 1 auto;
   max-width: 100%;

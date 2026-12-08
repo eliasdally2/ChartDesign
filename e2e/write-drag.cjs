@@ -317,6 +317,12 @@ const FORTY = (() => {
   /* ---- a drop that takes an arrow away ---- */
   await startWithSample(page, WRITE_TAB, ABCD);
   same(await lines(), ['A', '  ↓B', '    ↓D', '  ↓C'], 'a chart with an arrow from C to D');
+  /** The chart's terms, as saved (a moment after a change). */
+  const terms = async () => {
+    await page.waitForTimeout(450);
+    return page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')).textList ?? null);
+  };
+  const termsBefore = await terms();
   from = await center(grip('D'));
   await touch('touchStart', [from]);
   await slide(from, [from[0] - 30, from[1]]);
@@ -325,12 +331,14 @@ const FORTY = (() => {
   same(await linesNow(['A', '  ↓B', '  ↓D', '  ↓C']), ['A', '  ↓B', '  ↓D', '  ↓C'], 'D is at level 2, in the row of C');
   check(await until(() => !!document.querySelector('.toast')), 'a notice comes');
   same(await toast.locator('.toast-text').textContent(), '1 arrow went: C → D; they are now on the same level.', 'and says which arrow went');
+  check(((await terms()) ?? '').includes('Feeds'), 'its label stays as a term');
   await toast.getByRole('button', { name: 'Undo' }).tap();
   same(await linesNow(['A', '  ↓B', '    ↓D', '  ↓C']), ['A', '  ↓B', '    ↓D', '  ↓C'], 'Undo in the notice gives back the lines');
   check(
     await until(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')).arrows.some((a) => a.from === 'c' && a.to === 'd' && a.label === 'Feeds')),
     'and the arrow from C to D with its label',
   );
+  same(await terms(), termsBefore, 'and the terms are as before the move');
 
   /* ---- with merging arrows, the drop line and its tag say where the item really lands ---- */
   /**
