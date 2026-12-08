@@ -123,12 +123,11 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await chartBox.tap();
       check((await selectedText(page)) === 'High blood glucose', 'a box tapped on the chart is selected in the list');
 
-      // Double tap edits in place.
+      // Another tap on the selected box edits it in place (a double tap does too, on a box not yet selected).
       await page.waitForTimeout(600);
       await chartBox.tap();
-      await chartBox.tap();
       const editor = page.locator('.inline-editor');
-      check(await editor.isVisible(), 'double tap opens the text editor');
+      check(await editor.isVisible(), 'a tap on the selected box opens the text editor');
       check(await editor.evaluate((el) => el === document.activeElement), 'editor has focus');
 
       // A term tapped under the editor lands even when Safari has taken the focus away first.

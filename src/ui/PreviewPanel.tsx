@@ -1,4 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Layout } from '../layout/layout';
 import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
 import { setKeepCase } from '../model/capitals';
@@ -241,6 +241,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
               width={layout.width * scale}
               height={layout.height * scale}
               viewBox={`0 0 ${layout.width} ${layout.height}`}
+              style={{ '--k': scale } as CSSProperties}
               role="img"
               aria-label={`Flowchart: ${chart.name}`}
             >

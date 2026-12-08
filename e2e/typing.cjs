@@ -185,10 +185,8 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     await page.waitForTimeout(1300);
     const gluc = await stored(page);
     const glucId = gluc.rows.flatMap((r) => r.boxes).find((b) => b.text === 'Gluc').id;
-    const onChart = page.locator(`.chart-svg [data-box="${glucId}"]`);
-    await onChart.tap();
-    await page.waitForTimeout(120);
-    await onChart.tap();
+    // Typing in the list selected it, so one tap on the chart opens it.
+    await page.locator(`.chart-svg [data-box="${glucId}"]`).tap();
     await page.waitForSelector('.inline-editor');
     await page.keyboard.press('End');
     await page.keyboard.type('ose');

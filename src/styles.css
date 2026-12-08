@@ -734,16 +734,18 @@ textarea.code {
 .hit-group {
   cursor: pointer;
 }
+/* The width that takes a tap on an arrow, the same on screen at any zoom (--k is the chart's scale). */
 .hit,
 .hit-join {
   cursor: pointer;
   pointer-events: stroke;
+  stroke-width: calc(12px / var(--k, 1));
 }
 @media (pointer: coarse) {
   /* Easier to hit with a finger. */
   .hit,
   .hit-join {
-    stroke-width: 26px;
+    stroke-width: calc(26px / var(--k, 1));
   }
 }
 .sel-box {
