@@ -12,6 +12,7 @@
  * is the sideways one between the two.
  */
 import { buildForest, indexChart, normalize, type ChartIndex } from './graph';
+import { keepRemoved } from './kept';
 import { readModifier } from './nl';
 import { addArrow, addChildBox, addUpArrow, moveBox, nextId, removeBox, updateArrow, updateBoxText } from './ops';
 import type { Arrow, ArrowKind, Box, Chart, LineStyle, Row } from './types';
@@ -206,7 +207,8 @@ function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number;
   if (!own && target.link && target.parent && !joined(target.parent, id, false)) {
     arrows.push({ id: nextId(chart, 'e'), from: target.parent, to: id, kind: 'default', label: '' });
   }
-  return normalize({ ...chart, rows, arrows });
+  // The labels of arrows it drops stay as terms.
+  return keepRemoved(chart, normalize({ ...chart, rows, arrows }));
 }
 
 /* ---------- adding ---------- */

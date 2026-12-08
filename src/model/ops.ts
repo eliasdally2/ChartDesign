@@ -1,4 +1,5 @@
 import { arrowKey, indexChart, joinOf, meetingOf, normalize, orderedParents, sideLevels } from './graph';
+import { keepRemoved } from './kept';
 import {
   APART_GAP,
   ARROW_COLORS,
@@ -194,9 +195,13 @@ function bridgeOver(chart: Chart, gone: Set<string>): Pick<Chart, 'arrows' | 'si
 
 /**
  * Removes a box and its arrows. If that empties its row, the row goes too and
- * the boxes above and below are joined up.
+ * the boxes above and below are joined up. Its texts stay as terms.
  */
 export function removeBox(chart: Chart, boxId: string): Chart {
+  return keepRemoved(chart, dropBox(chart, boxId));
+}
+
+function dropBox(chart: Chart, boxId: string): Chart {
   if (isSideBox(chart, boxId)) {
     // Boxes pointing at it now point at what it pointed at.
     const gone = chart.sideBoxes!.find((s) => s.id === boxId)!;
@@ -208,7 +213,7 @@ export function removeBox(chart: Chart, boxId: string): Chart {
     return { ...chart, sideBoxes };
   }
   const row = chart.rows.find((r) => r.boxes.some((b) => b.id === boxId));
-  if (row && row.boxes.length === 1 && chart.rows.length > 1) return removeRow(chart, chart.rows.indexOf(row));
+  if (row && row.boxes.length === 1 && chart.rows.length > 1) return dropRow(chart, chart.rows.indexOf(row));
   let rows = chart.rows.map((r) => ({ ...r, boxes: r.boxes.filter((b) => b.id !== boxId) }));
   rows = rows.filter((r) => r.boxes.length > 0);
   if (rows.length === 0) rows = [{ id: chart.rows[0]?.id ?? 'r1', boxes: [newBox(chart)] }];
@@ -228,8 +233,13 @@ const pickMeeting = (b: Meeting): Meeting => ({
 /**
  * Removes a row; the rows above and below are joined up through it. A joined
  * line into a removed box that leads on to one box moves down to that box.
+ * Its texts stay as terms.
  */
 export function removeRow(chart: Chart, rowIndex: number): Chart {
+  return keepRemoved(chart, dropRow(chart, rowIndex));
+}
+
+function dropRow(chart: Chart, rowIndex: number): Chart {
   const goneBoxes = chart.rows[rowIndex]?.boxes ?? [];
   const gone = new Set(goneBoxes.map((b) => b.id));
   let rows = chart.rows.filter((_, r) => r !== rowIndex);
@@ -455,8 +465,9 @@ export function applyArrowLook(chart: Chart, arrowId: string, kind: ArrowKind, l
   return updateArrow(chart, arrowId, { kind, line });
 }
 
+/** Removes an arrow; its label and label boxes stay as terms. */
 export function removeArrow(chart: Chart, arrowId: string): Chart {
-  return normalize({ ...chart, arrows: chart.arrows.filter((a) => a.id !== arrowId) });
+  return keepRemoved(chart, normalize({ ...chart, arrows: chart.arrows.filter((a) => a.id !== arrowId) }));
 }
 
 /**
@@ -517,11 +528,15 @@ export function setJoined(chart: Chart, boxId: string, joined: boolean): Chart {
   return setApart(chart, boxId, findBox(chart, boxId)!.apart ?? APART_GAP.start);
 }
 
+/** Removes the joined line's label; it stays as a term. */
 export function removeJoin(chart: Chart, boxId: string): Chart {
-  return mapBox(chart, boxId, (b) => {
-    const { join: _gone, ...rest } = b;
-    return rest;
-  });
+  return keepRemoved(
+    chart,
+    mapBox(chart, boxId, (b) => {
+      const { join: _gone, ...rest } = b;
+      return rest;
+    }),
+  );
 }
 
 /* ---------- label boxes ---------- */

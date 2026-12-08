@@ -6,6 +6,7 @@
  * and list other names for the same thing; the AI is given them so it uses the
  * same words, and the app uses them to spot the same thing written differently.
  */
+import { chartTexts } from './kept';
 import { boxKey, buildFreeingRows, chartToNL } from './nl';
 import { LIST_LINE, sameText } from './textList';
 import type { Chart, TermInfo } from './types';
@@ -28,17 +29,6 @@ export interface KnownTerm {
   meaning?: string;
   other?: string[];
 }
-
-/** Every text the chart uses, in reading order: boxes row by row, then labels, then label boxes. */
-function chartTexts(chart: Chart): string[] {
-  const out: string[] = [];
-  for (const r of chart.rows) for (const b of r.boxes) out.push(b.text);
-  for (const r of chart.rows) for (const b of r.boxes) if (b.join) out.push(b.join.label);
-  for (const a of chart.arrows) if (!a.hidden) out.push(a.label);
-  for (const s of chart.sideBoxes ?? []) out.push(s.text);
-  return out.map(sameText).filter(Boolean);
-}
-
 
 function infoByKey(chart: Chart): Map<string, { text: string; info: TermInfo }> {
   return new Map(Object.entries(chart.terms ?? {}).map(([text, info]) => [boxKey(text), { text, info }]));
