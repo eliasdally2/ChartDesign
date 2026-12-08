@@ -19,6 +19,7 @@ import {
   canOutdent,
   chartFromOutline,
   commitTyped,
+  dropItem,
   indentItem,
   linkTargets,
   moveItem,
@@ -856,5 +857,86 @@ describe('arrows of a box', () => {
     const x = mk([['A', 'S']], [['A', 'S', 'right']]);
     expect(ends(boxArrows(x, 'A').out)).toEqual(['kid:S']);
     expect(ends(boxArrows(x, 'S').into)).toEqual(['own:A']);
+  });
+});
+
+describe('dropItem', () => {
+  it('drops an item at the top, first', () => {
+    expect(show(dropItem(tree(), 'D', { depth: 0 }))).toEqual(['D', 'A', '  ↓B', '  ↓C']);
+  });
+
+  it('drops an item as the last sub-item of another', () => {
+    const c = updateArrow(tree(), 'A>C', { kind: 'positive' });
+    const next = dropItem(c, 'C', { after: 'D', depth: 2 });
+    expect(show(next)).toEqual(['A', '  ↓B', '    ↓D', '    ↓C']);
+    expect(arrow(next, 'A>C')).toMatchObject({ from: 'B', kind: 'positive' });
+  });
+
+  it('the same place and level changes nothing', () => {
+    expect(show(dropItem(tree(), 'C', { after: 'D', depth: 1 }))).toEqual(show(tree()));
+  });
+
+  it('the same gap one level in is the same as indent', () => {
+    expect(show(dropItem(tree(), 'C', { after: 'D', depth: 2 }))).toEqual(show(indentItem(tree(), 'C')));
+  });
+
+  it('changes nothing for a level with no parent, or a gap inside the item', () => {
+    const c = tree();
+    expect(dropItem(c, 'C', { depth: 2 })).toBe(c);
+    expect(dropItem(c, 'B', { after: 'D', depth: 2 })).toBe(c);
+    expect(dropItem(c, 'C', { after: 'A', depth: 3 })).toBe(c);
+  });
+
+  it('an item with no arrow gets a plain one', () => {
+    const x = mk([['A', 'X'], ['B']], [['A', 'B']]);
+    const next = dropItem(x, 'X', { after: 'B', depth: 1 });
+    expect(show(next)).toEqual(['A', '  ↓B', '  ↓X']);
+    expect(next.arrows.find((a) => a.from === 'A' && a.to === 'X')?.kind).toBe('default');
+  });
+
+  it('keeps its links, and a link whose boxes end up in one row goes, its label kept as a term', () => {
+    const x = updateArrow(
+      mk([['A'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D']]),
+      'C>D',
+      { label: 'Feeds' },
+    );
+    const next = dropItem(x, 'D', { after: 'C', depth: 1 });
+    expect(next.arrows.find((a) => a.id === 'C>D')).toBeUndefined();
+    expect(next.textList).toContain('Feeds');
+    expect(next.rows.flatMap((r) => r.boxes.map((b) => b.id)).sort()).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('never lands between a box and the box beside it', () => {
+    const x = mk([['A'], ['B', 'S', 'C']], [['A', 'B'], ['B', 'S', 'right'], ['A', 'C']]);
+    expect(rows(dropItem(x, 'C', { after: 'B', depth: 1 }))[1]).toEqual(['B', 'S', 'C']);
+    expect(rows(dropItem(x, 'C', { after: 'A', depth: 1 }))[1]).toEqual(['C', 'B', 'S']);
+  });
+
+  it('random drops keep every box', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const rand = rng(seed * 17 + 3);
+      const c = normalize(randomFull(seed));
+      const list = outline(c);
+      const item = list[Math.floor(rand() * list.length)];
+      const i = list.indexOf(item);
+      let end = i + 1;
+      while (end < list.length && list[end].depth > item.depth) end++;
+      const rest = [...list.slice(0, i), ...list.slice(end)];
+      const pick = rand() < 0.2 || !rest.length ? undefined : rest[Math.floor(rand() * rest.length)];
+      const depth = Math.floor(rand() * ((pick ? pick.depth + 1 : 0) + 1));
+      const next = dropItem(c, item.box.id, { after: pick?.box.id, depth });
+      const boxes = (x: Chart) => x.rows.flatMap((r) => r.boxes.map((b) => b.id)).sort();
+      expect(boxes(next), `seed ${seed}`).toEqual(boxes(c));
+      const rowOf = new Map(next.rows.flatMap((r, ri) => r.boxes.map((b) => [b.id, ri] as const)));
+      const own = list[i].arrow?.id;
+      // An arrow between the item and its new parent may merge into the one that now joins them.
+      const now = outline(next).find((it) => it.box.id === item.box.id)!.parent;
+      for (const a of c.arrows) {
+        if (a.id === own || next.arrows.some((b) => b.id === a.id)) continue;
+        if ([a.from, a.to].sort().join() === [item.box.id, now].sort().join()) continue;
+        expect(rowOf.get(a.from), `seed ${seed}: ${a.id} gone`).toBe(rowOf.get(a.to));
+      }
+      for (const a of next.arrows) if (!a.side) expect(rowOf.get(a.from), `seed ${seed}: ${a.id}`).not.toBe(rowOf.get(a.to));
+    }
   });
 });

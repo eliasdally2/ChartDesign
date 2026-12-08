@@ -407,6 +407,46 @@ export function outdentItem(input: Chart, id: string): Chart {
   return moveSubtree(c, id, { parent: p.parent, row: p.row, after: p.box.id });
 }
 
+/** Where a dragged item lands: after the item `after` in the list (none: first), at level `depth`. */
+export interface DropSpot {
+  after?: string;
+  depth: number;
+}
+
+/**
+ * Moves an item, with everything under it, to a place and level of the list
+ * without it. It hangs from the nearest item above the place that is one level
+ * up, one row lower, and takes the place among the boxes of that row; a box and
+ * the boxes beside it are never split. Unchanged where that is no place.
+ */
+export function dropItem(input: Chart, id: string, spot: DropSpot): Chart {
+  const c = context(input);
+  const i = c.at.get(id);
+  if (i === undefined || spot.depth < 0) return input;
+  let end = i + 1;
+  while (end < c.items.length && c.items[end].depth > c.items[i].depth) end++;
+  const list = [...c.items.slice(0, i), ...c.items.slice(end)];
+  const gap = spot.after === undefined ? 0 : list.findIndex((it) => it.box.id === spot.after) + 1;
+  if (spot.after !== undefined && gap === 0) return input;
+  let parent: OutlineItem | undefined;
+  for (let j = gap - 1; j >= 0 && spot.depth > 0 && !parent; j--) if (list[j].depth === spot.depth - 1) parent = list[j];
+  if (spot.depth > 0 && !parent) return input;
+  const row = parent ? parent.row + 1 : 0;
+  // The last box of that row before the gap, else the first one after it.
+  const before = list.slice(0, gap).filter((it) => it.row === row);
+  const later = list.slice(gap).find((it) => it.row === row);
+  const anchor = before.length ? before[before.length - 1].box.id : later?.box.id;
+  // Widen it to its line: the boxes of the row beside each other, without the boxes being moved.
+  const moving = new Set(c.items.slice(i, end).map((it) => it.box.id));
+  const boxes = (c.chart.rows[row]?.boxes ?? []).map((b) => b.id);
+  const joined = (a: string, b: string) => c.idx.placedBy.get(a)?.from === b || c.idx.placedBy.get(b)?.from === a;
+  let k = boxes.indexOf(anchor ?? '');
+  const step = before.length ? 1 : -1;
+  while (k >= 0 && boxes[k + step] !== undefined && !moving.has(boxes[k + step]) && joined(boxes[k], boxes[k + step])) k += step;
+  const at = k < 0 ? undefined : boxes[k];
+  return moveSubtree(c, id, { parent: parent?.box.id, row, ...(before.length ? { after: at } : { before: at }), link: true });
+}
+
 /** Moves an item before the previous item of its level (-1) or after the next (+1). */
 export function moveItem(input: Chart, id: string, dir: -1 | 1): Chart {
   return moveBox(input, id, dir);
