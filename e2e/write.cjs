@@ -244,6 +244,7 @@ const TIPS = [
   check(await toast.isVisible(), 'the notice comes again with the same move');
   await page.keyboard.type('x');
   same(await lines(page), ['A', '  ↓B', '  ↓Dx', '  ↓C'], 'typing goes on in the moved line');
+  await toast.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
   check((await toast.count()) === 0, 'and takes the notice down: its Undo was for the move only');
 
   /* ---- collapsing, and Show level ---- */
