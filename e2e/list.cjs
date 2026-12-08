@@ -215,6 +215,8 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   same(await under(page, '  Aldosterone', 2), ['    ~ Stress', '  Angiotensin'], 'a link can be removed again');
 
   /* ---- chart and list select each other ---- */
+  // A tap away first: the toolbar of the box selected in the list may cover the box above it.
+  await page.locator('.canvas-scroll').click({ position: { x: 8, y: 8 } });
   await page.locator('.chart-svg [data-box]').nth(1).click();
   const picked = await page.locator('.li.sel .li-row:not(.link) .li-text').inputValue();
   check(!!picked, `a box tapped on the chart is selected in the list (${picked})`);

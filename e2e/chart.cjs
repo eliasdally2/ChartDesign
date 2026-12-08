@@ -303,11 +303,11 @@ const typeOnChart = async (page, text) => {
     await page.getByRole('menuitemradio', { name: 'Hormones' }).tap();
     c = await stored(page);
     check(boxesOf(c).find((b) => b.id === cort).category === c.categories[0].id, '14. the toolbar puts Cortisol in Hormones');
-    await barTool('More').tap();
+    await barTool('All settings').tap();
     await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(OUT, 'chart-more.png') });
     const catSelect = page.locator('.look-panel select[aria-label="Category of the box"]');
-    check((await catSelect.isVisible()) && (await catSelect.evaluate((el) => el.selectedOptions[0].textContent)) === 'Hormones', '14. More opens its settings in the list, with Hormones as its category');
+    check((await catSelect.isVisible()) && (await catSelect.evaluate((el) => el.selectedOptions[0].textContent)) === 'Hormones', '14. All settings opens its settings in the list, with Hormones as its category');
     await page.getByRole('tab', { name: /^Style/ }).tap();
     check(await page.locator('.cat-box', { hasText: 'Cortisol' }).locator('input').isChecked(), '14. and the Style tab has Cortisol ticked in Hormones');
     await page.getByRole('tab', { name: /^List/ }).tap();

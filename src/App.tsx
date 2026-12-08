@@ -702,6 +702,7 @@ export default function App() {
             onToggleEditor={() => setEditorHidden(!editorHidden)}
             besideOpen={beside?.arrowId}
             onBeside={(arrowId, part) => openBeside(arrowId, part, false)}
+            picking={!!linking}
             onMore={(id) => {
               setSelection({ type: 'box', id });
               setTab('list');

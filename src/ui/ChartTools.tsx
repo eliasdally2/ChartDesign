@@ -344,7 +344,7 @@ export function SelectionBar({
             select(null);
           }}
         />
-        <Tool label="More" icon="more" onClick={() => onMore(id)} />
+        <Tool label="All settings" icon="more" onClick={() => onMore(id)} />
         {menu === 'category' && (
           <ColourMenu
             label="Category colour"

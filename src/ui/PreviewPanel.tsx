@@ -27,8 +27,10 @@ interface Props {
   besideOpen?: string;
   /** A tap on the flow chart beside an arrow: on one of its boxes or arrows (`part`), or anywhere in its frame. */
   onBeside?: (arrowId: string, part?: string) => void;
-  /** The toolbar's More: the box's settings in the list. */
+  /** The toolbar's All settings: the box's settings in the list. */
   onMore: (boxId: string) => void;
+  /** The list waits for a tap on the box an arrow goes to: the chart shows no tools, so none covers a box. */
+  picking?: boolean;
 }
 
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -42,7 +44,7 @@ function renderPrim(p: Prim, key: number): ReactNode {
 /** Two taps (or clicks) on the same thing within this many ms count as a double tap. */
 const DOUBLE_TAP_MS = 450;
 
-export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside, onMore }: Props) {
+export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside, onMore, picking }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const holderRef = useRef<HTMLDivElement>(null);
@@ -209,9 +211,11 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
   const editBox = editing ? layout.boxes.find((b) => b.id === editing) : undefined;
   const labelArrow = labelEdit && selArrow?.id === labelEdit ? selArrow : undefined;
   const typing = !!editBox || !!labelArrow;
-  /** The box with + buttons round it: a box of the chart's rows, selected, with nothing being typed on the chart. */
-  const plusBox = !typing && selBox && selBox.row >= 0 ? selBox : undefined;
-  const stepArrow = !typing && selArrow && canAddStep(chart, selArrow.id) ? selArrow : undefined;
+  /** The chart's tools show while nothing is typed on it and the list is not waiting for a box to be tapped. */
+  const tools = !typing && !picking;
+  /** The box with + buttons round it: a box of the chart's rows, selected. */
+  const plusBox = tools && selBox && selBox.row >= 0 ? selBox : undefined;
+  const stepArrow = tools && selArrow && canAddStep(chart, selArrow.id) ? selArrow : undefined;
   /** A new box, selected and open for typing. */
   const made = (res: { chart: Chart; boxId: string }) => {
     if (!res.boxId) return;
@@ -402,7 +406,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             )}
             {plusBox && <PlusButtons box={plusBox} scale={scale} chart={chart} onAdd={addBox} />}
             {stepArrow && <StepButton arrow={stepArrow} scale={scale} onAdd={addStep} />}
-            {!typing && (selBox || selArrow) && (
+            {tools && (selBox || selArrow) && (
               <SelectionBar
                 chart={chart}
                 layout={layout}
