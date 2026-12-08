@@ -525,6 +525,51 @@ export function removeItem(input: Chart, id: string): Chart {
   return removeBox(chart, id);
 }
 
+/** Removes an item and every item under it; their texts stay as terms. */
+export function removeBranch(input: Chart, id: string): Chart {
+  const c = context(input);
+  if (!c.at.has(id)) return input;
+  const all: string[] = [];
+  const walk = (k: string) => {
+    for (const kid of c.kids.get(k)!) walk(kid);
+    all.push(k);
+  };
+  walk(id);
+  return all.reduce((chart, k) => removeBox(chart, k), c.chart);
+}
+
+/** Whether an item with a parent and no sub-items can give way to an arrow from that parent to the box `otherId`. */
+export function canPointToBox(chart: Chart, id: string, otherId: string): boolean {
+  const c = context(chart);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it?.parent || c.kids.get(id)!.length || otherId === id || otherId === it.parent || !c.at.has(otherId)) return false;
+  return canArrow(c.chart, it.parent, otherId).ok;
+}
+
+/** Removes an item and draws its arrow, look and all, from its parent to a box already in the chart; no text becomes a term. */
+export function pointToBox(input: Chart, id: string, otherId: string): Chart {
+  if (!canPointToBox(input, id, otherId)) return input;
+  const c = context(input);
+  const it = c.items[c.at.get(id)!];
+  const parent = it.parent!;
+  const own = it.arrow && !it.arrow.hidden ? it.arrow : undefined;
+  const removed = removeBox(c.chart, id);
+  const before = new Set(removed.arrows.map((a) => a.id));
+  const linked = addLink(removed, parent, otherId);
+  const made = linked.arrows.find((a) => !before.has(a.id));
+  let chart = linked;
+  if (made && own) {
+    chart = updateArrow(linked, made.id, {
+      kind: own.kind,
+      label: own.label,
+      ...(own.line ? { line: own.line } : {}),
+      ...(own.color ? { color: own.color } : {}),
+    });
+  }
+  const { textList, ...rest } = chart;
+  return { ...rest, ...(input.textList !== undefined ? { textList: input.textList } : {}) } as Chart;
+}
+
 /* ---------- arrows ---------- */
 
 export interface ArrowLook {

@@ -32,6 +32,9 @@ import {
   pasteItems,
   placeItem,
   readTyped,
+  canPointToBox,
+  pointToBox,
+  removeBranch,
   removeItem,
   setOwnArrow,
 } from './outline';
@@ -990,5 +993,41 @@ describe('placeItem', () => {
     const flow = addSideChart(tree(), 'A>B').chart;
     expect(canPlaceItem(flow, 'B', 'left')).toBe(false);
     expect(placeItem(flow, 'B', 'left')).toBe(flow);
+  });
+});
+
+describe('removeBranch and pointToBox', () => {
+  it('removeBranch removes an item and everything under it, keeping their texts as terms', () => {
+    const next = removeBranch(tree(), 'B');
+    expect(show(next)).toEqual(['A', '  ↓C']);
+    expect(next.textList).toContain('B');
+    expect(next.textList).toContain('D');
+  });
+
+  it("pointToBox draws the parent's arrow to the other box instead", () => {
+    let x = mk([['A'], ['B', 'C'], ['X']], [['A', 'B'], ['A', 'C'], ['B', 'X']]);
+    x = updateArrow(x, 'A>C', { kind: 'negative', label: 'Blocks', line: { dash: 'dashed' } });
+    expect(canPointToBox(x, 'C', 'X')).toBe(true);
+    const next = pointToBox(x, 'C', 'X');
+    expect(next.rows.flatMap((r) => r.boxes.map((b) => b.id))).not.toContain('C');
+    const made = next.arrows.filter((a) => !x.arrows.some((o) => o.id === a.id));
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ from: 'A', to: 'X', kind: 'negative', label: 'Blocks', line: { dash: 'dashed' } });
+    expect(made[0].up).toBeFalsy();
+    expect(next.textList ?? '').toEqual(x.textList ?? '');
+  });
+
+  it('pointToBox points up at a higher box', () => {
+    const x = mk([['A', 'E'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D']]);
+    const next = pointToBox(x, 'D', 'E');
+    expect(next.arrows.some((a) => a.from === 'E' && a.to === 'B' && a.up === true)).toBe(true);
+  });
+
+  it('pointToBox does nothing where it cannot', () => {
+    const c = tree();
+    for (const [id, other] of [['D', 'C'], ['D', 'B'], ['C', 'B'], ['B', 'C'], ['A', 'D']]) {
+      expect(canPointToBox(c, id, other)).toBe(false);
+      expect(pointToBox(c, id, other)).toBe(c);
+    }
   });
 });
