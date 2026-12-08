@@ -1,6 +1,5 @@
-import { setKeepCase } from '../model/capitals';
+import { isKept, setKeepCase } from '../model/capitals';
 import { indexChart, joinOf, meetingOf, otherEnd } from '../model/graph';
-import { boxKey } from '../model/nl';
 import {
   addSideBox,
   applyStyleToAll,
@@ -101,7 +100,7 @@ export function BoxLook({ chart, apply, boxId, select }: { chart: Chart; apply: 
   const cat = chart.categories?.find((k) => k.id === box.category);
   const set = (patch: Partial<BoxStyle>) => apply((c) => updateBoxStyle(c, box.id, patch));
   const custom = Object.keys(box.style).length > 0;
-  const kept = !!chart.keepCase?.includes(boxKey(box.text));
+  const kept = isKept(chart, box.text);
   return (
     <div className="look" aria-label="Box look">
       {sideBox && (

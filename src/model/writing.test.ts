@@ -197,6 +197,12 @@ describe('writing check and capitals', () => {
     expect(checkChart(plain).filter((i) => i.rule === 'capital').length).toBe(1);
   });
 
+  it('leaves a text kept in a form with capitals inside', () => {
+    const c = emptyChart('Chart');
+    const kept: Chart = { ...updateBoxText(c, c.rows[0].boxes[0].id, 'uptake Into muscle'), keepCase: ['uptake Into muscle'] };
+    expect(checkChart(kept).filter((i) => i.rule === 'capital')).toEqual([]);
+  });
+
   it('never asks for a capital the app leaves off on purpose', () => {
     const samples = ['cAMP rises', 'pH falls', 'mRNA', 'p53 gene', 'mTORC1', 'iNOS', 'eNOS', 'siRNA', 'kDa', 'α-cells', 'β-blockers'];
     for (const t of [...samples, 'mg per dL', 'e.g. insulin', '5-HT', '+ insulin', '(stimulate) insulin']) {

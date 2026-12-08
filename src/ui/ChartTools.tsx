@@ -6,8 +6,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LaidArrow, LaidBox, Layout, Pt } from '../layout/layout';
-import { boxKey } from '../model/nl';
-import { setKeepCase } from '../model/capitals';
+import { isKept, setKeepCase } from '../model/capitals';
 import { addSideBox, findBox, isSideBox, removeArrow, removeBox, setBoxCategory, updateArrow } from '../model/ops';
 import { canAddAbove, canAddBeside, canIndent, canOutdent, indentItem, outdentItem, outline, removeItem, setOwnArrow } from '../model/outline';
 import { ARROW_PALETTE, arrowColor, type ArrowKind, type Chart } from '../model/types';
@@ -105,7 +104,7 @@ export function LabelEditor({
   text: string;
   scale: number;
   onChange: (t: string) => void;
-  onKeep: (t: string) => void;
+  onKeep: (t: string, form: string) => void;
   onDone: () => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -159,7 +158,7 @@ export function LabelEditor({
         shown={text}
         onKeep={() => {
           window.clearTimeout(closing.current);
-          onKeep(text);
+          onKeep(text, caps.typed);
           caps.forget();
           ref.current?.focus();
         }}
@@ -289,7 +288,7 @@ export function SelectionBar({
     const side = isSideBox(chart, id);
     const it = items.find((x) => x.box.id === id);
     const own = it?.arrow;
-    const kept = !!box && !!chart.keepCase?.includes(boxKey(box.text));
+    const kept = !!box && isKept(chart, box.text);
     const cat = chart.categories?.find((c) => c.id === box?.category);
     tools = (
       <>

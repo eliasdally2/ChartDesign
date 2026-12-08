@@ -709,7 +709,7 @@ function ItemRow(p: RowProps) {
           shown={it.box.text}
           className="li-under"
           onKeep={() => {
-            apply((c) => setKeepCase(c, it.box.text, true));
+            apply((c) => setKeepCase(c, it.box.text, true, caps.typed));
             caps.forget();
           }}
         />
@@ -720,7 +720,7 @@ function ItemRow(p: RowProps) {
           shown={a.label}
           className="li-under"
           onKeep={() => {
-            apply((c) => setKeepCase(c, a.label, true));
+            apply((c) => setKeepCase(c, a.label, true, labelCaps.typed));
             labelCaps.forget();
           }}
         />

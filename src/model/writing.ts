@@ -368,7 +368,7 @@ const whereKey = (w: TextWhere) => (w.type === 'title' ? 'title' : w.type === 'l
 export function checkChart(chart: Chart, ignored: ReadonlySet<string> = new Set()): WritingIssue[] {
   const out: WritingIssue[] = [];
   // A text kept as typed starts with a small letter on purpose.
-  const kept = new Set(chart.keepCase ?? []);
+  const kept = new Set((chart.keepCase ?? []).map(boxKey));
   for (const item of textItems(chart)) {
     checkText(item.text, item.kind).forEach((f, i) => {
       if (f.rule === 'capital' && kept.has(boxKey(item.text))) return;

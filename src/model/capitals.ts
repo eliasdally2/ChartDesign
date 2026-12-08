@@ -1,10 +1,10 @@
 /**
- * Capital letters. Every text that names something in the chart starts with a
- * capital letter (sentence case: only its first letter), wherever it was
- * written. A first word that starts small on purpose is left as it is (cAMP,
- * pH, α-cells, mg), as is a text the user chose to keep as typed. The first
- * word is judged once it is finished, so a name being typed is not changed
- * under the fingers.
+ * Capital letters. Every text that names something in the chart is written in
+ * one style, wherever it was written: Title Case (every word but the small
+ * ones) or sentence case (only the first word). A word that starts small on
+ * purpose is left as it is (cAMP, pH, α-cells, mg), as is a text the user
+ * chose to keep as typed, in the form it was typed in. A word is judged once
+ * it is finished, so a name being typed is not changed under the fingers.
  */
 import { boxKey } from './nl';
 import { LIST_LINE } from './textList';
@@ -172,70 +172,90 @@ export function mapChartTexts(chart: Chart, f: (text: string) => string, meaning
   return same ? chart : out;
 }
 
+/** The kept forms by key: the first of each key, as `readKeepCase` keeps them. */
+function keptForms(chart: Chart): Map<string, string> {
+  const forms = new Map<string, string>();
+  for (const k of chart.keepCase ?? []) if (boxKey(k) && !forms.has(boxKey(k))) forms.set(boxKey(k), k);
+  return forms;
+}
+
+/** Whether a text with these words is kept as typed. */
+export function isKept(chart: Chart, text: string): boolean {
+  return !!boxKey(text) && keptForms(chart).has(boxKey(text));
+}
+
 /**
- * The text with its first letter small again, when that capital is one the
- * app could have made: not an acronym or a name with capitals inside (ACTH,
- * IL-6), which start that way however they are kept.
+ * The text with the capitals of the kept form, letter by letter, and its own
+ * spaces, so a text being typed keeps the space just typed. The text as it is
+ * when its letters are not the form's.
  */
-function smallFirst(text: string): string {
-  const m = /^(\s*)(\p{Lu})(\S*)([\s\S]*)$/u.exec(text);
-  if (!m) return text;
-  const [, lead, first, restOfWord, rest] = m;
-  const word = first.toLowerCase() + restOfWord;
-  if (!/^\p{Script=Latin}/u.test(first) || keepsSmallStart(word)) return text;
-  return lead + word + rest;
+function caseLike(text: string, form: string): string {
+  const letters = [...form.replace(/\s+/g, '')];
+  let i = 0;
+  const out = [...text].map((ch) => (/\s/.test(ch) ? ch : (letters[i++] ?? ch))).join('');
+  return i === letters.length && out.toLowerCase() === text.toLowerCase() ? out : text;
 }
 
 /**
  * A kept text follows its box (or its arrow's label) when it is edited, in the
- * list, on the chart or by renaming its term: the new text is kept, and the
- * old one stops being kept once no text has it.
+ * list, on the chart or by renaming its term: the new text, as it was typed,
+ * is kept, and the old one stops being kept once no text has it. A kept text
+ * that comes back with other capitals only (an AI answer) is put back in its
+ * kept form.
  */
 export function carryKeepCase(before: Chart, after: Chart): Chart {
-  const keys = after.keepCase;
-  if (!keys?.length) return after;
+  if (!after.keepCase?.length) return after;
+  const forms = keptForms(after);
   const old = new Map<string, string>();
   for (const r of before.rows) for (const b of r.boxes) old.set(b.id, b.text);
   for (const a of before.arrows) old.set(`label:${a.id}`, a.label);
-  const moved: [string, string][] = [];
+  const moved = new Set<string>();
   const look = (id: string, text: string) => {
     const was = old.get(id);
     if (was === undefined || was === text) return;
     const from = boxKey(was);
     const to = boxKey(text);
-    if (from && to && from !== to && keys.includes(from) && !keys.includes(to)) moved.push([from, to]);
+    if (!from || !to || from === to || !forms.has(from) || forms.has(to)) return;
+    forms.set(to, text.trim());
+    moved.add(from);
   };
   for (const r of after.rows) for (const b of r.boxes) look(b.id, b.text);
   for (const a of after.arrows) look(`label:${a.id}`, a.label);
-  if (!moved.length) return after;
+  if (!moved.size) return after;
   const used = new Set<string>();
   mapChartTexts(after, (t) => (used.add(boxKey(t)), t));
-  const next = [...keys, ...moved.map(([, to]) => to).filter((to, i, all) => all.indexOf(to) === i)];
-  return { ...after, keepCase: next.filter((k) => used.has(k) || !moved.some(([from]) => from === k)) };
+  return { ...after, keepCase: [...forms].filter(([k]) => used.has(k) || !moved.has(k)).map(([, form]) => form) };
 }
 
 /**
  * The chart with every name in the style (see `styleText`), every meaning with
- * its first letter capitalized (see `sentenceCase`), and every kept text with
- * its first letter small; the same chart when nothing changes. With the chart
- * `before` the change, a kept text that was edited stays kept.
+ * its first letter capitalized (see `sentenceCase`), and every kept text in
+ * its kept form; the same chart when nothing changes. With the chart `before`
+ * the change, a kept text that was edited stays kept.
  */
 export function capitalizeChart(chart: Chart, finished: boolean, before?: Chart, style: CaseStyle = 'title'): Chart {
   const c = before ? carryKeepCase(before, chart) : chart;
-  const keep = new Set(c.keepCase ?? []);
+  const forms = keptForms(c);
+  const keys = new Set(forms.keys());
+  // A form with a capital is the text as typed; one without (or a key saved before forms were kept) takes back the style's capitals.
+  const kept = (t: string, form: string) => (/\p{Lu}/u.test(form) ? caseLike(t, form) : unstyle(t));
+  const of = (t: string, style: (t: string) => string) => {
+    const form = forms.get(boxKey(t));
+    return form === undefined ? style(t) : kept(t, form);
+  };
   return mapChartTexts(
     c,
-    (t) => (keep.has(boxKey(t)) ? smallFirst(t) : styleText(t, finished, style)),
+    (t) => of(t, (x) => styleText(x, finished, style)),
     // A meaning is prose: only its first letter, in either style, so names in it keep their capitals.
-    (t) => (keep.has(boxKey(t)) ? smallFirst(t) : sentenceCase(t, finished, keep)),
+    (t) => of(t, (x) => sentenceCase(x, finished, keys)),
   );
 }
 
-/** A saved list of texts kept as typed, keeping only strings, each once by its key. */
+/** A saved list of texts kept as typed, keeping only strings, as written, each once by its key (the first one). */
 export function readKeepCase(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const keys = [...new Set(v.filter((k): k is string => typeof k === 'string').map(boxKey).filter(Boolean))];
-  return keys.length ? keys : undefined;
+  const forms = keptForms({ keepCase: v.filter((k): k is string => typeof k === 'string') } as Chart);
+  return forms.size ? [...forms.values()] : undefined;
 }
 
 /** Whether the app capitalized what was typed: `shown` is `typed` with a capital first letter. */
@@ -244,16 +264,19 @@ export function wasCapitalized(typed: string, shown: string, style: CaseStyle): 
 }
 
 /**
- * Keeps every text with these words as typed (its first letter small again,
- * everywhere it stands), or lets the app capitalize it again.
+ * Keeps every text with these words in `form` (by default the text with the
+ * capitals a style gave it taken back), everywhere it stands, or lets the app
+ * capitalize it again.
  */
-export function setKeepCase(chart: Chart, text: string, keep: boolean): Chart {
+export function setKeepCase(chart: Chart, text: string, keep: boolean, form: string = unstyle(text)): Chart {
   const key = boxKey(text);
   if (!key) return chart;
   const had = chart.keepCase ?? [];
-  const keys = keep ? (had.includes(key) ? had : [...had, key]) : had.filter((k) => k !== key);
+  const others = had.filter((k) => boxKey(k) !== key);
+  const kept = keep ? [...others, form.trim()] : others;
+  if (!keep && kept.length === had.length) return chart;
   const { keepCase: _old, ...rest } = chart;
-  const next: Chart = keys.length ? { ...rest, keepCase: keys } : rest;
-  if (!keep) return keys === had ? chart : next;
-  return mapChartTexts(next, (t) => (boxKey(t) === key ? smallFirst(t) : t));
+  const next: Chart = kept.length ? { ...rest, keepCase: kept } : rest;
+  if (!keep) return next;
+  return mapChartTexts(next, (t) => (boxKey(t) === key ? caseLike(t, form) : t));
 }

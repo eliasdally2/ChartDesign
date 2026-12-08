@@ -418,7 +418,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                   typedOnChart.current = editBox.id;
                   apply((c) => updateBoxText(c, editBox.id, t), `text:${editBox.id}`);
                 }}
-                onKeep={(t) => apply((c) => setKeepCase(c, t, true))}
+                onKeep={(t, form) => apply((c) => setKeepCase(c, t, true, form))}
                 onDone={() => setEditing(null)}
               />
             )}
@@ -444,7 +444,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                 text={chart.arrows.find((a) => a.id === labelArrow.id)?.label ?? ''}
                 scale={scale}
                 onChange={(t) => apply((c) => updateArrow(c, labelArrow.id, { label: t }), `label:${labelArrow.id}`)}
-                onKeep={(t) => apply((c) => setKeepCase(c, t, true))}
+                onKeep={(t, form) => apply((c) => setKeepCase(c, t, true, form))}
                 onDone={() => setLabelEdit(null)}
               />
             )}
@@ -503,7 +503,7 @@ function InlineEditor(props: {
   rect: { x: number; y: number; width: number; height: number };
   padTop: number;
   onChange: (t: string) => void;
-  onKeep: (t: string) => void;
+  onKeep: (t: string, form: string) => void;
   onDone: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -577,7 +577,7 @@ function InlineEditor(props: {
         shown={props.text}
         onKeep={() => {
           window.clearTimeout(closing.current);
-          props.onKeep(props.text);
+          props.onKeep(props.text, caps.typed);
           caps.forget();
           ref.current?.focus();
         }}

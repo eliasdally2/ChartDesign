@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capitalizeChart, sentenceCase, setKeepCase, styleText, unstyle, wasCapitalized, type CaseStyle } from './capitals';
+import { capitalizeChart, isKept, readKeepCase, sentenceCase, setKeepCase, styleText, unstyle, wasCapitalized, type CaseStyle } from './capitals';
 import { emptyChart } from './ops';
 import type { Arrow, Box, Chart } from './types';
 
@@ -171,7 +171,7 @@ describe('setKeepCase', () => {
     const c: Chart = { ...emptyChart('Chart'), rows: [{ id: 'r1', boxes: [box('n1', 'ACTH'), box('n2', 'IL-6 release')] }] };
     const kept = setKeepCase(setKeepCase(c, 'ACTH', true), 'IL-6 release', true);
     expect(kept.rows[0].boxes.map((b) => b.text)).toEqual(['ACTH', 'IL-6 release']);
-    expect(kept.keepCase).toEqual(['acth', 'il-6 release']);
+    expect(kept.keepCase).toEqual(['ACTH', 'IL-6 release']);
     expect(capitalizeChart(kept, true)).toBe(kept);
   });
 });
@@ -247,5 +247,48 @@ describe('Title Case and sentence case', () => {
 
   it('tells when Title Case changed what was typed', () => {
     expect(wasCapitalized('uptake into muscle', 'Uptake into Muscle', 'title')).toBe(true);
+  });
+});
+
+describe('texts kept as typed', () => {
+  const one = (text: string, keepCase?: string[]): Chart => ({ ...emptyChart('Chart'), rows: [{ id: 'r1', boxes: [box('n1', text)] }], ...(keepCase ? { keepCase } : {}) });
+  const first = (c: Chart) => c.rows[0].boxes[0].text;
+
+  it('keeps the form that was typed, in either style', () => {
+    const kept = setKeepCase(one('Uptake into Muscle'), 'Uptake into Muscle', true, 'uptake Into muscle');
+    expect(first(kept)).toBe('uptake Into muscle');
+    for (const s of ['title', 'sentence'] as const) expect(first(capitalizeChart(kept, true, undefined, s))).toBe('uptake Into muscle');
+  });
+
+  it('keeps the text with the capitals a style gave it taken back, when no form is given', () => {
+    expect(first(setKeepCase(one('Uptake into Muscle'), 'Uptake into Muscle', true))).toBe('uptake into muscle');
+  });
+
+  it('reads a kept entry saved before as a lowercase key', () => {
+    expect(first(capitalizeChart(one('ACTH', ['acth']), true))).toBe('ACTH');
+    expect(first(capitalizeChart(one('Cortisol', ['cortisol']), true))).toBe('cortisol');
+  });
+
+  it('keeps the spaces of the text being typed, taking the capitals from the kept form', () => {
+    expect(first(capitalizeChart(one('Uptake Into Muscle ', ['uptake Into muscle']), false))).toBe('uptake Into muscle ');
+  });
+
+  it('reads the saved forms as written, the first of each key winning', () => {
+    expect(readKeepCase(['Uptake Into muscle', 'uptake into muscle', 3])).toEqual(['Uptake Into muscle']);
+  });
+
+  it('keeps a kept text as typed when it is edited into another', () => {
+    const before = one('uptake Into muscle', ['uptake Into muscle']);
+    const after = capitalizeChart(one('uptake Into fat', ['uptake Into muscle']), true, before);
+    expect(first(after)).toBe('uptake Into fat');
+    expect(isKept(after, 'uptake Into fat')).toBe(true);
+    expect(isKept(after, 'uptake Into muscle')).toBe(false);
+  });
+
+  it('puts a kept text that comes back with other capitals only back in its kept form', () => {
+    const before = one('uptake Into muscle', ['uptake Into muscle']);
+    const after = capitalizeChart(one('Uptake into Muscle', ['uptake Into muscle']), true, before);
+    expect(first(after)).toBe('uptake Into muscle');
+    expect(after.keepCase).toEqual(['uptake Into muscle']);
   });
 });

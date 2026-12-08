@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { capitalizeChart } from './capitals';
 import { buildFromNL } from './nl';
 import { addSideBox, applyArrowLook, emptyChart, sampleChart, updateBoxText, updateTextList } from './ops';
 import {
@@ -131,6 +132,13 @@ describe('renameTerm', () => {
   it('renameTerm carries keepCase to the new name', () => {
     const c = { ...fromLines('Stress → insulin resistance'), keepCase: ['insulin resistance'] };
     expect(renameTerm(c, 'insulin resistance', 'insulin sensitivity').keepCase).toEqual(['insulin sensitivity']);
+  });
+
+  it('keeps the new name of a kept term as typed', () => {
+    const c = { ...fromLines('Stress → uptake Into muscle'), keepCase: ['uptake Into muscle'] };
+    const out = renameTerm(c, 'uptake Into muscle', 'uptake Into fat');
+    expect(out.keepCase).toEqual(['uptake Into fat']);
+    expect(boxTexts(capitalizeChart(out, true, c))).toContain('uptake Into fat');
   });
 
   it('renames a box, its text-list line and its meaning; the lines are left to follow', () => {

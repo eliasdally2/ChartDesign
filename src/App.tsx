@@ -549,7 +549,7 @@ export default function App() {
             shown={chart.name}
             className="below"
             onKeep={() => {
-              apply((c) => setKeepCase(c, c.name, true));
+              apply((c) => setKeepCase(c, c.name, true, nameCaps.typed));
               nameCaps.forget();
             }}
           />
