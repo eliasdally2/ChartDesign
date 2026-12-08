@@ -53,7 +53,7 @@ export function CapsHint({
   className?: string;
   style?: CSSProperties;
 }) {
-  if (!wasCapitalized(typed, shown)) return null;
+  if (!wasCapitalized(typed, shown, 'title')) return null;
   return (
     <div className={`caps-hint ${className}`} style={style}>
       <button

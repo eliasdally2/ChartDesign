@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capitalizeChart, sentenceCase, setKeepCase, wasCapitalized } from './capitals';
+import { capitalizeChart, sentenceCase, setKeepCase, styleText, unstyle, wasCapitalized, type CaseStyle } from './capitals';
 import { emptyChart } from './ops';
 import type { Arrow, Box, Chart } from './types';
 
@@ -85,21 +85,29 @@ describe('sentenceCase', () => {
 describe('capitalizeChart', () => {
   it('capitalizes every name in the chart but not the notes', () => {
     const c = capitalizeChart(smallChart(), true);
-    expect(c.name).toBe('Insulin chart');
-    expect(c.rows.map((r) => r.boxes.map((b) => b.text))).toEqual([['Insulin resistance'], ['Glucose rises']]);
-    expect(c.rows[1].boxes[0].join?.label).toBe('Joined here');
-    expect(c.arrows.map((a) => a.label)).toEqual(['Via receptors', 'Hidden label']);
-    expect(c.arrows[0].sideChart!.rows[0].boxes[0].text).toBe('Side box');
-    expect(c.arrows[0].sideChart!.arrows[0].label).toBe('Side label');
-    expect(c.sideBoxes![0].text).toBe('Note box');
-    expect(c.textList).toBe('- Kept term\nAnother term');
-    expect(c.terms).toEqual({ 'Insulin resistance': { meaning: 'Cells respond less to insulin', other: ['Insulin insensitivity'] } });
+    expect(c.name).toBe('Insulin Chart');
+    expect(c.rows.map((r) => r.boxes.map((b) => b.text))).toEqual([['Insulin Resistance'], ['Glucose Rises']]);
+    expect(c.rows[1].boxes[0].join?.label).toBe('Joined Here');
+    expect(c.arrows.map((a) => a.label)).toEqual(['Via Receptors', 'Hidden Label']);
+    expect(c.arrows[0].sideChart!.rows[0].boxes[0].text).toBe('Side Box');
+    expect(c.arrows[0].sideChart!.arrows[0].label).toBe('Side Label');
+    expect(c.sideBoxes![0].text).toBe('Note Box');
+    expect(c.textList).toBe('- Kept Term\nAnother Term');
+    expect(c.terms).toEqual({ 'Insulin Resistance': { meaning: 'Cells respond less to insulin', other: ['Insulin Insensitivity'] } });
     expect(c.categories![0].name).toBe('Physiology');
     expect(c.notes).toBe('insulin acts on cells.');
   });
 
+  it('gives every name a capital on its first word only in sentence case', () => {
+    const c = capitalizeChart(smallChart(), true, undefined, 'sentence');
+    expect(c.name).toBe('Insulin chart');
+    expect(c.rows.map((r) => r.boxes.map((b) => b.text))).toEqual([['Insulin resistance'], ['Glucose rises']]);
+    expect(c.arrows.map((a) => a.label)).toEqual(['Via receptors', 'Hidden label']);
+    expect(c.terms).toEqual({ 'Insulin resistance': { meaning: 'Cells respond less to insulin', other: ['Insulin insensitivity'] } });
+  });
+
   it('leaves a text whose key is kept as typed, wherever it stands', () => {
-    const c = capitalizeChart({ ...smallChart(), keepCase: ['insulin resistance', 'via receptors'] }, true);
+    const c = capitalizeChart({ ...smallChart(), keepCase: ['insulin resistance', 'via receptors'] }, true, undefined, 'sentence');
     expect(c.rows[0].boxes[0].text).toBe('insulin resistance');
     expect(c.arrows[0].label).toBe('via receptors');
     expect(Object.keys(c.terms!)).toEqual(['insulin resistance']);
@@ -121,12 +129,14 @@ describe('capitalizeChart', () => {
 
 describe('wasCapitalized', () => {
   it('tells when the app put a capital on what was typed', () => {
-    expect(wasCapitalized('insulin', 'Insulin')).toBe(true);
-    expect(wasCapitalized('insulin rises', 'Insulin rises')).toBe(true);
-    expect(wasCapitalized('Insulin', 'Insulin')).toBe(false);
-    expect(wasCapitalized('insulin', 'insulin')).toBe(false);
-    expect(wasCapitalized('insulin', 'Insuline')).toBe(false);
-    expect(wasCapitalized('', '')).toBe(false);
+    expect(wasCapitalized('insulin', 'Insulin', 'sentence')).toBe(true);
+    expect(wasCapitalized('insulin rises', 'Insulin rises', 'sentence')).toBe(true);
+    expect(wasCapitalized('insulin rises', 'Insulin Rises', 'title')).toBe(true);
+    expect(wasCapitalized('insulin rises', 'Insulin rises', 'title')).toBe(false);
+    expect(wasCapitalized('Insulin', 'Insulin', 'sentence')).toBe(false);
+    expect(wasCapitalized('insulin', 'insulin', 'sentence')).toBe(false);
+    expect(wasCapitalized('insulin', 'Insuline', 'sentence')).toBe(false);
+    expect(wasCapitalized('', '', 'title')).toBe(false);
   });
 });
 
@@ -141,18 +151,20 @@ describe('setKeepCase', () => {
         ],
       },
       true,
+      undefined,
+      'sentence',
     );
 
   it('keeps every text with those words as typed, until asked to capitalize again', () => {
     const kept = setKeepCase(twice(), 'Insulin resistance', true);
-    expect(kept.rows.flatMap((r) => r.boxes.map((b) => b.text))).toEqual(['insulin resistance', 'insulin  Resistance', 'Glucose']);
+    expect(kept.rows.flatMap((r) => r.boxes.map((b) => b.text))).toEqual(['insulin resistance', 'insulin  resistance', 'Glucose']);
     expect(kept.keepCase).toEqual(['insulin resistance']);
-    expect(capitalizeChart(kept, true)).toBe(kept);
+    expect(capitalizeChart(kept, true, undefined, 'sentence')).toBe(kept);
     expect(setKeepCase(kept, 'insulin resistance', true).keepCase).toEqual(['insulin resistance']);
 
     const again = setKeepCase(kept, 'insulin resistance', false);
     expect(again.keepCase).toBeUndefined();
-    expect(capitalizeChart(again, true).rows[0].boxes[0].text).toBe('Insulin resistance');
+    expect(capitalizeChart(again, true, undefined, 'sentence').rows[0].boxes[0].text).toBe('Insulin resistance');
   });
 
   it('leaves an acronym or a name with capitals inside as it is: only a capital the app could have made goes small', () => {
@@ -161,5 +173,79 @@ describe('setKeepCase', () => {
     expect(kept.rows[0].boxes.map((b) => b.text)).toEqual(['ACTH', 'IL-6 release']);
     expect(kept.keepCase).toEqual(['acth', 'il-6 release']);
     expect(capitalizeChart(kept, true)).toBe(kept);
+  });
+});
+
+describe('Title Case and sentence case', () => {
+  const cases: [CaseStyle, string, string][] = [
+    ['title', 'uptake into muscle and fat', 'Uptake into Muscle and Fat'],
+    ['title', 'via SNS', 'Via SNS'],
+    ['title', 'Uptake Into Muscle', 'Uptake into Muscle'],
+    ['title', 'the liver', 'The Liver'],
+    ['title', 'insulin-dependent uptake', 'Insulin-dependent Uptake'],
+    ['title', 'glucose-6-phosphate', 'Glucose-6-phosphate'],
+    ['title', 'pH falls', 'pH Falls'],
+    ['title', 'cAMP rises', 'cAMP Rises'],
+    ['title', '5 mg dose', '5 mg Dose'],
+    ['title', 'ACTH release', 'ACTH Release'],
+    ['title', 'IL-6 and TNF-α', 'IL-6 and TNF-α'],
+    ['title', 'H₁ receptor', 'H₁ Receptor'],
+    ['title', 'α-cells release glucagon', 'α-cells Release Glucagon'],
+    ['title', 'vitamin A deficiency', 'Vitamin A Deficiency'],
+    ['title', "cushing's disease", "Cushing's Disease"],
+    ['title', 'Na+/K+ pump', 'Na+/K+ Pump'],
+    ['title', '(via SNS) uptake', '(Via SNS) Uptake'],
+    ['title', 'insulin\nrelease into blood', 'Insulin\nRelease into Blood'],
+    ['title', 'AND gate', 'AND Gate'],
+    ['title', 'insulin rises. the liver responds', 'Insulin Rises. The Liver Responds'],
+    ['sentence', 'Insulin rises. The Liver responds', 'Insulin rises. The liver responds'],
+    ['sentence', 'Uptake into Muscle and Fat', 'Uptake into muscle and fat'],
+    ['sentence', 'Insulin Receptor', 'Insulin receptor'],
+    ['sentence', 'Krebs Cycle', 'Krebs cycle'],
+    ['sentence', 'Release Of ACTH', 'Release of ACTH'],
+    ['sentence', 'Na Channel Opens', 'Na channel opens'],
+    ['sentence', 'Uptake In Muscle', 'Uptake in muscle'],
+    ['sentence', 'Vitamin A Deficiency', 'Vitamin A deficiency'],
+    ['sentence', 'Insulin-Dependent Uptake', 'Insulin-dependent uptake'],
+    ['sentence', 'pH Falls', 'pH falls'],
+    ['sentence', "Cushing's Disease", "Cushing's disease"],
+  ];
+  for (const [style, input, output] of cases) {
+    it(`${style}: ${JSON.stringify(input)} → ${JSON.stringify(output)}`, () => {
+      expect(styleText(input, true, style)).toBe(output);
+    });
+  }
+
+  it('leaves the word being typed alone', () => {
+    expect(styleText('uptake mus', false, 'title')).toBe('Uptake mus');
+  });
+
+  it('brings names, abbreviations and letters back unchanged after switching back and forth', () => {
+    expect(styleText(styleText('Krebs Cycle Rate', true, 'sentence'), true, 'title')).toBe('Krebs Cycle Rate');
+    expect(styleText(styleText('Vitamin A Deficiency', true, 'sentence'), true, 'title')).toBe('Vitamin A Deficiency');
+  });
+
+  it('takes back the capitals a style could have made', () => {
+    expect(unstyle('Uptake into Muscle')).toBe('uptake into muscle');
+    expect(unstyle('ACTH Release')).toBe('ACTH release');
+    expect(unstyle('Krebs Cycle')).toBe('Krebs cycle');
+  });
+
+  it('styles a chart in Title Case by default, and a meaning only at its first letter, in either style', () => {
+    const c: Chart = {
+      ...emptyChart('Chart'),
+      rows: [{ id: 'r1', boxes: [box('n1', 'uptake into muscle')] }],
+      terms: { Insulin: { meaning: 'the hormone that lowers blood glucose' }, Insulin2: { meaning: 'Discovered by Banting and Best' } },
+    };
+    const title = capitalizeChart(c, true);
+    expect(title.rows[0].boxes[0].text).toBe('Uptake into Muscle');
+    expect(title.terms!.Insulin.meaning).toBe('The hormone that lowers blood glucose');
+    const sentence = capitalizeChart(c, true, undefined, 'sentence');
+    expect(sentence.terms!.Insulin.meaning).toBe('The hormone that lowers blood glucose');
+    expect(sentence.terms!.Insulin2.meaning).toBe('Discovered by Banting and Best');
+  });
+
+  it('tells when Title Case changed what was typed', () => {
+    expect(wasCapitalized('uptake into muscle', 'Uptake into Muscle', 'title')).toBe(true);
   });
 });
