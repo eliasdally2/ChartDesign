@@ -319,6 +319,179 @@ const TIPS = [
   await page.keyboard.type('A');
   check((await page.locator('.write .term-box').count()) === 0, 'a line with sub-items is not offered one');
 
+  /* ---- the item's panel: arrows out and in ---- */
+  await startWithSample(page, WRITE_TAB);
+  const opener = (start) => page.getByRole('button', { name: new RegExp(`^Arrows and settings of “${start}`) });
+  /** The line of Pancreatic β-cells release insulin, by its text as its field names it: cut at 30 characters. */
+  const INS = 'Pancreatic β-cells release in…';
+  const panel = page.locator('.write .ip');
+  /** The rows of a part of the open panel ('out' or 'into'), as their "→ box" or "← box". */
+  const ends = (part) => panel.locator(`[data-part="${part}"] .ar-end`).evaluateAll((els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+  const signOf = (text) => line(page, text).locator('.wl-row > .wl-sign').textContent();
+  /** An arrow as the chart saved it (a moment after a change). */
+  const kindOf = async (id) => {
+    await page.waitForTimeout(450);
+    return (await stored(page)).arrows.find((a) => a.id === id);
+  };
+  const textField = () => page.evaluate(() => !!document.activeElement?.matches('input, textarea, select, [contenteditable="true"]'));
+  await opener('Pancreatic').tap();
+  check((await opener('Pancreatic').getAttribute('aria-expanded')) === 'true', '⌄ opens the item’s panel');
+  check(
+    await line(page, INS).getByRole('group', { name: /^Settings of “Pancreatic β-cells release/ }).isVisible(),
+    'a panel named after the item, under its line',
+  );
+  check(!(await textField()), 'opening it brings up no keyboard: no text field has the focus');
+  same(
+    await panel.getByRole('heading').allTextContents(),
+    ['Arrows out of “Pancreatic β-cells release in…”', 'Arrows into “Pancreatic β-cells release in…”'],
+    'it lists the arrows out of the box, then those into it',
+  );
+  same(await ends('out'), ['→ Glucose uptake into muscle and fat', '→ Hepatic glucose output'], 'out: to its sub-items');
+  same(await ends('into'), ['← High blood glucose'], 'into: from the line above');
+  check((await panel.getByRole('button', { name: 'Done' }).count()) === 1, 'it has Done');
+  await opener('Blood glucose falls').tap();
+  check((await opener('Pancreatic').getAttribute('aria-expanded')) === 'false', 'opening another panel closes the first');
+  same(await panel.count(), 1, 'one panel is open at a time');
+  same(await ends('out'), [], 'Blood glucose falls has no arrow out');
+  same(await ends('into'), ['← Glucose uptake into muscle and fat', '← Hepatic glucose output'], 'into it: from the line above first, then from another box');
+  await opener('Blood glucose falls').tap();
+  check((await panel.count()) === 0 && (await opener('Blood glucose falls').getAttribute('aria-expanded')) === 'false', '⌃ closes it');
+
+  /* ---- an arrow's type ---- */
+  await opener('Pancreatic').tap();
+  const typeFrom = (name) => panel.getByRole('combobox', { name: `Type of the arrow from “${name}”` });
+  same(
+    await typeFrom('High blood glucose').locator('option').allTextContents(),
+    ['↓ Plain', '⊕ Stimulates', '⊖ Inhibits', '· No arrow'],
+    'the type is the iPad’s own picker: Plain, Stimulates, Inhibits, No arrow',
+  );
+  const red = () => page.locator('.chart-svg [stroke="#d1242f"]').count();
+  const redBefore = await red();
+  await typeFrom('High blood glucose').selectOption({ label: '⊖ Inhibits' });
+  same(await signOf(INS), '⊖', '⊖ Inhibits on the arrow into the box turns its line’s sign to ⊖');
+  await page.waitForTimeout(300);
+  check((await kindOf('e1')).kind === 'negative' && (await red()) > redBefore, 'and the chart draws the arrow red');
+  await typeFrom('High blood glucose').selectOption({ label: '· No arrow' });
+  same(await signOf(INS), '·', '· No arrow gives ·');
+  check((await panel.getByRole('switch').count()) === 2, 'an arrow not drawn has no Label switch');
+  await typeFrom('High blood glucose').selectOption({ label: '↓ Plain' });
+  same(await signOf(INS), '↓', '↓ Plain draws it again');
+
+  /* ---- its label ---- */
+  const rowFrom = (name) => panel.getByRole('group', { name: `Arrow from “${name}”` });
+  const labelSwitch = rowFrom('High blood glucose').getByRole('switch', { name: 'Label' });
+  check((await labelSwitch.getAttribute('aria-checked')) === 'false', 'an arrow with no label has its Label switch off');
+  await labelSwitch.tap();
+  check((await labelSwitch.getAttribute('aria-checked')) === 'true', 'Label turns on');
+  same(
+    await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+    'Label of the arrow from “High blood glucose”',
+    'with its field ready to type in',
+  );
+  await page.keyboard.type('Raises');
+  const lineLabel = line(page, INS).locator('.wl-label');
+  same(
+    await lineLabel.evaluate((el) => [el.textContent, getComputedStyle(el).fontStyle, getComputedStyle(el).color]),
+    ['Raises', 'italic', 'rgb(104, 114, 128)'],
+    'the label shows on the line in grey italics',
+  );
+  await page.waitForTimeout(300);
+  check((await page.locator('.chart-svg text', { hasText: 'Raises' }).count()) > 0, 'and on the chart');
+  await labelSwitch.tap();
+  check((await labelSwitch.getAttribute('aria-checked')) === 'false', 'Label turns off');
+  check((await lineLabel.count()) === 0 && (await kindOf('e1')).label === '', 'which takes the label away');
+  await page.waitForTimeout(300);
+  check((await page.locator('.chart-svg text', { hasText: 'Raises' }).count()) === 0, 'from the chart too');
+  await labelSwitch.tap();
+  await page.keyboard.type('Rai');
+  const chip = panel.locator('.term-chip', { hasText: 'Raises' });
+  check((await chip.count()) === 1, 'Raises is offered while typing a label again');
+  await chip.tap();
+  same((await kindOf('e1')).label, 'Raises', 'and tapping it gives the label');
+
+  /* ---- ⋯: the rarer settings ---- */
+  const moreFrom = panel.getByRole('button', { name: 'More for the arrow from “High blood glucose”' });
+  check((await moreFrom.getAttribute('aria-expanded')) === 'false', '⋯ starts closed');
+  await moreFrom.tap();
+  check((await moreFrom.getAttribute('aria-expanded')) === 'true', 'and opens under its row');
+  const dashes = () => page.locator('.chart-svg [stroke-dasharray]').count();
+  const dashBefore = await dashes();
+  await panel.getByRole('radio', { name: 'Dashed line' }).tap();
+  await page.waitForTimeout(300);
+  check((await kindOf('e1')).line?.dash === 'dashed' && (await dashes()) > dashBefore, '⋯ → Dashed makes the chart’s line dashed');
+  const tooSmall = await page.evaluate(() =>
+    [...document.querySelectorAll('.write .ip button, .write .ip select, .write .ip input')]
+      .filter((b) => b.offsetParent !== null)
+      .map((b) => ({ name: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect() }))
+      .filter(({ r }) => r.width < 44 - 0.5 || r.height < 44 - 0.5)
+      .map(({ name, r }) => `${name} ${Math.round(r.width)}×${Math.round(r.height)}`),
+  );
+  same(tooSmall, [], 'every button, picker and field of the panel is at least 44 × 44');
+  await page.screenshot({ path: path.join(OUT, 'write-panel.png') });
+  await opener('High blood glucose').tap();
+  same(await ends('out'), ['→ Pancreatic β-cells release insulin'], 'the arrow is out of High blood glucose');
+  await panel.getByRole('button', { name: 'More for the arrow to “Pancreatic β-cells release insulin”' }).tap();
+  check((await panel.getByRole('radio', { name: 'Away from “High blood glucose”' }).getAttribute('aria-checked')) === 'true', 'it points away from it');
+  await panel.getByRole('radio', { name: 'Toward “High blood glucose”' }).tap();
+  same(await signOf(INS), '↑', 'Points → Toward turns the sign to ↑');
+  same([await ends('out'), await ends('into')], [[], ['← Pancreatic β-cells release insulin']], 'and lists the arrow as into High blood glucose');
+
+  /* ---- a box on an arrow, and an extra arrow removed ---- */
+  await startWithSample(page, WRITE_TAB);
+  await opener('Pancreatic').tap();
+  await panel.getByRole('button', { name: 'More for the arrow to “Hepatic glucose output”' }).tap();
+  await panel.getByRole('button', { name: '+ Put a box on this arrow' }).tap();
+  same(
+    await lines(page),
+    [
+      'High blood glucose',
+      '  ↓Pancreatic β-cells release insulin',
+      '    ⊕Glucose uptake into muscle and fat',
+      '    ⊖',
+      '      ↓Hepatic glucose output',
+      '        ↓Blood glucose falls',
+    ],
+    '+ Put a box on this arrow adds a line between the two (Blood glucose falls goes a row down, under Hepatic glucose output)',
+  );
+  const made = await page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id));
+  check(made.length === 1 && made[0] === (await focusedLine(page)) && !['n2', 'n4'].includes(made[0]), 'the new box is selected, with the cursor in it');
+  await startWithSample(page, WRITE_TAB);
+  same(await alsoTo(page), ['→ also to Blood glucose falls'], 'Hepatic glucose output has another arrow');
+  await opener('Hepatic glucose output').tap();
+  const typeTo = panel.getByRole('combobox', { name: 'Type of the arrow to “Blood glucose falls”' });
+  same(
+    await typeTo.locator('option').allTextContents(),
+    ['↓ Plain', '⊕ Stimulates', '⊖ Inhibits', '× Remove'],
+    'an arrow to another box has × Remove instead of No arrow',
+  );
+  await typeTo.selectOption({ label: '× Remove' });
+  same(await alsoTo(page), [], '× Remove takes the arrow away, and its → also to line');
+  same(await ends('out'), [], 'and its row');
+  check((await kindOf('e5')) === undefined, 'the chart has the arrow no more');
+  check((await page.locator('.toast').count()) === 0, 'with no notice: Remove says what it does');
+
+  /* ---- the joined line ---- */
+  const JOINED = { ...SAMPLE, rows: SAMPLE.rows.map((r) => ({ ...r, boxes: r.boxes.map((b) => (b.id === 'n5' ? { ...b, joined: true } : b)) })) };
+  await startWithSample(page, WRITE_TAB, JOINED);
+  await opener('Blood glucose falls').tap();
+  await panel.getByRole('button', { name: 'More for the arrow from “Hepatic glucose output”' }).tap();
+  await panel.getByRole('button', { name: 'Label the joined line…' }).tap();
+  await panel.getByRole('textbox', { name: 'Joined line label' }).fill('Both lower it');
+  await page.waitForTimeout(300);
+  check((await page.locator('.chart-svg text', { hasText: 'Both lower it' }).count()) > 0, '⋯ → Label the joined line… labels the line two arrows share');
+  await startWithSample(page, WRITE_TAB);
+
+  /* ---- a label tapped on a line ---- */
+  await page.getByRole('button', { name: 'Label “GLUT4 translocation”: change it' }).tap();
+  check((await opener('Glucose uptake').getAttribute('aria-expanded')) === 'true', 'tapping a line’s label opens its panel');
+  same(
+    await page.evaluate(() => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.value]),
+    ['Label of the arrow from “Pancreatic β-cells release insulin”', 'GLUT4 translocation'],
+    'with that label’s field ready to type in',
+  );
+  await panel.getByRole('button', { name: 'Done' }).tap();
+  check((await panel.count()) === 0, 'Done closes the panel');
+
   same(errors, [], 'no errors in the console');
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

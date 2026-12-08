@@ -21,6 +21,7 @@ import { SideChartOpener } from '../arrowParts';
 import { boxCaption, Icon, type Linking, type Selection } from '../controls';
 import type { Apply } from '../history';
 import { levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
+import { ItemPanel } from './ItemPanel';
 import { WriteLine, type Pick } from './WriteLine';
 
 export interface WriteProps {
@@ -264,6 +265,23 @@ export function WritePanel(p: WriteProps) {
                   open={panel?.id === id}
                   onOpen={() => openPanel(id, panel?.id === id ? null : { id })}
                   onLabel={() => openPanel(id, { id, label: it.arrow?.id })}
+                  panel={
+                    panel?.id === id && (
+                      <ItemPanel
+                        chart={chart}
+                        apply={apply}
+                        select={select}
+                        it={it}
+                        open={panel}
+                        onClose={() => setPanel(null)}
+                        change={(fn) => act(id, fn)}
+                        onCreated={(res) => {
+                          created(res);
+                          tell(chart, res.chart);
+                        }}
+                      />
+                    )
+                  }
                   onEnter={() => enter(it)}
                   onBackEmpty={() => remove(it)}
                   onLevel={(d) => level(id, d)}

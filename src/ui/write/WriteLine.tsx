@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { setKeepCase } from '../../model/capitals';
 import { updateBoxText } from '../../model/ops';
 import { canIndent, canOutdent, canPointToBox, commitTyped, pointToBox, type OutlineItem } from '../../model/outline';
@@ -47,6 +47,8 @@ export interface LineProps {
   onOpen: () => void;
   /** The label was tapped: the panel opens at it. */
   onLabel: () => void;
+  /** Its panel, while open: shown under the line. */
+  panel?: ReactNode;
   onEnter: () => void;
   onBackEmpty: () => void;
   onLevel: (d: -1 | 1) => void;
@@ -343,6 +345,7 @@ export function WriteLine(p: LineProps) {
           </button>
         </div>
       )}
+      {p.panel}
     </div>
   );
 }

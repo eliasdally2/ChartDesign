@@ -2210,6 +2210,170 @@ textarea.wl-text:focus {
 .write-tips li + li {
   margin-top: 6px;
 }
+/* An item's panel (⌄), under its line: its arrows out and in. Everything in it is a size for a finger. */
+.ip {
+  /* Over the level guides, which a deep line's panel can reach across. */
+  position: relative;
+  z-index: 2;
+  margin: 2px 4px 10px min(calc(44px + var(--d) * var(--step)), 18cqw);
+  padding: 4px 10px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.ip:focus {
+  outline: none;
+}
+.ip button,
+.ip select,
+.ip input {
+  min-height: 44px;
+}
+.ip button {
+  min-width: 44px;
+}
+.ip .swatch {
+  width: 44px;
+  height: 44px;
+}
+.ip-h {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ip-none {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.ip-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.ip-foot button {
+  padding: 0 18px;
+}
+/* One arrow: the box at its other end, its type, Label and ⋯. */
+.ar {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.ar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ar-end {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.ar-way {
+  color: var(--muted);
+  font-weight: 700;
+}
+select.ar-type {
+  height: 44px;
+  padding: 0 8px;
+  font-size: 15px;
+}
+.ar-switch {
+  gap: 8px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.ar-track {
+  position: relative;
+  width: 36px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--border-strong);
+  transition: background 0.15s;
+}
+.ar-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.25);
+  transition: transform 0.15s;
+}
+.ar-switch[aria-checked='true'] .ar-track {
+  background: var(--accent);
+}
+.ar-switch[aria-checked='true'] .ar-knob {
+  transform: translateX(14px);
+}
+.ar-dots {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+  font-size: 20px;
+  color: var(--muted);
+}
+.ar-dots.on {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+input.ar-label {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 15px;
+  font-style: italic;
+}
+.ar-under {
+  margin-top: 4px;
+}
+/* ⋯: the arrow's rarer settings, under its row. */
+.ar-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.ar-more .seg button {
+  gap: 4px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+/* Away from / Toward: one above the other, as each names a box. */
+.seg.ar-points {
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+.seg.ar-points button {
+  justify-content: flex-start;
+  min-width: 0;
+  height: auto;
+  padding: 6px 12px;
+  white-space: normal;
+  text-align: left;
+}
+.seg.ar-points button + button {
+  border-left: none;
+  border-top: 1px solid var(--border-strong);
+}
+.ar-more .seg button.on,
+.ar-more .toggle.on {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
 
 /* An arrow's settings, under its item. */
 .arrow-card {

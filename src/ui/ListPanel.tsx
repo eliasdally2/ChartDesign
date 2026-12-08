@@ -27,9 +27,9 @@ import {
 } from '../model/outline';
 import { isSampleText } from '../model/presets';
 import { duplicateTexts, joinSameText } from '../model/terms';
-import { ARROW_COLORS, ARROW_PALETTE, arrowColor, type Arrow, type ArrowKind, type Box, type Chart } from '../model/types';
+import { ARROW_COLORS, arrowColor, type Arrow, type ArrowKind, type Box, type Chart } from '../model/types';
 import { arrowWords, isThick, keepFocus, pointing } from './arrowWords';
-import { BesideRow, DASHES, NoteBoxes, SideChartOpener } from './arrowParts';
+import { BesideRow, ColourRow, LineRow, NoteBoxes, SideChartOpener } from './arrowParts';
 import { CapsHint, useCapsField } from './CapsHint';
 import { ArrowMark, boxCaption, Icon, usePopup, type IconName, type Selection } from './controls';
 import type { Apply } from './history';
@@ -853,7 +853,6 @@ function ArrowCard({
   const set = (patch: Parameters<typeof updateArrow>[2]) => arrow && apply((c) => updateArrow(c, arrow.id, patch));
   const head = arrow ? (arrow.up ? arrow.from : arrow.to) : undefined;
   const joined = !!arrow && !!head && !!joinOf(idx, head)?.arrows.some((x) => x.id === arrow.id);
-  const color = arrow ? arrowColor(arrow) : ARROW_COLORS.default;
   const kinds: { kind: ArrowKind; text: string; title: string }[] = [
     { kind: 'default', text: 'Plain', title: 'A plain black arrow' },
     { kind: 'positive', text: 'Stimulates', title: 'Green arrow with ⊕' },
@@ -907,57 +906,8 @@ function ArrowCard({
               ))}
             </div>
           </div>
-          <div className="ac-row">
-            <span className="ac-name">Line</span>
-            <div className="seg" role="radiogroup" aria-label="Line pattern">
-              {DASHES.map((d) => (
-                <button
-                  key={d.title}
-                  type="button"
-                  role="radio"
-                  aria-checked={arrow.line?.dash === d.dash}
-                  className={arrow.line?.dash === d.dash ? 'on' : ''}
-                  title={d.title}
-                  aria-label={d.title}
-                  onClick={() => set({ line: { ...arrow.line, dash: d.dash } })}
-                >
-                  <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden>
-                    <line x1="2" y1="5" x2="24" y2="5" stroke={color} strokeWidth="2" strokeDasharray={d.da} strokeLinecap={d.dash === 'dotted' ? 'round' : 'butt'} />
-                  </svg>
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className={`toggle${isThick(arrow) ? ' on' : ''}`}
-              aria-pressed={isThick(arrow)}
-              title="A thicker line, for a main pathway or a strong effect"
-              onClick={() => set({ line: { ...arrow.line, width: isThick(arrow) ? undefined : 2.6 } })}
-            >
-              <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden>
-                <line x1="2" y1="5" x2="18" y2="5" stroke={color} strokeWidth="4" />
-              </svg>
-              Thick
-            </button>
-          </div>
-          <div className="ac-row">
-            <span className="ac-name">Colour</span>
-            <div className="swatches" role="radiogroup" aria-label="Arrow colour">
-              {ARROW_PALETTE.map((c) => (
-                <button
-                  key={c.color}
-                  type="button"
-                  role="radio"
-                  aria-checked={color === c.color}
-                  aria-label={c.name}
-                  title={c.name}
-                  className={`swatch${color === c.color ? ' on' : ''}`}
-                  style={{ background: c.color }}
-                  onClick={() => set({ color: c.color })}
-                />
-              ))}
-            </div>
-          </div>
+          <LineRow arrow={arrow} set={set} />
+          <ColourRow arrow={arrow} set={set} />
           {/* A sideways arrow has its label between its two boxes: no room for note boxes there. */}
           {!arrow.side && <NoteBoxes chart={chart} apply={apply} select={select} arrow={arrow} />}
           {!arrow.side && openSideChart && <BesideRow chart={chart} apply={apply} arrow={arrow} open={openSideChart} />}
