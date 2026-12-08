@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { setKeepCase } from '../model/capitals';
 import { indexChart, joinOf } from '../model/graph';
 import type { Marks } from '../model/marks';
 import { boxKey } from '../model/nl';
-import { addSideBox, canMoveBox, removeArrow, removeBox, sideTree, updateArrow, updateBoxText } from '../model/ops';
+import { canMoveBox, removeArrow, updateArrow, updateBoxText } from '../model/ops';
 import {
   addBesideItem,
   addChildItem,
@@ -26,9 +26,10 @@ import {
   type Side,
 } from '../model/outline';
 import { isSampleText } from '../model/presets';
-import { addSideChart, removeSideChart } from '../model/sideChart';
 import { duplicateTexts, joinSameText } from '../model/terms';
-import { ARROW_COLORS, ARROW_PALETTE, arrowColor, LINE_WIDTH, type Arrow, type ArrowKind, type Box, type Chart, type LineDash } from '../model/types';
+import { ARROW_COLORS, ARROW_PALETTE, arrowColor, type Arrow, type ArrowKind, type Box, type Chart } from '../model/types';
+import { arrowWords, isThick, keepFocus, pointing } from './arrowWords';
+import { BesideRow, DASHES, NoteBoxes, SideChartOpener } from './arrowParts';
 import { CapsHint, useCapsField } from './CapsHint';
 import { ArrowMark, boxCaption, Icon, usePopup, type IconName, type Selection } from './controls';
 import type { Apply } from './history';
@@ -56,27 +57,6 @@ interface Props {
   /** What the AI's last answer changed: rows with those boxes or arrows are marked. */
   marks?: Marks;
 }
-
-/** How an arrow card opens the flow chart beside its arrow. */
-const SideChartOpener = createContext<((arrowId: string, boxId?: string) => void) | undefined>(undefined);
-
-/** Keeps the focus, and the iPad keyboard, in the field being typed in while a button is tapped. */
-const keepFocus = (e: React.SyntheticEvent) => e.preventDefault();
-
-const KIND_WORDS: Record<ArrowKind, string> = { default: 'plain', positive: 'stimulates', negative: 'inhibits' };
-
-/** The way an arrow points on the chart; sideways for one between a box and the box beside it. */
-const pointing = (a: Arrow): 'down' | 'up' | 'left' | 'right' => (a.side ? ((a.side === 'right') !== !!a.up ? 'right' : 'left') : a.up ? 'up' : 'down');
-
-function arrowWords(a: Arrow | undefined): string {
-  if (!a || a.hidden) return 'No arrow';
-  const parts = [a.side ? `Arrow to the ${pointing(a)}` : a.up ? 'Arrow up' : 'Arrow down'];
-  if (a.kind !== 'default') parts.push(KIND_WORDS[a.kind]);
-  if (a.line?.dash) parts.push(a.line.dash);
-  return parts.join(', ');
-}
-
-const isThick = (a: Arrow) => (a.line?.width ?? LINE_WIDTH) > LINE_WIDTH + 0.01;
 
 /** The colour an item or link row shows: its arrow's, when that is not plain black. */
 function rowLook(a: Arrow | undefined): { style?: CSSProperties; cls: string } {
@@ -817,53 +797,7 @@ function LinkRow({
   );
 }
 
-/** Makes, opens or takes away the flow chart beside an arrow. */
-function BesideRow({ chart, apply, arrow, open }: { chart: Chart; apply: Apply; arrow: Arrow; open: (arrowId: string, boxId?: string) => void }) {
-  const n = arrow.sideChart?.rows.reduce((k, r) => k + r.boxes.length, 0) ?? 0;
-  return (
-    <div className="ac-row beside">
-      <span className="ac-name">Beside</span>
-      {arrow.sideChart ? (
-        <>
-          <button type="button" className="small" title="Change the flow chart beside this arrow" onClick={() => open(arrow.id)}>
-            <Icon name="pen" /> Flow chart beside it ({n} box{n === 1 ? '' : 'es'})
-          </button>
-          <button
-            type="button"
-            className="ghost icon danger"
-            title="Remove the flow chart beside this arrow"
-            aria-label="Remove the flow chart beside this arrow"
-            onClick={() => apply((c) => removeSideChart(c, arrow.id))}
-          >
-            <Icon name="trash" />
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="ghost small"
-          title="A small flow chart of its own, in a frame beside this arrow's label; its boxes can point into this chart"
-          onClick={() => {
-            const res = addSideChart(chart, arrow.id);
-            if (!res.boxId) return;
-            apply(() => res.chart);
-            open(arrow.id, res.boxId);
-          }}
-        >
-          <Icon name="plus" /> Flow chart beside this arrow
-        </button>
-      )}
-    </div>
-  );
-}
-
 /* ---------- an arrow's settings ---------- */
-
-const DASHES: { dash: LineDash | undefined; title: string; da?: string }[] = [
-  { dash: undefined, title: 'Solid line' },
-  { dash: 'dashed', title: 'Dashed line', da: '5 3' },
-  { dash: 'dotted', title: 'Dotted line', da: '0.1 4' },
-];
 
 function ArrowCard({
   chart,
@@ -919,7 +853,6 @@ function ArrowCard({
   const set = (patch: Parameters<typeof updateArrow>[2]) => arrow && apply((c) => updateArrow(c, arrow.id, patch));
   const head = arrow ? (arrow.up ? arrow.from : arrow.to) : undefined;
   const joined = !!arrow && !!head && !!joinOf(idx, head)?.arrows.some((x) => x.id === arrow.id);
-  const notes = arrow ? sideTree(chart, arrow.id) : [];
   const color = arrow ? arrowColor(arrow) : ARROW_COLORS.default;
   const kinds: { kind: ArrowKind; text: string; title: string }[] = [
     { kind: 'default', text: 'Plain', title: 'A plain black arrow' },
@@ -1026,37 +959,7 @@ function ArrowCard({
             </div>
           </div>
           {/* A sideways arrow has its label between its two boxes: no room for note boxes there. */}
-          {!arrow.side && <div className="ac-row notes">
-            <span className="ac-name">Notes</span>
-            <div className="ac-notes">
-              {notes.map((n) => (
-                <div key={n.box.id} className="ac-note" style={{ marginLeft: n.depth * 14 }}>
-                  <input
-                    value={n.box.text}
-                    data-spot={`side:${n.box.id}`}
-                    placeholder="Text of the note box"
-                    aria-label="Text of the note box beside the label"
-                    onFocus={() => select({ type: 'box', id: n.box.id })}
-                    onChange={(e) => apply((c) => updateBoxText(c, n.box.id, e.target.value), `text:${n.box.id}`)}
-                  />
-                  <button type="button" className="ghost icon danger" title="Remove this note box" aria-label="Remove this note box" onClick={() => apply((c) => removeBox(c, n.box.id))}>
-                    <Icon name="x" />
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="ghost small"
-                title="A small box beside this arrow's label, with a short arrow pointing at it"
-                onClick={() => {
-                  const res = addSideBox(chart, arrow.id);
-                  if (res.boxId) apply(() => res.chart);
-                }}
-              >
-                <Icon name="plus" /> Note box beside the label
-              </button>
-            </div>
-          </div>}
+          {!arrow.side && <NoteBoxes chart={chart} apply={apply} select={select} arrow={arrow} />}
           {!arrow.side && openSideChart && <BesideRow chart={chart} apply={apply} arrow={arrow} open={openSideChart} />}
         </>
       ) : (
