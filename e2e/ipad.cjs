@@ -211,15 +211,18 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 700 } });
       check((await page.locator('.menu-list').count()) === 0, 'a menu closes on a tap outside it');
 
-      // The other views are a tap away under More, and the Write tab leads back to the list.
+      // The other views are a tap away under More, and their back button leads back to the list.
       await page.getByRole('button', { name: 'More' }).tap();
       const more = page.locator('.menu-list');
       const mb = await more.boundingBox();
       check(!!mb && mb.x >= 0 && mb.x + mb.width <= 820, 'the More menu is on screen');
       await more.getByRole('menuitem', { name: /Check the writing/ }).tap();
       check(await page.locator('.writing-panel').isVisible(), 'Check the writing opens by touch');
+      // The back button still goes to the List tab (Task 18 sends it to Write).
+      await page.locator('.view-head').getByRole('button', { name: 'List' }).tap();
+      check((await page.locator('.writing-panel').count()) === 0 && (await page.locator('.list').isVisible()), 'and its back button leads back to the list');
       await page.getByRole('tab', { name: 'Write' }).tap();
-      check(await page.locator('.write').isVisible(), 'and back to the list');
+      check(await page.locator('.write').isVisible(), 'and the Write tab to Write');
       // The Mermaid code is under Save, in a window that leaves the list in view.
       await page.getByRole('button', { name: 'Save' }).tap();
       await page.getByRole('menuitem', { name: /^Mermaid code…/ }).tap();

@@ -158,15 +158,17 @@ const TIPS = [
   await page.keyboard.press('Alt+ArrowUp');
   same(await lines(page), ['Blood glucose rises', '  ↓Muscle uptake', '  ↓Insulin release'], 'Alt+↑ puts it before Insulin release');
   check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), 'with the cursor still in it');
+  // Muscle uptake has Insulin release under it: ↓ leaves it from the end of its text only.
+  await page.keyboard.press('End');
   await page.keyboard.press('ArrowDown');
   check((await focusedLine(page)) === (await lineId(page, 'Insulin release')), '↓ at the end of a field goes to the line below');
-  await page.keyboard.press('End');
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowDown');
-  check((await focusedLine(page)) === (await lineId(page, 'Insulin release')), '↓ in the middle of the text stays in the field');
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowUp');
   check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), '↑ at the start of a field goes to the line above');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), '↓ in the middle of the text stays in the field');
 
   /* ---- pasted lines and typed arrows ---- */
   const beforePaste = await lines(page);
