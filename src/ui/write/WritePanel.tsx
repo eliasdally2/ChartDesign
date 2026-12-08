@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { lostNotice } from '../../model/lost';
 import type { Marks } from '../../model/marks';
 import { boxKey } from '../../model/nl';
@@ -6,6 +7,7 @@ import {
   addItemAfter,
   canArrow,
   commitTyped,
+  dropItem,
   indentItem,
   moveItem,
   outdentItem,
@@ -22,8 +24,10 @@ import type { Chart } from '../../model/types';
 import { SideChartOpener } from '../arrowParts';
 import { boxCaption, Icon, type Linking, type Selection } from '../controls';
 import type { Apply } from '../history';
-import { levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
+import type { DropTarget, ShownLine } from './drop';
+import { blockEnd, levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
 import { ItemPanel } from './ItemPanel';
+import { useDrag } from './useDrag';
 import { WriteLine, type Pick } from './WriteLine';
 
 export interface WriteProps {
@@ -220,6 +224,43 @@ export function WritePanel(p: WriteProps) {
     setPanel(open);
   };
 
+  /** The lines shown, in the scroller's own coordinates, for a drag. */
+  const measure = (): ShownLine[] => {
+    const el = scroller.current;
+    if (!el) return [];
+    const y0 = el.getBoundingClientRect().top + el.clientTop - el.scrollTop;
+    return shown.flatMap((it) => {
+      const id = it.box.id;
+      const r = lineRefs.current.get(id)?.getBoundingClientRect();
+      return r ? [{ id, depth: it.depth, top: r.top - y0, bottom: r.bottom - y0, folded: p.folded.has(id), end: blockEnd(items, id) }] : [];
+    });
+  };
+  /** A dragged item let go: it moves there with everything under it, in one step, and its line is selected. */
+  const drop = (id: string, t: DropTarget) => {
+    const next = dropItem(chart, id, { after: t.after, depth: t.depth });
+    if (next === chart) return;
+    // Its last sub-item now: a collapsed item opens to show it.
+    if (t.opens && p.folded.has(t.opens)) {
+      const open = new Set(p.folded);
+      open.delete(t.opens);
+      p.setFolded(open);
+      p.setLevel(null);
+    }
+    act(id, () => next);
+    select({ type: 'box', id });
+  };
+  const { start, drag } = useDrag({ lines: measure, scroller, onDrop: drop });
+  /** The lines a drag of the grip at `j` moves: it and those shown under it. */
+  const blockAt = (j: number) => {
+    const out = new Set([shown[j].box.id]);
+    for (let k = j + 1; k < shown.length && shown[k].depth > shown[j].depth; k++) out.add(shown[k].box.id);
+    return out;
+  };
+  const dragAt = drag ? shown.findIndex((it) => it.box.id === drag.id) : -1;
+  const dragged = dragAt >= 0 ? blockAt(dragAt) : null;
+  const dragUnder = drag ? (under.get(drag.id) ?? 0) : 0;
+  const dropParent = drag?.target.parent;
+
   /** While an arrow is drawn: whether each other box can be its other end. */
   const targets = useMemo(() => {
     if (!linking) return null;
@@ -236,7 +277,7 @@ export function WritePanel(p: WriteProps) {
 
   return (
     <SideChartOpener.Provider value={p.onSideChart}>
-      <div className="write">
+      <div className={`write${drag ? ' dragging' : ''}`}>
         {linking && (
           <div className="write-banner" role="status">
             <span>
@@ -281,6 +322,8 @@ export function WritePanel(p: WriteProps) {
                   first={j === 0}
                   selected={id === selId}
                   dup={dups.has(boxKey(it.box.text))}
+                  faded={!!dragged?.has(id)}
+                  onGrip={(e) => start(e, id, it.depth, blockAt(j))}
                   marked={marked}
                   kids={under.get(id) ?? 0}
                   folded={p.folded.has(id)}
@@ -332,6 +375,15 @@ export function WritePanel(p: WriteProps) {
               );
             })}
           </div>
+          {drag && (
+            <div className="wl-drop" style={{ top: drag.target.y, '--d': drag.target.depth } as CSSProperties}>
+              <span className="wl-drop-tag">
+                {`Level ${drag.target.depth + 1} · ${
+                  dropParent ? `under “${boxCaption(items[at.get(dropParent) ?? -1]?.box, 30)}”` : 'top level'
+                }`}
+              </span>
+            </div>
+          )}
           {!linking && lastTop && (
             <button type="button" className="write-add" onClick={() => created(addItemAfter(chart, lastTop.box.id))}>
               <Icon name="plus" /> Add an item
@@ -355,6 +407,15 @@ export function WritePanel(p: WriteProps) {
             </ul>
           )}
         </div>
+        {/* The card that follows the finger is in the page's body: inside the pane, a size container, it would be placed against the pane. */}
+        {drag &&
+          createPortal(
+            <div className="wl-drag-card" style={{ left: drag.x, top: drag.y }} aria-hidden>
+              <b>{boxCaption(items[at.get(drag.id) ?? -1]?.box, 40)}</b>
+              {dragUnder > 0 && <span>{`+ ${dragUnder} sub-item${dragUnder === 1 ? '' : 's'}`}</span>}
+            </div>,
+            document.body,
+          )}
       </div>
     </SideChartOpener.Provider>
   );

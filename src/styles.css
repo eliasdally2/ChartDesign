@@ -1933,6 +1933,7 @@ input.li-label::placeholder {
   min-height: 44px;
 }
 .write-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -1981,7 +1982,85 @@ input.li-label::placeholder {
   background: transparent;
   color: #9aa3ad;
   font-size: 18px;
+  cursor: grab;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Dragging: the item and its sub-items stay where they are, faded, and nothing is selected as the finger goes over text. */
+.wl.faded {
+  opacity: 0.35;
+}
+.write.dragging {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Where a dragged item will land: a blue line from where that level's bullet goes, with a tag saying which level, under what. */
+.wl-drop {
+  --d: 0;
+  --step: min(22px, calc(36cqw / max(var(--d), 1)));
+  position: absolute;
+  z-index: 3;
+  /* The list's padding, the grip and the triangle, then the level's indent. */
+  left: calc(92px + var(--d) * var(--step));
+  right: 8px;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.wl-drop::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: -3.5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.wl-drop-tag {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  max-width: calc(100% - 20px);
+  transform: translateY(-50%);
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The card that follows the finger: above it and to its right, where the finger does not hide it. */
+.wl-drag-card {
+  position: fixed;
+  z-index: 1000;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  transform: translate(16px, calc(-100% - 12px));
+  pointer-events: none;
+  font-size: 15px;
+}
+.wl-drag-card b,
+.wl-drag-card span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-drag-card span {
+  color: var(--muted);
+  font-size: 13px;
 }
 .wl-indent {
   flex: none;

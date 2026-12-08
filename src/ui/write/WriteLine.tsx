@@ -27,6 +27,10 @@ export interface LineProps {
   selected: boolean;
   /** Another box has the same text. */
   dup: boolean;
+  /** It is being dragged, or is under the item being dragged. */
+  faded: boolean;
+  /** A press on the grip: it may become a drag. */
+  onGrip: (e: React.PointerEvent) => void;
   /** Ids of the boxes and arrows the AI's last answer changed. */
   marked: Set<string>;
   /** How many items are under it, at every level. */
@@ -132,7 +136,7 @@ export function WriteLine(p: LineProps) {
 
   return (
     <div
-      className={`wl${p.selected ? ' sel' : ''}`}
+      className={`wl${p.selected ? ' sel' : ''}${p.faded ? ' faded' : ''}`}
       role="listitem"
       ref={p.lineRef}
       data-id={id}
@@ -151,8 +155,17 @@ export function WriteLine(p: LineProps) {
           if (!(e.target as HTMLElement).closest('button, textarea')) selectMe();
         }}
       >
-        {/* Dragging comes later; a tap on it changes nothing, and leaves the keyboard up. */}
-        <button type="button" className="wl-grip" aria-label={`Move “${caption}”`} onPointerDown={keepFocus} onMouseDown={keepFocus}>
+        {/* Held and dragged, it moves the item with everything under it; a tap changes nothing, and leaves the keyboard up. */}
+        <button
+          type="button"
+          className="wl-grip"
+          aria-label={`Move “${caption}”`}
+          onPointerDown={(e) => {
+            keepFocus(e);
+            p.onGrip(e);
+          }}
+          onMouseDown={keepFocus}
+        >
           ⠿
         </button>
         <span className="wl-indent" aria-hidden />
