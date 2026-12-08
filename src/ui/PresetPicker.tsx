@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type JSX, type Ref } from 'react';
 import { computeLayout } from '../layout/layout';
 import type { Measure } from '../layout/text';
 import { PRESETS, presetChart } from '../model/presets';
@@ -21,77 +21,138 @@ function thumb(id: string, measure: Measure): string {
   return sceneToSvg(buildScene(computeLayout(bare, measure)), { background: null });
 }
 
+/** The drawings of the ways in: one shape each, in the presets' small size. */
+const WAY_ART: Record<string, JSX.Element> = {
+  blank: <rect x="30" y="16" width="60" height="28" rx="6" fill="#ffffff" stroke="#111111" strokeWidth="1.5" strokeDasharray="4 3" />,
+  notes: (
+    <g fill="none" stroke="#111111" strokeWidth="1.6" strokeLinecap="round">
+      <rect x="36" y="6" width="48" height="48" rx="5" />
+      <path d="M44 18h32M44 26h32M44 34h32M44 42h20" />
+    </g>
+  ),
+  picture: (
+    <g fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+      <rect x="30" y="8" width="60" height="44" rx="5" />
+      <circle cx="45" cy="22" r="4.5" />
+      <path d="M32 47l17-15 10 9 12-13 17 19" />
+    </g>
+  ),
+  file: (
+    <g fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round">
+      <path d="M28 14h22l6 6h36v30H28z" />
+      <path d="M28 24h64" />
+    </g>
+  ),
+  code: (
+    <g fill="none" stroke="#111111" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M46 18l-12 12 12 12M74 18l12 12-12 12M64 14l-8 32" />
+    </g>
+  ),
+};
+
+function Tile({ art, name, use, onClick, btnRef }: { art: JSX.Element | string; name: string; use: string; onClick: () => void; btnRef?: Ref<HTMLButtonElement> }) {
+  // A way in is drawn as a small sign; a preset as its shape, larger.
+  const way = typeof art !== 'string';
+  return (
+    <button ref={btnRef} type="button" className={way ? 'preset way' : 'preset'} onClick={onClick}>
+      {typeof art === 'string' ? (
+        <span className="preset-thumb" aria-hidden dangerouslySetInnerHTML={{ __html: art }} />
+      ) : (
+        <span className="preset-thumb blank" aria-hidden>
+          <svg viewBox="0 0 120 60" width="120" height="60">
+            {art}
+          </svg>
+        </span>
+      )}
+      <span className="preset-name">{name}</span>
+      <span className="preset-use">{use}</span>
+    </button>
+  );
+}
+
 /**
- * The start of a new chart: empty, or one of the presets, each shown with a
- * drawing of its shape and a line on what it is for.
+ * The Start screen: every way to begin a chart (empty, from notes, from a
+ * picture, from a file or from Mermaid code), then the presets, each shown
+ * with a drawing of its shape and a line on what it is for. It opens on the
+ * first visit (`first`: there is no chart to go back to, so it has no Close,
+ * and closing it is Blank) and from ⋯ → New chart….
  */
-export function NewChartDialog({
+export function StartScreen({
   measure,
-  onPick,
+  onBlank,
+  onPreset,
   onPicture,
+  onNotes,
+  onOpenFile,
+  onPasteCode,
   onClose,
+  first,
 }: {
   measure: Measure;
-  onPick: (presetId: string | null) => void;
+  onBlank: () => void;
+  onPreset: (presetId: string) => void;
   /** A chart from a picture of one: the file picker opens from this tap. */
   onPicture: () => void;
+  /** A blank chart, with the cursor in the Ask AI box's notes. */
+  onNotes: () => void;
+  /** A .md, .mmd or .json file: the file picker opens from this tap. */
+  onOpenFile: () => void;
+  /** Mermaid code pasted in. */
+  onPasteCode: () => void;
   onClose: () => void;
+  first: boolean;
 }) {
-  const first = useRef<HTMLButtonElement>(null);
+  const blank = useRef<HTMLButtonElement>(null);
   const thumbs = useMemo(() => PRESETS.map((p) => thumb(p.id, measure)), [measure]);
+  const close = first ? onBlank : onClose;
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close();
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
-  }, [onClose]);
-  useEffect(() => first.current?.focus(), []);
+  }, [close]);
+  useEffect(() => blank.current?.focus(), []);
 
   return (
     <div
       className="dialog-back"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="dialog wide" role="dialog" aria-modal="true" aria-label="New chart">
+      <div className="dialog wide start-screen" role="dialog" aria-modal="true" aria-label="New chart">
         <header className="dialog-head">
           <Icon name="plus" />
           <b>New chart</b>
           <span className="spacer" />
-          <button type="button" className="ghost icon" aria-label="Close" onClick={onClose}>
-            <Icon name="x" />
-          </button>
+          {!first && (
+            <button type="button" className="ghost icon" aria-label="Close" onClick={onClose}>
+              <Icon name="x" />
+            </button>
+          )}
         </header>
         <div className="dialog-body">
-          <p className="hint">Start empty, from a picture of a chart, or from a preset: a shape with sample text to type over. Undo brings the chart you have now back.</p>
+          <p className="hint">
+            {first
+              ? 'How do you want to begin? You can start another chart any time from ⋯ → New chart.'
+              : 'Start a new chart in place of this one. Undo brings this one back.'}
+          </p>
           <div className="preset-grid">
-            <button ref={first} type="button" className="preset" onClick={() => onPick(null)}>
-              <span className="preset-thumb blank" aria-hidden>
-                <svg viewBox="0 0 120 60" width="120" height="60">
-                  <rect x="30" y="16" width="60" height="28" rx="6" fill="#ffffff" stroke="#111111" strokeWidth="1.5" strokeDasharray="4 3" />
-                </svg>
-              </span>
-              <span className="preset-name">Blank</span>
-              <span className="preset-use">One empty box. Type the list yourself, or paste your notes and tap Prepare.</span>
-            </button>
-            <button type="button" className="preset" onClick={onPicture}>
-              <span className="preset-thumb blank" aria-hidden>
-                <svg viewBox="0 0 120 60" width="120" height="60" fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
-                  <rect x="30" y="8" width="60" height="44" rx="5" />
-                  <circle cx="45" cy="22" r="4.5" />
-                  <path d="M32 47l17-15 10 9 12-13 17 19" />
-                </svg>
-              </span>
-              <span className="preset-name">From a picture</span>
-              <span className="preset-use">A photo or screenshot of a chart, from a book, slides or your notes. The AI reads it into a chart you can edit.</span>
-            </button>
+            <Tile btnRef={blank} art={WAY_ART.blank} name="Blank" use="One empty box. Type the list: an item under another gets an arrow from it." onClick={onBlank} />
+            <Tile art={WAY_ART.notes} name="From notes" use="Paste or write your notes, then tap Ask: the AI makes the chart from them." onClick={onNotes} />
+            <Tile
+              art={WAY_ART.picture}
+              name="From a picture"
+              use="A photo or screenshot of a chart, from a book, slides or your notes. The AI reads it into a chart you can edit."
+              onClick={onPicture}
+            />
+            <Tile art={WAY_ART.file} name="Open a file" use="A .md made here, a Mermaid .mmd file, or a .json chart." onClick={onOpenFile} />
+            <Tile art={WAY_ART.code} name="Paste Mermaid code" use="A Mermaid flowchart from another app or a web page." onClick={onPasteCode} />
+          </div>
+          <h3 className="start-head">Or a shape to type over</h3>
+          <div className="preset-grid">
             {PRESETS.map((p, i) => (
-              <button key={p.id} type="button" className="preset" onClick={() => onPick(p.id)}>
-                <span className="preset-thumb" aria-hidden dangerouslySetInnerHTML={{ __html: thumbs[i] }} />
-                <span className="preset-name">{p.name}</span>
-                <span className="preset-use">{p.use}</span>
-              </button>
+              <Tile key={p.id} art={thumbs[i]} name={p.name} use={p.use} onClick={() => onPreset(p.id)} />
             ))}
           </div>
         </div>

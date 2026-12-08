@@ -1,5 +1,5 @@
 /**
- * End-to-end test of the presets: New chart offers shapes to start from.
+ * End-to-end test of the presets: the Start screen (New chart) offers shapes to start from.
  * Drives the real app in Chromium.
  *
  *   npm run build && npx vite preview --port 4173 &
@@ -8,6 +8,7 @@
  * Needs Playwright with a Chromium browser available to `require('playwright')`.
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -64,7 +65,7 @@ const focused = (page) =>
     return t && 'selectionStart' in t ? { text: t.value, all: t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value.length > 0 } : null;
   });
 
-const NAMES = ['Blank', 'From a picture', 'Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
+const NAMES = ['Blank', 'From notes', 'From a picture', 'Open a file', 'Paste Mermaid code', 'Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
 
 (async () => {
   const browser = await chromium.launch();
@@ -75,14 +76,12 @@ const NAMES = ['Blank', 'From a picture', 'Flow chart', 'Split and rejoin', 'Two
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page);
   check((await boxes(page)) === 5, 'the sample chart shows 5 boxes');
 
   /* ---------- the chooser ---------- */
   await openChooser(page);
-  same(await dialog(page).locator('.preset .preset-name').allTextContents(), NAMES, 'New chart offers a blank chart, a chart from a picture, and eight presets');
+  same(await dialog(page).locator('.preset .preset-name').allTextContents(), NAMES, 'New chart offers every way in (blank, notes, a picture, a file, Mermaid code), then eight presets');
   check((await dialog(page).locator('.preset .preset-thumb svg').count()) === NAMES.length, 'each has a drawing of its shape');
   const uses = await dialog(page).locator('.preset .preset-use').allTextContents();
   check(uses.length === NAMES.length && uses.every((u) => u.trim().length > 10), 'and a line on what it is for');

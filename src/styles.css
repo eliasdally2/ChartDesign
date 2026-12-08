@@ -2194,6 +2194,16 @@ input.li-label::placeholder {
   width: 100%;
   height: 100%;
 }
+/* The Start screen: the ways in, small, then the presets under their own heading. */
+.preset.way .preset-thumb {
+  height: 64px;
+}
+.start-head {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
 .preset-name {
   font-weight: 600;
   font-size: 15px;

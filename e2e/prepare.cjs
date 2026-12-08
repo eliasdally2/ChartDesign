@@ -11,6 +11,7 @@
  * Node 22.18 or later reads the TypeScript samples directly.
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -167,12 +168,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
 
   await page.goto(URL);
   // A key saved by the Claude version of the app.
-  await page.evaluate(() => {
-    localStorage.clear();
-    localStorage.setItem('chartdesign.ai.key', 'sk-ant-api03-old-key');
-  });
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page, { 'chartdesign.ai.key': 'sk-ant-api03-old-key' });
   const boxes = () => page.locator('.chart-svg [data-box]').count();
   const askBox = page.getByRole('region', { name: 'Ask AI' });
   const askBtn = askBox.getByRole('button', { name: 'Ask', exact: true });

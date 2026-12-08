@@ -2,6 +2,7 @@
 // checks layout and touch handling, not WebKit rendering.
 //   APP_URL=http://localhost:4173/ node e2e/ipad.cjs
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -31,9 +32,7 @@ async function openAt(browser, width, height, { homeScreen = false } = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(APP_URL);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page);
   await page.waitForTimeout(300);
   return { context, page, errors };
 }
@@ -250,7 +249,7 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.getByRole('button', { name: 'More' }).tap();
       await page.getByRole('menuitem', { name: /New chart/ }).tap();
       const cards = await chooser.locator('.preset').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, right: r.right })));
-      check(cards.length === 10 && cards.every((c) => c.w >= 120 && c.h >= 44 && c.right <= 375), 'narrow: the presets are cards that fit across and can be tapped');
+      check(cards.length === 13 && cards.every((c) => c.w >= 120 && c.h >= 44 && c.right <= 375), 'narrow: the ways in and the presets are cards that fit across and can be tapped');
       await chooser.getByRole('button', { name: /^Feedback loop/ }).tap();
       check((await page.locator('.list .li').count()) === 4, 'narrow: a preset is chosen by touch');
       await page.waitForTimeout(80);

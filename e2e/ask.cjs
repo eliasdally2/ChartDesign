@@ -9,6 +9,7 @@
  *   node e2e/ask.cjs            # APP_URL and OUT_DIR can be overridden
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -157,12 +158,7 @@ const MORE = 'Stress makes the hypothalamus release CRH, which leads to cortisol
   });
 
   await page.goto(URL);
-  await page.evaluate((key) => {
-    localStorage.clear();
-    localStorage.setItem('chartdesign.openai.key', key);
-  }, KEY);
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page, { 'chartdesign.openai.key': KEY });
 
   const box = page.getByRole('region', { name: 'Ask AI' });
   const notes = box.getByLabel('Notes for the AI to read');

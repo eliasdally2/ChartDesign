@@ -5,6 +5,7 @@
  *   node e2e/beside.cjs            # APP_URL and OUT_DIR can be overridden
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -73,9 +74,7 @@ const open = async (page, rows, arrows) => {
   await page.route('https://api.openai.com/**', () => {});
 
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page);
   await open(
     page,
     [[['n1', 'Histamine']], [['n2', 'H1 receptor']], [['n3', 'Itch']]],

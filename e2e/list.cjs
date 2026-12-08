@@ -7,6 +7,7 @@
  * Needs Playwright with a Chromium browser available to `require('playwright')`.
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -99,9 +100,7 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page);
   check((await boxes(page)) === 5, 'the sample chart shows 5 boxes');
   same(
     await list(page),

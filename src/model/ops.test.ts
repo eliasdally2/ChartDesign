@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { indexChart, joinOf, meetingOf, normalize } from './graph';
 import {
   addArrow,
+  isEmptyChart,
   addCategory,
   addSideBox,
   addUpArrow,
@@ -388,5 +389,16 @@ describe('a sideways arrow', () => {
     expect(addSideBox(c, 'A>S', 'note')).toEqual({ chart: c, boxId: '' });
     const forced = normalize({ ...c, sideBoxes: [{ id: 's1', text: 'note', style: {}, arrowId: 'A>S', kind: 'default' }] });
     expect(forced.sideBoxes).toEqual([]);
+  });
+});
+
+describe('isEmptyChart', () => {
+  it('is a chart with no text in its boxes and no notes', () => {
+    const c = emptyChart();
+    const blank = updateBoxText(c, c.rows[0].boxes[0].id, '  ');
+    expect(isEmptyChart(blank)).toBe(true);
+    expect(isEmptyChart(updateBoxText(c, c.rows[0].boxes[0].id, 'Stress'))).toBe(false);
+    expect(isEmptyChart({ ...blank, notes: 'Stress raises cortisol.' })).toBe(false);
+    expect(isEmptyChart({ ...blank, notes: '   ' })).toBe(true);
   });
 });

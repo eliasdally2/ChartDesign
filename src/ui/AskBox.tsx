@@ -21,6 +21,9 @@ interface Props {
   onSettings: () => void;
   /** Opens the picture picker: a chart read from a photo or a screenshot. */
   onPicture: () => void;
+  /** The cursor is to go to the notes (Start → From notes); `onNotesFocused` says it has. */
+  focusNotes?: boolean;
+  onNotesFocused?: () => void;
 }
 
 /**
@@ -30,7 +33,7 @@ interface Props {
  * A change in a sentence. A chart from a picture. Below it, what the AI is
  * doing, and what its answer changed, with Keep and Undo.
  */
-export function AskBox({ chart, apply, undo, ask, hasKey, onSettings, onPicture }: Props) {
+export function AskBox({ chart, apply, undo, ask, hasKey, onSettings, onPicture, focusNotes, onNotesFocused }: Props) {
   const notes = chart.notes ?? '';
   const empty = chart.rows.every((r) => r.boxes.every((b) => !b.text.trim()));
   /** Opened or folded by hand; until then it is open while the list is empty. */
@@ -38,6 +41,7 @@ export function AskBox({ chart, apply, undo, ask, hasKey, onSettings, onPicture 
   const open = byHand ?? empty;
   const [change, setChange] = useState('');
   const status = useRef<HTMLDivElement>(null);
+  const notesField = useRef<HTMLTextAreaElement>(null);
   const { run } = ask;
   const running = run.state === 'running';
 
@@ -50,6 +54,17 @@ export function AskBox({ chart, apply, undo, ask, hasKey, onSettings, onPicture 
     if (run.state !== 'idle') status.current?.scrollIntoView({ block: 'nearest' });
     if (run.state === 'done') setByHand(null);
   }, [run.state]);
+
+  useEffect(() => {
+    if (!focusNotes) return;
+    setByHand(true);
+    const t = requestAnimationFrame(() => {
+      notesField.current?.focus();
+      notesField.current?.scrollIntoView({ block: 'nearest' });
+      onNotesFocused?.();
+    });
+    return () => cancelAnimationFrame(t);
+  }, [focusNotes, onNotesFocused]);
 
   const source = prepareSource(chart);
   const first = notes.trim().split('\n')[0] ?? '';
@@ -83,6 +98,7 @@ export function AskBox({ chart, apply, undo, ask, hasKey, onSettings, onPicture 
         {open ? (
           <>
             <textarea
+              ref={notesField}
               className="notes-input"
               value={notes}
               rows={empty ? 8 : 5}

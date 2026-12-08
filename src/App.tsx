@@ -15,7 +15,7 @@ import { fromMermaid } from './mermaid/mermaid';
 import { readNaturalText } from './model/nl';
 import { capitalizeChart, readKeepCase, setKeepCase } from './model/capitals';
 import { indexChart, joinOf, normalize } from './model/graph';
-import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sampleChart, updateBoxText } from './model/ops';
+import { emptyChart, findBox, isEmptyChart, isSideBox, removeArrow, removeBox, removeJoin, updateBoxText } from './model/ops';
 import { addLink, linkTargets, removeItem } from './model/outline';
 import { presetChart } from './model/presets';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
@@ -30,7 +30,7 @@ import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
 import { useWritingIgnore } from './ui/writingIgnore';
 import { checkChart } from './model/writing';
-import { NewChartDialog } from './ui/PresetPicker';
+import { StartScreen } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
@@ -66,25 +66,30 @@ function blankChart(): Chart {
   return updateBoxText(c, c.rows[0].boxes[0].id, '');
 }
 
-function loadSaved(): Chart {
+/**
+ * The chart saved in this browser, and whether there is one: a saved chart
+ * with nothing written in it counts as none, so the Start screen opens again.
+ */
+function loadSaved(): { chart: Chart; saved: boolean } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const c = JSON.parse(raw) as Chart;
       if (c && c.version === 1 && Array.isArray(c.rows) && c.rows.length) {
-        return normalize({
+        const chart = normalize({
           ...c,
           settings: { ...DEFAULT_SETTINGS, ...c.settings, boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...c.settings?.boxStyle } },
           nl: readNaturalText(c.nl),
           terms: readTerms(c.terms),
           keepCase: readKeepCase(c.keepCase),
         });
+        return { chart, saved: !isEmptyChart(chart) };
       }
     }
   } catch {
     /* ignore a broken save */
   }
-  return sampleChart();
+  return { chart: blankChart(), saved: false };
 }
 
 function saveChart(chart: Chart) {
@@ -125,7 +130,8 @@ const IS_IOS =
   /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 export default function App() {
-  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(loadSaved, capitalizeChart);
+  const [opening] = useState(loadSaved);
+  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(() => opening.chart, capitalizeChart);
   const fontsReady = useFontsReady();
   const measure = useMemo(() => createCanvasMeasure(), [fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const layout = useMemo(() => computeLayout(chart, measure), [chart, measure]);
@@ -155,6 +161,9 @@ export default function App() {
 
   const latest = useRef(chart);
   latest.current = chart;
+  /** A chart put in place of a blank one with nothing to undo keeps no undo step: there is nothing to go back to. */
+  const fresh = useRef(false);
+  fresh.current = !canUndo && isEmptyChart(chart);
 
   /* The AI: the Ask box makes the chart from the notes, or changes it; typed notation is checked as it is written. */
   const [apiKey] = useStored(API_KEY_STORE);
@@ -165,9 +174,17 @@ export default function App() {
   const nameRef = useRef<HTMLInputElement>(null);
   const nameCaps = useCapsField(chart.name, nameRef);
   const [aiSettings, setAiSettings] = useState(false);
-  /** The start of a new chart is being chosen: empty, or a preset. */
-  const [choosing, setChoosing] = useState(false);
-  const closeChoosing = useCallback(() => setChoosing(false), []);
+  /** The Start screen is open: on the first visit (nothing saved), and from ⋯ → New chart…. */
+  const [choosing, setChoosing] = useState(!opening.saved);
+  /** The first visit: no chart to go back to, so the Start screen has no Close. */
+  const [firstVisit, setFirstVisit] = useState(!opening.saved);
+  const closeStart = useCallback(() => {
+    setChoosing(false);
+    setFirstVisit(false);
+  }, []);
+  /** The cursor goes to the Ask box's notes, or to the Mermaid code to paste (From notes, Paste Mermaid code). */
+  const [notesFocus, setNotesFocus] = useState(false);
+  const [pasteFocus, setPasteFocus] = useState(false);
   // A key saved for the earlier AI provider is not sent anywhere else.
   useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
   const baseline = useRef<(c: Chart) => void>(() => {});
@@ -206,7 +223,7 @@ export default function App() {
   });
   /** Opens the picture picker (Photos, the camera or Files on iPad); without a key, the AI settings first. */
   const choosePicture = () => {
-    setChoosing(false);
+    closeStart();
     if (!apiKey) {
       setAiSettings(true);
       setToast({ kind: 'info', text: 'Add your OpenAI API key first: the AI reads the picture. Then choose the picture again.' });
@@ -365,7 +382,7 @@ export default function App() {
     ask.stop();
     picture.stop();
     setBeside(null);
-    reset(next);
+    reset(next, fresh.current);
     autoName.reset();
     formatCheck.baseline(next);
     ask.dismiss();
@@ -465,10 +482,10 @@ export default function App() {
 
   /** Puts a new chart in place of this one (Undo brings this one back). */
   function startChart(next: Chart, focus?: string) {
-    setChoosing(false);
+    closeStart();
     ask.stop();
     setBeside(null);
-    reset(next);
+    reset(next, fresh.current);
     autoName.reset();
     formatCheck.baseline(next);
     ask.dismiss();
@@ -565,7 +582,6 @@ export default function App() {
           <MoreMenu
             writingCount={writingCount}
             onNew={() => setChoosing(true)}
-            onOpen={() => fileInput.current?.click()}
             onAI={() => setAiSettings(true)}
             onView={(t) => {
               setEditorHidden(false);
@@ -629,7 +645,19 @@ export default function App() {
               onSideChart={openBeside}
               lookRequest={lookAsk}
               marks={marks}
-              top={<AskBox chart={chart} apply={apply} undo={undo} ask={ask} hasKey={!!apiKey} onSettings={() => setAiSettings(true)} onPicture={choosePicture} />}
+              top={
+                <AskBox
+                  chart={chart}
+                  apply={apply}
+                  undo={undo}
+                  ask={ask}
+                  hasKey={!!apiKey}
+                  onSettings={() => setAiSettings(true)}
+                  onPicture={choosePicture}
+                  focusNotes={notesFocus}
+                  onNotesFocused={() => setNotesFocus(false)}
+                />
+              }
             />
           ) : (
             <div className="pane-body">
@@ -640,7 +668,12 @@ export default function App() {
               ) : tab === 'writing' ? (
                 <WritingPanel chart={chart} apply={apply} select={select} />
               ) : (
-                <MermaidPanel chart={chart} onImport={(c, w) => importChart(c, w, 'Mermaid code')} />
+                <MermaidPanel
+                  chart={chart}
+                  onImport={(c, w) => importChart(c, w, 'Mermaid code')}
+                  focusPaste={pasteFocus}
+                  onPasteFocused={() => setPasteFocus(false)}
+                />
               )}
             </div>
           )}
@@ -715,7 +748,32 @@ export default function App() {
         </div>
       )}
       {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
-      {choosing && <NewChartDialog measure={measure} onPick={newChart} onPicture={choosePicture} onClose={closeChoosing} />}
+      {choosing && (
+        <StartScreen
+          measure={measure}
+          first={firstVisit}
+          onBlank={() => newChart(null)}
+          onPreset={newChart}
+          onPicture={choosePicture}
+          onNotes={() => {
+            picture.stop();
+            startChart(blankChart());
+            setNotesFocus(true);
+          }}
+          onOpenFile={() => {
+            closeStart();
+            fileInput.current?.click();
+          }}
+          onPasteCode={() => {
+            closeStart();
+            setBeside(null);
+            setEditorHidden(false);
+            setTab('mermaid');
+            setPasteFocus(true);
+          }}
+          onClose={closeStart}
+        />
+      )}
     </div>
   );
 }
@@ -744,17 +802,15 @@ function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   );
 }
 
-/** The rarely needed things: a new chart, opening a file, and the other views of the chart. */
+/** The rarely needed things: a new chart, and the other views of the chart. */
 function MoreMenu({
   writingCount,
   onNew,
-  onOpen,
   onView,
   onAI,
 }: {
   writingCount: number;
   onNew: () => void;
-  onOpen: () => void;
   onView: (t: Tab) => void;
   onAI: () => void;
 }) {
@@ -779,14 +835,13 @@ function MoreMenu({
   );
   return (
     <div className="menu" ref={ref}>
-      <button type="button" className="ghost icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More: new chart, open a file, other views, AI settings" onClick={() => setOpen(!open)}>
+      <button type="button" className="ghost icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" title="More: new chart, other views, AI settings" onClick={() => setOpen(!open)}>
         <Icon name="more" size={18} />
         {writingCount > 0 && <span className="dot-badge" aria-hidden />}
       </button>
       {open && (
         <div className="menu-list" role="menu">
-          {item('New chart…', 'Start empty, from a picture or from a preset. Undo brings this one back.', onNew)}
-          {item('Open a file…', 'A .md made here, a Mermaid .mmd file, or a .json chart.', onOpen)}
+          {item('New chart…', 'Start empty, from notes, a picture, a file or pasted code, or from a preset. Undo brings this one back.', onNew)}
           {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
           {item('AI settings…', 'Your OpenAI key for Ask AI, and the notation check.', onAI, { divided: true })}
         </div>

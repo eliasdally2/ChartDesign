@@ -38,6 +38,17 @@ describe('the history runs the capitals', () => {
     expect(s.present.name).toBe('Chart');
   });
 
+  it('keeps the chart before a chart put in place, for Undo', () => {
+    const s = reduce(start('Insulin'), { type: 'reset', chart: emptyChart('Other') });
+    expect(s.past.map((c) => c.rows[0].boxes[0].text)).toEqual(['Insulin']);
+  });
+
+  it('keeps no step when the chart put in place is the first one (nothing to go back to)', () => {
+    const s = reduce(start(''), { type: 'reset', chart: emptyChart('Other'), fresh: true });
+    expect(s.past).toEqual([]);
+    expect(s.present.name).toBe('Other');
+  });
+
   it('undo after a finishing pass restores the typed text', () => {
     const s = reduce(leave(type(start(''), 'insulin')), { type: 'undo' });
     expect(textOf(s)).toBe('insulin');

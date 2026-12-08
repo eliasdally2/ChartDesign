@@ -8,6 +8,7 @@
  *   node e2e/picture.cjs            # APP_URL and OUT_DIR can be overridden
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -129,9 +130,7 @@ const ANSWER = {
   });
 
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page);
   const before = await list(page);
   const dialog = page.getByRole('dialog', { name: 'New chart' });
   const openChooser = async () => {
@@ -149,7 +148,7 @@ const ANSWER = {
   /* ---- the way in ---- */
   await openChooser();
   const names = await dialog.locator('.preset .preset-name').allTextContents();
-  check(names[0] === 'Blank' && names[1] === 'From a picture', `New chart offers a chart from a picture, after the blank one (${names.slice(0, 3).join(', ')})`);
+  check(names[0] === 'Blank' && names.slice(0, 5).includes('From a picture'), `New chart offers a chart from a picture among the ways in (${names.slice(0, 5).join(', ')})`);
   await dialog.getByRole('button', { name: /^From a picture/ }).click();
   check(await page.getByRole('dialog', { name: 'AI settings' }).isVisible(), 'without a key it opens the AI settings first');
   await page.getByLabel('OpenAI API key').fill(KEY);

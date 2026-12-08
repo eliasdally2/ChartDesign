@@ -13,7 +13,7 @@ export type HistoryAction =
   | { type: 'apply'; fn: (c: Chart) => Chart; key?: string }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'reset'; chart: Chart };
+  | { type: 'reset'; chart: Chart; fresh?: boolean };
 
 const LIMIT = 200;
 const COALESCE_MS = 1200;
@@ -51,7 +51,8 @@ export const historyReducer = (finish: Finish) => (s: HistoryState, a: HistoryAc
       return { past: [...s.past, s.present], present: s.future[0], future: s.future.slice(1), lastTime: 0 };
     }
     case 'reset':
-      return { past: [...s.past, s.present].slice(-LIMIT), present: finish(a.chart, true), future: [], lastTime: 0 };
+      // A first chart has nothing before it to go back to.
+      return { past: a.fresh ? [] : [...s.past, s.present].slice(-LIMIT), present: finish(a.chart, true), future: [], lastTime: 0 };
   }
 };
 
@@ -70,7 +71,8 @@ export function useChartHistory(initial: () => Chart, finish: Finish = asIs) {
   const apply: Apply = useCallback((fn, key) => dispatch({ type: 'apply', fn, key }), []);
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
-  const reset = useCallback((chart: Chart) => dispatch({ type: 'reset', chart }), []);
+  /** Puts a chart in place; Undo brings the one before back, unless `fresh` (the first chart, nothing before it). */
+  const reset = useCallback((chart: Chart, fresh = false) => dispatch({ type: 'reset', chart, fresh }), []);
   return {
     chart: state.present,
     apply,

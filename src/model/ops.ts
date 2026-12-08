@@ -65,6 +65,11 @@ export function updateTextList(chart: Chart, textList: string): Chart {
   return { ...chart, textList };
 }
 
+/** Nothing written yet: no text in any box, and no notes. */
+export function isEmptyChart(c: Chart): boolean {
+  return c.rows.every((r) => r.boxes.every((b) => !b.text.trim())) && !c.notes?.trim();
+}
+
 export function sampleChart(): Chart {
   const box = (id: string, text: string, style: Partial<BoxStyle> = {}): Box => ({ id, text, style });
   const arrow = (id: string, from: string, to: string, kind: ArrowKind = 'default', label = ''): Arrow => ({

@@ -1,0 +1,32 @@
+/**
+ * The sample chart ("Insulin response") that the browser tests edit. A first
+ * visit opens the Start screen on a blank chart, so the tests that start from
+ * the sample chart save it first. A unit test keeps sample-chart.json equal to
+ * the app's sample chart.
+ */
+const SAMPLE = require('./sample-chart.json');
+
+const CHART_KEY = 'chartdesign:chart:v1';
+
+/**
+ * Clears this browser's storage, saves the sample chart (or the chart given)
+ * and any other entries (a key, a tab), and loads the app again with it.
+ */
+async function startWithSample(page, entries = {}, chart = SAMPLE) {
+  await page.evaluate(
+    ([key, chart, more]) => {
+      // The app saves its chart as the page goes away: keep it from writing over the one put in here.
+      const stop = (e) => e.stopImmediatePropagation();
+      window.addEventListener('pagehide', stop, true);
+      window.addEventListener('visibilitychange', stop, true);
+      localStorage.clear();
+      localStorage.setItem(key, JSON.stringify(chart));
+      for (const [k, v] of Object.entries(more)) localStorage.setItem(k, v);
+    },
+    [CHART_KEY, chart, entries],
+  );
+  await page.reload();
+  await page.waitForSelector('.chart-svg [data-box]');
+}
+
+module.exports = { SAMPLE, CHART_KEY, startWithSample };

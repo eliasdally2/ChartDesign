@@ -9,6 +9,7 @@
  * Needs Playwright with a Chromium browser available to `require('playwright')`.
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -65,9 +66,7 @@ const toList = async (page) => {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  await page.waitForSelector('.chart-svg [data-box]');
+  await startWithSample(page);
   check((await boxes(page)) === 5 && (await arrows(page)) === 5, 'the sample chart shows 5 boxes and 5 arrows');
   check((await list(page)).length === 5, 'and the list has an item for each box');
 

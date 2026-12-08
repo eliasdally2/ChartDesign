@@ -8,6 +8,7 @@
  *   node e2e/typing.cjs            # APP_URL and OUT_DIR can be overridden
  */
 const { chromium } = require('playwright');
+const { startWithSample } = require('./sample.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -60,9 +61,7 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     await page.goto(URL);
-    await page.evaluate(() => localStorage.clear());
-    await page.reload();
-    await page.waitForSelector('.chart-svg [data-box]');
+    await startWithSample(page);
 
     // A new, empty chart.
     await page.getByRole('button', { name: 'More' }).tap();

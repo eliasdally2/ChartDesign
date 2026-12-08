@@ -5,14 +5,24 @@ import type { Chart } from '../model/types';
 interface Props {
   chart: Chart;
   onImport: (chart: Chart, warnings: string[]) => void;
+  /** The cursor is to go to the code to paste (Start → Paste Mermaid code); `onPasteFocused` says it has. */
+  focusPaste?: boolean;
+  onPasteFocused?: () => void;
 }
 
-export function MermaidPanel({ chart, onImport }: Props) {
+export function MermaidPanel({ chart, onImport, focusPaste, onPasteFocused }: Props) {
   const code = useMemo(() => toMermaid(chart), [chart]);
   const [copied, setCopied] = useState(false);
   const [paste, setPaste] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [showPlain, setShowPlain] = useState(false);
+  const pasteField = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!focusPaste) return;
+    pasteField.current?.focus();
+    pasteField.current?.scrollIntoView({ block: 'nearest' });
+    onPasteFocused?.();
+  }, [focusPaste, onPasteFocused]);
 
   return (
     <div className="mermaid-panel">
@@ -60,6 +70,7 @@ export function MermaidPanel({ chart, onImport }: Props) {
           Undo brings the old one back.
         </p>
         <textarea
+          ref={pasteField}
           className="code"
           value={paste}
           spellCheck={false}
