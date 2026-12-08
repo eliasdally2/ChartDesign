@@ -164,7 +164,28 @@ export function WritePanel(p: WriteProps) {
     }
   };
 
-  const typingHere = () => !!document.activeElement?.matches?.('.wl-text');
+  /** The text field of a line that has the focus, with that line's item. */
+  const typingIn = (): { el: HTMLTextAreaElement; id: string } | undefined => {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLTextAreaElement) || !el.matches('.wl-text')) return undefined;
+    const id = el.closest<HTMLElement>('.wl')?.dataset.id;
+    return id ? { el, id } : undefined;
+  };
+  /** Whether `other` is the item `id` or one of the items under it. */
+  const holds = (id: string, other: string) => {
+    const i = at.get(id) ?? -1;
+    const j = at.get(other) ?? -1;
+    return i >= 0 && j >= i && j <= i + (under.get(id) ?? 0);
+  };
+  /** A field to give the focus back to once a change is drawn, if moving the lines took it away: its cursor where it was. */
+  const back = useRef<{ el: HTMLTextAreaElement; from: number; to: number } | null>(null);
+  useLayoutEffect(() => {
+    const b = back.current;
+    back.current = null;
+    if (!b || !b.el.isConnected || document.activeElement === b.el) return;
+    b.el.focus({ preventScroll: true });
+    b.el.setSelectionRange(b.from, b.to);
+  });
   /** The items typed in since their text was last read: only what was typed is read for arrows, labels and new items. */
   const typed = useRef(new Set<string>());
   const commit = (c: Chart, id: string) => (typed.current.delete(id) ? commitTyped(c, id) : { chart: c, boxId: id });
@@ -180,15 +201,22 @@ export function WritePanel(p: WriteProps) {
     if (text) p.onNotice?.(text);
   };
   /**
-   * A change to an item that may move its line: the field being typed in keeps
-   * the focus, and arrows that went are told (unless `quiet`).
+   * A change to an item that may move its line, with the items under it. The items above it open in the same step, so
+   * its line never leaves the list. The field being typed in keeps the focus: one in the item's block gives it to the
+   * item's own line; one on another line keeps it. Arrows that went are told (unless `quiet`).
    */
   const act = (id: string, fn: (c: Chart) => Chart, quiet = false) => {
     const next = fn(chart);
     if (next === chart) return;
-    const typing = typingHere();
+    const typing = typingIn();
+    const open = openAbove(outline(next), p.folded, id);
+    if (open !== p.folded) {
+      p.setFolded(open);
+      p.setLevel(null);
+    }
     apply(() => next);
-    if (typing) setFocusBox(id);
+    if (typing && holds(id, typing.id)) setFocusBox(id);
+    else if (typing) back.current = { el: typing.el, from: typing.el.selectionStart, to: typing.el.selectionEnd };
     if (!quiet) tell(chart, next);
   };
   const level = (id: string, dir: -1 | 1) => act(id, (c) => (dir > 0 ? indentItem(c, id) : outdentItem(c, id)));
@@ -196,7 +224,7 @@ export function WritePanel(p: WriteProps) {
     const i = shown.indexOf(it);
     if (i < 0 || items.length <= 1) return;
     const to = shown[i - 1] ?? shown[i + 1];
-    const typing = typingHere();
+    const typing = !!typingIn();
     const next = removeItem(chart, it.box.id);
     apply(() => next);
     select({ type: 'box', id: to.box.id });
@@ -250,19 +278,16 @@ export function WritePanel(p: WriteProps) {
       return r ? [{ id, depth: it.depth, top: r.top - y0, bottom: r.bottom - y0, folded: p.folded.has(id), end: blockEnd(items, id) }] : [];
     });
   };
-  /** A dragged item let go: it moves there with everything under it, in one step, and its line is selected. */
+  /**
+   * A dragged item let go: it moves there with everything under it, in one step (a collapsed item it goes under opens),
+   * and its line is selected; unless another line is being typed in, which stays the one worked on.
+   */
   const drop = (id: string, t: DropTarget) => {
     const next = dropItem(chart, id, { after: t.after, depth: t.depth });
     if (next === chart) return;
-    // Its last sub-item now: a collapsed item opens to show it.
-    if (t.opens && p.folded.has(t.opens)) {
-      const open = new Set(p.folded);
-      open.delete(t.opens);
-      p.setFolded(open);
-      p.setLevel(null);
-    }
+    const typing = typingIn();
     act(id, () => next);
-    select({ type: 'box', id });
+    if (!typing || holds(id, typing.id)) select({ type: 'box', id });
   };
   const { start, drag } = useDrag({ lines: measure, scroller, onDrop: drop });
   /** The lines a drag of the grip at `j` moves: it and those shown under it. */

@@ -24,8 +24,6 @@ export interface DropTarget {
   y: number;
   /** The item the dropped block goes under. */
   parent?: string;
-  /** A folded item the drop opens. */
-  opens?: string;
   /** Dropping here changes nothing. */
   still: boolean;
 }
@@ -67,7 +65,6 @@ export function dropTarget(lines: readonly ShownLine[], block: ReadonlySet<strin
     gap,
     y: at(gap),
     parent,
-    opens: prev && prev.folded && depth === prev.depth + 1 ? prev.id : undefined,
     still: gap === home && depth === depth0,
   };
 }

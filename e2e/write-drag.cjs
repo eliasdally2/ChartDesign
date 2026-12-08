@@ -269,6 +269,37 @@ const FORTY = (() => {
   same(await lines(), SIX_LINES, 'and changes nothing');
   check(await undo.isDisabled(), 'with nothing to undo');
 
+  /* ---- typing in one line while another is dragged ---- */
+  await startWithSample(page, WRITE_TAB, SIX);
+  const fieldOf = (text) => line(text).locator('textarea');
+  await fieldOf('B').tap();
+  await fieldOf('B').evaluate((el) => {
+    el.typedIn = true;
+  });
+  from = await center(grip('D'));
+  to = [from[0], await between('A', 'B')];
+  await touch('touchStart', [from]);
+  await slide(from, to);
+  await touch('touchEnd', []);
+  const upB = ['A', '  ↓D', '    ↓E', '  ↓B', '  ↓C', '  ↓F'];
+  same(await linesNow(upB), upB, 'D, dragged while B is typed in, goes before B');
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => document.activeElement?.typedIn === true), 'B’s field keeps the focus: the cursor does not go to D');
+  same(await page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id)), ['b'], 'and B stays the line worked on');
+  await page.keyboard.type('x');
+  same(await lines(), ['A', '  ↓D', '    ↓E', '  ↓Bx', '  ↓C', '  ↓F'], 'typing goes on in B');
+  // Typing in the item dragged, or under it: the cursor goes with it, into its line.
+  await startWithSample(page, WRITE_TAB, SIX);
+  await fieldOf('E').tap();
+  from = await center(grip('D'));
+  to = [from[0], await between('A', 'B')];
+  await touch('touchStart', [from]);
+  await slide(from, to);
+  await touch('touchEnd', []);
+  same(await linesNow(upB), upB, 'D, dragged while E under it is typed in, goes before B');
+  await page.waitForTimeout(200);
+  same(await page.evaluate(() => document.activeElement?.closest('.wl')?.dataset.id), 'd', 'and the cursor is in D’s line');
+
   /* ---- one level in after a collapsed item ---- */
   await startWithSample(page, WRITE_TAB, SIX);
   await page.getByRole('button', { name: 'Hide what is under “D”' }).tap();

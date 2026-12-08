@@ -49,12 +49,12 @@ describe('dropTarget', () => {
     expect(dropTarget(lines, new Set(['C']), 96, 0, 1)).toMatchObject({ depth: 2, after: 'B', parent: 'B' });
   });
 
-  it('after a folded line, one level in lands after its hidden items and opens it', () => {
+  it('after a folded line, one level in lands after its hidden items, under it', () => {
     const l = stack([['A', 0, true, 'C'], ['E', 0], ['F', 0]]);
-    expect(dropTarget(l, new Set(['F']), 48, 28, 0)).toMatchObject({ depth: 1, after: 'C', opens: 'A', parent: 'A' });
+    expect(dropTarget(l, new Set(['F']), 48, 28, 0)).toMatchObject({ depth: 1, after: 'C', parent: 'A' });
     const flat = dropTarget(l, new Set(['F']), 48, 0, 0);
     expect(flat).toMatchObject({ depth: 0, after: 'C' });
-    expect(flat.opens).toBeUndefined();
+    expect(flat.parent).toBeUndefined();
   });
 
   it('its own gap at its level is still', () => {

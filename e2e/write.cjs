@@ -300,10 +300,17 @@ const TIPS = [
   await hide('B').tap();
   same(await lines(page), ['A', '  ↓B', '  ↓C'], 'B hidden again');
   await field(page, 'C').tap();
+  await field(page, 'C').evaluate((el) => {
+    el.typedIn = true;
+  });
   await page.getByRole('button', { name: 'One level in' }).tap();
   await page.waitForTimeout(300);
   same(await lines(page), ['A', '  ↓B', '    ↓D', '    ↓C'], '→ under a collapsed item opens it, with the line shown under it');
   check((await hide('B').count()) === 1, 'and its triangle is open');
+  check(
+    await page.evaluate(() => document.activeElement?.typedIn === true),
+    'the field typed in keeps the focus: the same field, never taken off the page (the iPad keeps its keyboard)',
+  );
   await page.getByRole('tab', { name: 'Terms' }).tap();
   await page.getByRole('tab', { name: 'Write' }).tap();
   await hide('B').tap();
