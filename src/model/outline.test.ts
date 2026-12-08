@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { parseNL } from './nl';
 import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
+import { randomFull, rng } from '../test/randomCharts';
 import {
+  addAboveItem,
   addBesideItem,
   addChildItem,
   addItemAfter,
   addLink,
+  addStepOnArrow,
+  canAddAbove,
   canAddBeside,
+  canAddStep,
   canIndent,
   canOutdent,
   chartFromOutline,
@@ -15,6 +20,7 @@ import {
   indentItem,
   linkTargets,
   moveItem,
+  moveUnder,
   outdentItem,
   outline,
   parseOutlineText,
@@ -636,6 +642,168 @@ describe('a box with no arrow from the row above', () => {
         expect(x.depth, x.box.id).toBeLessThanOrEqual(i ? items[i - 1].depth + 1 : 0);
         if (x.parent) expect(items.find((p) => p.box.id === x.parent)!.depth, x.box.id).toBe(x.depth - 1);
       });
+    }
+  });
+});
+
+describe('a box above a box', () => {
+  /** A, with B and C under it; B is also reached from Z; D under B, E under D. */
+  const chain = () => {
+    const c = mk([['A', 'Z'], ['B', 'C'], ['D'], ['E']], [['A', 'B'], ['A', 'C'], ['Z', 'B'], ['B', 'D'], ['D', 'E']]);
+    return updateArrow(c, 'A>B', { kind: 'negative', label: 'blocks', color: '#1f6feb', line: { dash: 'dashed' } });
+  };
+
+  it('puts the new box between a box and the box it hangs from, keeping the arrow’s look on the upper arrow', () => {
+    expect(canAddAbove(chain(), 'B')).toBe(true);
+    const { chart, boxId } = addAboveItem(chain(), 'B', 'New');
+    expect(rows(chart)).toEqual([['A', 'Z'], [boxId, 'C'], ['B'], ['D'], ['E']]);
+    expect(arrow(chart, 'A>B')).toMatchObject({ from: 'A', to: boxId, kind: 'negative', label: 'blocks', color: '#1f6feb', line: { dash: 'dashed' } });
+    const added = chart.arrows.filter((a) => !chain().arrows.some((b) => b.id === a.id));
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ from: boxId, to: 'B', kind: 'default', label: '' });
+    expect(added[0].up).toBeUndefined();
+    // The other arrow into B still comes from Z.
+    expect(arrow(chart, 'Z>B')).toMatchObject({ from: 'Z', to: 'B' });
+    expect(show(chart).slice(0, 6)).toEqual(['A', '  ↓New (blocks)', '    ↓B', '      ↓D', '        ↓E', '  ↓C']);
+  });
+
+  it('puts the new box at the place of a top box, with an arrow down to it', () => {
+    const { chart, boxId } = addAboveItem(tree(), 'A', 'Top');
+    expect(rows(chart)).toEqual([[boxId], ['A'], ['B', 'C'], ['D']]);
+    expect(show(chart)).toEqual(['Top', '  ↓A', '    ↓B', '      ↓D', '    ↓C']);
+    const next = addAboveItem(mk([['A', 'Z'], ['B']], [['A', 'B']]), 'Z', 'New');
+    expect(rows(next.chart)).toEqual([['A', next.boxId], ['B', 'Z']]);
+    expect(next.chart.arrows.find((a) => a.to === 'Z')).toMatchObject({ from: next.boxId });
+  });
+
+  it('keeps an upward or a hidden arrow as it was, on the upper arrow', () => {
+    const c = updateArrow(updateArrow(tree(), 'A>B', { up: true }), 'B>D', { hidden: true });
+    const up = addAboveItem(c, 'B', 'N');
+    expect(arrow(up.chart, 'A>B')).toMatchObject({ from: 'A', to: up.boxId, up: true });
+    const hid = addAboveItem(c, 'D', 'N');
+    expect(arrow(hid.chart, 'B>D')).toMatchObject({ from: 'B', to: hid.boxId, hidden: true });
+    expect(hid.chart.arrows.find((a) => a.to === 'D')).toMatchObject({ from: hid.boxId });
+  });
+
+  it('is not offered for a box beside another, and takes the boxes beside a box along', () => {
+    const { chart: c, boxId: s } = addBesideItem(tree(), 'B', 'right', 'S');
+    expect(canAddAbove(c, s)).toBe(false);
+    expect(addAboveItem(c, s, 'N').boxId).toBe('');
+    const { chart, boxId } = addAboveItem(c, 'B', 'N');
+    expect(rows(chart)).toEqual([['A'], [boxId, 'C'], ['B', s], ['D']]);
+    expect(chart.arrows.find((a) => a.to === s)).toMatchObject({ from: 'B', side: 'right' });
+  });
+
+  it('moves a box and the boxes beside it down together when an arrow from a moved box needs it lower', () => {
+    let c = mk([['A'], ['B', 'C'], ['E']], [['A', 'B'], ['A', 'C'], ['C', 'E']]);
+    const beside = addBesideItem(c, 'E', 'right', 'S');
+    c = addArrow(beside.chart, 'B', beside.boxId);
+    const { chart, boxId } = addAboveItem(c, 'B', 'N');
+    expect(rows(chart)).toEqual([['A'], [boxId, 'C'], ['B'], ['E', beside.boxId]]);
+    expect(chart.arrows.find((a) => a.to === beside.boxId && a.side)).toMatchObject({ from: 'E', side: 'right' });
+    expect(chart.arrows.map((a) => a.id).sort()).toEqual([...c.arrows.map((a) => a.id), chart.arrows.at(-1)!.id].sort());
+  });
+});
+
+describe('a step on an arrow', () => {
+  it('is offered for a shown arrow down to the next row only', () => {
+    expect(canAddStep(tree(), 'B>D')).toBe(true);
+    expect(canAddStep(tree(), 'nope')).toBe(false);
+    expect(canAddStep(updateArrow(tree(), 'A>C', { up: true }), 'A>C')).toBe(false);
+    expect(canAddStep(updateArrow(tree(), 'B>D', { hidden: true }), 'B>D')).toBe(false);
+    const skip = addArrow(tree(), 'A', 'D');
+    expect(canAddStep(skip, skip.arrows.find((a) => a.from === 'A' && a.to === 'D')!.id)).toBe(false);
+    const { chart: side, boxId: s } = addBesideItem(tree(), 'C', 'right', 'S');
+    expect(canAddStep(side, side.arrows.find((a) => a.to === s)!.id)).toBe(false);
+    // An arrow into a box beside another: that box cannot have a box above it.
+    const into = addArrow(side, 'A', s);
+    expect(canAddStep(into, into.arrows.find((a) => a.from === 'A' && a.to === s)!.id)).toBe(false);
+  });
+
+  it('routes only that arrow through the new box when it is not the box’s own arrow', () => {
+    const c = addArrow(tree(), 'C', 'D', 'positive', 'via x');
+    const link = c.arrows.find((a) => a.from === 'C' && a.to === 'D')!;
+    expect(canAddStep(c, link.id)).toBe(true);
+    const { chart, boxId } = addStepOnArrow(c, link.id, 'Step');
+    expect(rows(chart)).toEqual([['A'], ['B', 'C'], [boxId], ['D']]);
+    expect(arrow(chart, link.id)).toMatchObject({ from: 'C', to: boxId, kind: 'positive', label: 'via x' });
+    expect(arrow(chart, 'B>D')).toMatchObject({ from: 'B', to: 'D' });
+    expect(chart.arrows.find((a) => a.from === boxId)).toMatchObject({ to: 'D', kind: 'default', label: '' });
+    expect(outline(chart).find((i) => i.box.id === 'D')!.parent).toBe(boxId);
+  });
+
+  it('does nothing for an arrow it is not offered for', () => {
+    const c = updateArrow(tree(), 'B>D', { hidden: true });
+    expect(addStepOnArrow(c, 'B>D', 'Step')).toEqual({ chart: c, boxId: '' });
+  });
+});
+
+describe('moving a box under another', () => {
+  const c = () => mk([['A'], ['B', 'C'], ['D'], ['E']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['D', 'E']]);
+
+  it('puts the box and its items under the new box, with its arrow from it', () => {
+    const m = moveUnder(c(), 'D', 'C');
+    expect(show(m)).toEqual(['A', '  ↓B', '  ↓C', '    ↓D', '      ↓E']);
+    expect(arrow(m, 'B>D')).toMatchObject({ from: 'C', to: 'D' });
+    expect(show(moveUnder(mk([['A', 'Z']], []), 'Z', 'A'))).toEqual(['A', '  ↓Z']);
+  });
+
+  it('does nothing when the new box is under the box', () => {
+    expect(rows(moveUnder(c(), 'B', 'E'))).toEqual(rows(c()));
+    expect(moveUnder(c(), 'B', 'B').arrows).toEqual(c().arrows);
+  });
+});
+
+describe('a box above and a step, on random charts', () => {
+  const ids = (c: Chart) => c.rows.flatMap((r) => r.boxes.map((b) => b.id));
+  const rowOf = (c: Chart) => new Map(c.rows.flatMap((r, i) => r.boxes.map((b) => [b.id, i] as const)));
+  function check(before: Chart, res: { chart: Chart; boxId: string }, what: string) {
+    const after = res.chart;
+    expect(res.boxId, what).not.toBe('');
+    expect(ids(after).sort(), what).toEqual([...ids(before), res.boxId].sort());
+    const kept = new Set(after.arrows.map((a) => a.id));
+    expect(before.arrows.filter((a) => !kept.has(a.id)).map((a) => a.id), what).toEqual([]);
+    expect(after.arrows.length, what).toBe(before.arrows.length + 1);
+    const row = rowOf(after);
+    for (const a of after.arrows) {
+      if (a.side) expect(row.get(a.to), `${what}: ${a.id} beside`).toBe(row.get(a.from));
+      else expect(row.get(a.to)! > row.get(a.from)!, `${what}: ${a.id} down`).toBe(true);
+    }
+    for (const a of before.arrows) if (a.side) expect(after.arrows.find((b) => b.id === a.id)!.side, `${what}: ${a.id} still beside`).toBe(a.side);
+  }
+
+  it('keeps every box and arrow, adds one box, and keeps every arrow going down the rows', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const rand = rng(seed * 31 + 7);
+      let c = normalize(randomFull(seed));
+      // Some boxes beside others, some of them reached by an arrow from the row above.
+      for (let k = 0; k < 2; k++) {
+        const all = ids(c);
+        const host = all[Math.floor(rand() * all.length)];
+        const res = addBesideItem(c, host, rand() < 0.5 ? 'left' : 'right', `side ${k}`);
+        if (!res.boxId) continue;
+        c = res.chart;
+        const r = rowOf(c).get(res.boxId)!;
+        if (r > 0 && rand() < 0.6) {
+          const above = c.rows[r - 1].boxes;
+          c = normalize(addArrow(c, above[Math.floor(rand() * above.length)].id, res.boxId));
+        }
+      }
+      const boxes = ids(c).filter((id) => canAddAbove(c, id));
+      const x = boxes[Math.floor(rand() * boxes.length)];
+      const above = addAboveItem(c, x, 'New');
+      check(c, above, `seed ${seed}, above ${x}`);
+      const was = rowOf(c).get(x)!;
+      expect(rowOf(above.chart).get(above.boxId), `seed ${seed}`).toBe(was);
+      expect(rowOf(above.chart).get(x), `seed ${seed}`).toBe(was + 1);
+
+      const steps = c.arrows.filter((a) => canAddStep(c, a.id));
+      if (!steps.length) continue;
+      const a = steps[Math.floor(rand() * steps.length)];
+      const step = addStepOnArrow(c, a.id, 'Step');
+      check(c, step, `seed ${seed}, step on ${a.id}`);
+      expect(arrow(step.chart, a.id), `seed ${seed}`).toMatchObject({ from: a.from, to: step.boxId });
+      expect(step.chart.arrows.find((b) => b.from === step.boxId), `seed ${seed}`).toMatchObject({ to: a.to });
     }
   });
 });

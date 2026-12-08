@@ -274,6 +274,99 @@ export function addBesideItem(input: Chart, hostId: string, side: Side, text = '
   return { chart: normalize({ ...chart, rows, arrows: [...chart.arrows, arrow] }), boxId: box.id };
 }
 
+/** Whether a box can go above `id`: any box but one beside another. */
+export function canAddAbove(chart: Chart, id: string): boolean {
+  const c = context(chart);
+  const it = c.items[c.at.get(id) ?? -1];
+  return !!it && !it.side;
+}
+
+/**
+ * Adds a box above `id`, in its place, with an arrow down to it. The arrow
+ * through the new box is `via`, else the box's own arrow from the box it hangs
+ * from: it keeps its look and now ends at the new box. The box goes a row
+ * down with everything under it, and so does any box an arrow from a box that
+ * moved now needs lower, with the boxes beside it. No arrow is dropped.
+ */
+export function addAboveItem(input: Chart, id: string, text = '', via?: string): { chart: Chart; boxId: string } {
+  const c = context(input);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it || it.side) return { chart: input, boxId: '' };
+  const { chart, idx } = c;
+  const through = via ? chart.arrows.find((a) => a.id === via && a.to === id && !a.side) : hangs(c, id) ? it.arrow : undefined;
+  if (via && !through) return { chart: input, boxId: '' };
+  const box: Box = { id: nextId(chart, 'n'), text, style: {} };
+  const arrows: Arrow[] = chart.arrows.map((a) => (a === through ? { ...a, to: box.id } : a));
+  arrows.push({ id: nextId(chart, 'e'), from: box.id, to: id, kind: 'default', label: '' });
+
+  const row = new Map(idx.rowOf).set(box.id, it.row);
+  const collect = (b: string) => {
+    row.set(b, idx.rowOf.get(b)! + 1);
+    for (const k of c.kids.get(b)!) collect(k);
+  };
+  collect(id);
+  // A box beside another stays in its row: the boxes of one line move together.
+  const lineOf = (b: string) => {
+    let h = b;
+    while (idx.placedBy.has(h)) h = idx.placedBy.get(h)!.from;
+    return h;
+  };
+  const lines = new Map<string, string[]>([[box.id, [box.id]]]);
+  for (const b of idx.boxById.keys()) lines.set(lineOf(b), [...(lines.get(lineOf(b)) ?? []), b]);
+  // Arrows went down the rows before, so no box goes more than one row down and this ends.
+  for (let moved = true, pass = 0; moved; pass++) {
+    if (pass > row.size) return { chart: input, boxId: '' };
+    moved = false;
+    for (const a of arrows) {
+      const need = row.get(a.from)! + 1;
+      if (a.side || row.get(a.to)! >= need) continue;
+      for (const b of lines.get(lineOf(a.to))!) row.set(b, need);
+      moved = true;
+    }
+  }
+
+  const count = Math.max(...row.values()) + 1;
+  let scratch = chart;
+  const rows: Row[] = [];
+  for (let r = 0; r < count; r++) {
+    const old = chart.rows[r];
+    let rowId = old?.id;
+    if (!rowId) {
+      rowId = nextId(scratch, 'r');
+      scratch = { ...scratch, rows: [...scratch.rows, { id: rowId, boxes: [] }] };
+    }
+    const stayed = old ? old.boxes.flatMap((b) => (b.id === id ? (r === it.row ? [box] : []) : row.get(b.id) === r ? [b] : [])) : [];
+    rows.push({ id: rowId, boxes: stayed });
+  }
+  rows[it.row + 1].boxes.push(idx.boxById.get(id)!);
+  for (const old of chart.rows) for (const b of old.boxes) if (b.id !== id && row.get(b.id) !== idx.rowOf.get(b.id)) rows[row.get(b.id)!].boxes.push(b);
+  return { chart: normalize({ ...chart, rows, arrows }), boxId: box.id };
+}
+
+/** Whether a box can go on an arrow: one that is drawn, points down and goes to the next row, to a box not beside another. */
+export function canAddStep(chart: Chart, arrowId: string): boolean {
+  const idx = indexChart(chart);
+  const a = chart.arrows.find((x) => x.id === arrowId);
+  if (!a || a.side || a.up || a.hidden || idx.placedBy.has(a.to)) return false;
+  const rf = idx.rowOf.get(a.from);
+  const rt = idx.rowOf.get(a.to);
+  return rf !== undefined && rt === rf + 1;
+}
+
+/** Adds a box on an arrow: the arrow ends at it, and a new arrow goes on from it to the box the arrow went to. */
+export function addStepOnArrow(input: Chart, arrowId: string, text = ''): { chart: Chart; boxId: string } {
+  if (!canAddStep(input, arrowId)) return { chart: input, boxId: '' };
+  return addAboveItem(input, input.arrows.find((a) => a.id === arrowId)!.to, text, arrowId);
+}
+
+/** Moves a box, with everything under it, under `parentId`, with its arrow from it. */
+export function moveUnder(input: Chart, id: string, parentId: string): Chart {
+  const c = context(input);
+  const row = c.idx.rowOf.get(parentId);
+  if (row === undefined || !c.at.has(id) || id === parentId) return input;
+  return moveSubtree(c, id, { parent: parentId, row: row + 1, link: true });
+}
+
 /* ---------- levels ---------- */
 
 export function canIndent(chart: Chart, id: string): boolean {
