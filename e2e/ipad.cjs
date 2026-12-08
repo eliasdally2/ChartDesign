@@ -44,13 +44,13 @@ const topbarFits = (page) =>
     return bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll('button')].every((b) => b.getBoundingClientRect().right <= innerWidth + 1);
   });
 
-/** The three tabs are on screen, their names in full. */
+/** The four tabs are on screen, their names in full. */
 const tabsFit = (page) =>
   page.evaluate(() => {
     const bar = document.querySelector('.tabs');
     const tabs = [...bar.querySelectorAll('[role=tab]')];
     const labels = [...bar.querySelectorAll('.tab-label')];
-    return tabs.length === 3 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
+    return tabs.length === 4 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
   });
 
 /**

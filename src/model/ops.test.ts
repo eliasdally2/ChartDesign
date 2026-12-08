@@ -8,6 +8,7 @@ import {
   addCategory,
   addSideBox,
   addUpArrow,
+  clearLabel,
   availableHigherBoxes,
   emptyChart,
   insertRowAbove,
@@ -423,5 +424,18 @@ describe('isEmptyChart', () => {
     expect(isEmptyChart({ ...blank, name: 'Stress response' })).toBe(false);
     expect(isEmptyChart({ ...blank, settings: { ...blank.settings, labelFontSize: blank.settings.labelFontSize + 2 } })).toBe(false);
     expect(isEmptyChart(addChildBox(blank, blank.rows[0].boxes[0].id).chart)).toBe(false);
+  });
+});
+
+describe('clearLabel', () => {
+  it('keeps the text as a term', () => {
+    const c = normalize({
+      ...emptyChart(),
+      rows: [{ id: 'r0', boxes: [{ id: 'A', text: 'A', style: {} }] }, { id: 'r1', boxes: [{ id: 'B', text: 'B', style: {} }] }],
+      arrows: [{ id: 'A>B', from: 'A', to: 'B', kind: 'default', label: 'Blocks' }],
+    });
+    const x = clearLabel(c, 'A>B');
+    expect(x.arrows[0].label).toBe('');
+    expect(x.textList?.split('\n')).toContain('Blocks');
   });
 });

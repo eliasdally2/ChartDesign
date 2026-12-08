@@ -4,6 +4,9 @@ import { ARROW_COLORS, type ArrowKind, type Box, type LineDash } from '../model/
 /** A box, an arrow, or the joined line into a box (by the box's id). */
 export type Selection = { type: 'box'; id: string } | { type: 'arrow'; id: string } | { type: 'join'; id: string } | null;
 
+/** An arrow being drawn: the box it starts at (`out`) or ends at (`in`); the next box tapped is its other end. */
+export type Linking = { id: string; way: 'out' | 'in' };
+
 /** Three-way switch between the arrow presets. */
 export function KindPicker({
   value,

@@ -16,12 +16,12 @@ import { readNaturalText } from './model/nl';
 import { capitalizeChart, readKeepCase, setKeepCase } from './model/capitals';
 import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, isEmptyChart, isSideBox, removeArrow, removeBox, removeJoin, updateBoxText } from './model/ops';
-import { addLink, linkTargets, removeItem } from './model/outline';
+import { addLink, canArrow, removeItem } from './model/outline';
 import { presetChart } from './model/presets';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { AISettings } from './ui/AISettings';
 import { CapsHint, useCapsField } from './ui/CapsHint';
-import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
+import { Icon, usePopup, type IconName, type Linking, type Selection } from './ui/controls';
 import { useChartHistory, type Finish } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidCode } from './ui/MermaidPanel';
@@ -40,13 +40,15 @@ import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
 import { SideChartEditor } from './ui/SideChartEditor';
+import type { ShowLevel } from './ui/write/fold';
+import { WritePanel } from './ui/write/WritePanel';
 import { inPage, PAGE_KEY } from './page';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
-/** The three tabs, and the view opened from the menu. */
-type Tab = 'list' | 'terms' | 'style' | 'writing';
-const TABS: Tab[] = ['list', 'terms', 'style', 'writing'];
+/** The tabs, and the view opened from the menu. */
+type Tab = 'write' | 'list' | 'terms' | 'style' | 'writing';
+const TABS: Tab[] = ['write', 'list', 'terms', 'style', 'writing'];
 /** Tabs of earlier versions, and where what they held is now (the Mermaid code is under Save). */
 const OLD_TABS: Record<string, Tab> = { ai: 'list', rows: 'list', nl: 'list', lines: 'list', cats: 'style', texts: 'terms', mermaid: 'list' };
 
@@ -112,7 +114,14 @@ function useFontsReady(): boolean {
   return ready;
 }
 
-type Toast = { kind: 'info' | 'error'; text: string; detail?: string[]; action?: { label: string; run: () => void } };
+type Toast = {
+  kind: 'info' | 'error';
+  text: string;
+  detail?: string[];
+  action?: { label: string; run: () => void };
+  /** About the last change: it goes as soon as the chart changes again, so its Undo takes back that change only. */
+  lastChange?: boolean;
+};
 
 function useMediaQuery(query: string): boolean {
   const [match, setMatch] = useState(() => window.matchMedia(query).matches);
@@ -152,7 +161,7 @@ export default function App() {
 
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  /** Counts the toolbar's More taps: each opens the selected box's look in the list. */
+  /** Counts the toolbar's All settings taps: each opens the selected box's look, in its panel in Write or in the List. */
   const [lookAsk, setLookAsk] = useState(0);
   const [focusBox, setFocusBox] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(loadTab);
@@ -160,12 +169,19 @@ export default function App() {
     setTabState(t);
     writeStored(TAB_STORE, t);
   }, []);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  /** Where a chart is written: Write when that is the tab open, else the List. */
+  const listTab = useCallback((): Tab => (tabRef.current === 'write' ? 'write' : 'list'), []);
   /** The editor is hidden, so the chart has the whole width. */
   const [editorHidden, setEditorHidden] = useState(false);
-  /** The box an arrow is being drawn from, until the box it goes to is tapped. */
-  const [linking, setLinking] = useState<string | null>(null);
+  /** The arrow being drawn from (or to) a box, until the box at its other end is tapped. */
+  const [linking, setLinking] = useState<Linking | null>(null);
   const linkingRef = useRef(linking);
   linkingRef.current = linking;
+  /** The items of Write whose sub-items are hidden: kept while the app is open, not in the chart. */
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [showLevel, setShowLevel] = useState<ShowLevel | null>(null);
   const { ignored: writingIgnored } = useWritingIgnore();
   const [toast, setToast] = useState<Toast | null>(null);
   const [split, setSplit] = useState(0.5);
@@ -214,7 +230,7 @@ export default function App() {
     onNoKey: () => setAiSettings(true),
     onStart: () => {
       setEditorHidden(false);
-      setTab('list');
+      setTab(listTab());
       // The main list is the one made again.
       setBeside(null);
       setSelection(null);
@@ -256,7 +272,7 @@ export default function App() {
   // Drop a selection that no longer exists (after undo, delete, …).
   useEffect(() => {
     if (editing && !findBox(chart, editing)) setEditing(null);
-    if (linking && !findBox(chart, linking)) setLinking(null);
+    if (linking && !findBox(chart, linking.id)) setLinking(null);
     if (!selection) return;
     const exists =
       selection.type === 'box'
@@ -289,6 +305,13 @@ export default function App() {
     const t = setTimeout(() => setToast(null), toast.detail?.length ? 12000 : toast.action ? 9000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
+  // A notice about the last change, and the chart that change made: it is shown in the same render as that chart.
+  const noticeOf = useRef<{ toast: Toast; chart: Chart } | null>(null);
+  useEffect(() => {
+    if (!toast?.lastChange) noticeOf.current = null;
+    else if (noticeOf.current?.toast !== toast) noticeOf.current = { toast, chart };
+    else if (noticeOf.current.chart !== chart) setToast(null);
+  }, [toast, chart]);
 
   // Keyboard: undo/redo everywhere; Delete/Escape for the chart selection.
   useEffect(() => {
@@ -332,25 +355,30 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo, apply, selection]);
 
-  /** Draws the arrow being drawn to `target`, and opens its settings. */
+  /**
+   * Draws the arrow being drawn: to `target`, or from it when the arrow comes
+   * in to the box it was started at; then opens its settings (in the List) or
+   * goes back to that box.
+   */
   const linkTo = useCallback(
     (target: string) => {
-      const from = linkingRef.current;
+      const l = linkingRef.current;
       const c = latest.current;
-      if (!from || target === from) return;
-      const t = linkTargets(c, from).find((x) => x.box.id === target);
-      if (!t?.ok) {
+      if (!l || target === l.id) return;
+      const [from, to] = l.way === 'in' ? [target, l.id] : [l.id, target];
+      const t = canArrow(c, from, to);
+      if (!t.ok) {
         setToast({
           kind: 'info',
-          text: t?.why === 'same level' ? 'Those two boxes are on the same level, so no arrow can run between them.' : 'An arrow already joins those two boxes that way.',
+          text: t.why === 'same level' ? 'Those two boxes are on the same level, so no arrow can run between them.' : 'An arrow already joins those two boxes that way.',
         });
         return;
       }
-      const next = addLink(c, from, target);
+      const next = addLink(c, from, to);
       const made = next.arrows.find((a) => !c.arrows.some((o) => o.id === a.id));
       apply(() => next);
       setLinking(null);
-      setSelection(made ? { type: 'arrow', id: made.id } : { type: 'box', id: from });
+      setSelection(made && l.way === 'out' ? { type: 'arrow', id: made.id } : { type: 'box', id: l.id });
     },
     [apply],
   );
@@ -373,9 +401,10 @@ export default function App() {
     setEditing(null);
     setLinking(null);
     setBeside({ arrowId, tap: { id: boxId, type, n: Date.now() + Math.random() } });
-    setTab('list');
+    // It opens over the list it was opened from: Write's, or the List's.
+    setTab(listTab());
     setEditorHidden(false);
-  }, []);
+  }, [listTab]);
   const closeBeside = useCallback(() => setBeside(null), []);
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
@@ -388,7 +417,9 @@ export default function App() {
     setSelection(null);
     setEditing(null);
     setLinking(null);
-    setTab('list');
+    setFolded(new Set());
+    setShowLevel(null);
+    setTab(listTab());
     setToast(
       warnings.length
         ? { kind: 'info', text: `${what} opened with some changes:`, detail: warnings }
@@ -497,7 +528,9 @@ export default function App() {
     setSelection(null);
     setEditing(null);
     setLinking(null);
-    setTab('list');
+    setFolded(new Set());
+    setShowLevel(null);
+    setTab(listTab());
     setEditorHidden(false);
     if (focus) setFocusBox(focus);
   }
@@ -507,6 +540,20 @@ export default function App() {
     startChart((presetId && presetChart(presetId)) || blankChart(), 'n1');
   };
   const extra = EXTRA_VIEWS.find((v) => v.id === tab);
+  /** Ask AI, at the top of the list (Write's or the List's). */
+  const askBox = (
+    <AskBox
+      chart={chart}
+      apply={apply}
+      undo={undo}
+      ask={ask}
+      hasKey={!!apiKey}
+      onSettings={() => setAiSettings(true)}
+      onPicture={choosePicture}
+      focusNotes={notesFocus}
+      onNotesFocused={() => setNotesFocus(false)}
+    />
+  );
 
   return (
     <div className="app">
@@ -626,7 +673,7 @@ export default function App() {
               <b>{extra.label}</b>
             </div>
           )}
-          {tab === 'list' && beside ? (
+          {(tab === 'list' || tab === 'write') && beside ? (
             <SideChartEditor
               key={beside.arrowId}
               chart={chart}
@@ -644,25 +691,34 @@ export default function App() {
               select={select}
               focusBox={focusBox}
               setFocusBox={setFocusBox}
+              linking={linking?.id ?? null}
+              setLinking={(id) => setLinking(id ? { id, way: 'out' } : null)}
+              onLinkTo={linkTo}
+              onSideChart={openBeside}
+              lookRequest={lookAsk}
+              marks={marks}
+              top={askBox}
+            />
+          ) : tab === 'write' ? (
+            <WritePanel
+              chart={chart}
+              apply={apply}
+              selection={selection}
+              select={select}
+              focusBox={focusBox}
+              setFocusBox={setFocusBox}
               linking={linking}
               setLinking={setLinking}
               onLinkTo={linkTo}
               onSideChart={openBeside}
               lookRequest={lookAsk}
               marks={marks}
-              top={
-                <AskBox
-                  chart={chart}
-                  apply={apply}
-                  undo={undo}
-                  ask={ask}
-                  hasKey={!!apiKey}
-                  onSettings={() => setAiSettings(true)}
-                  onPicture={choosePicture}
-                  focusNotes={notesFocus}
-                  onNotesFocused={() => setNotesFocus(false)}
-                />
-              }
+              folded={folded}
+              setFolded={setFolded}
+              level={showLevel}
+              setLevel={setShowLevel}
+              onNotice={(text) => setToast({ kind: 'info', text, action: { label: 'Undo', run: undo }, lastChange: true })}
+              top={askBox}
             />
           ) : (
             <div className="pane-body">
@@ -718,7 +774,8 @@ export default function App() {
             marks={marks}
             onMore={(id) => {
               setSelection({ type: 'box', id });
-              setTab('list');
+              // Write has a look for its items, in their panels; a note box's is in the List.
+              setTab(isSideBox(latest.current, id) ? 'list' : listTab());
               setEditorHidden(false);
               setLookAsk((n) => n + 1);
             }}
@@ -814,9 +871,10 @@ export default function App() {
 
 /** Closes a popup on a tap outside it or on Escape. */
 const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
-  { id: 'list', label: 'List', icon: 'list', title: 'The chart as a list: an item under another gets an arrow from it' },
+  { id: 'write', label: 'Write', icon: 'pen', title: 'Write the chart as a list: a line one level in gets an arrow from the line above' },
   { id: 'terms', label: 'Terms', icon: 'tag', title: 'The chart’s words, what each stands for and other names for it' },
   { id: 'style', label: 'Style', icon: 'look', title: 'Text sizes, and categories that colour the boxes' },
+  { id: 'list', label: 'List', icon: 'list', title: 'The chart as a list: an item under another gets an arrow from it' },
 ];
 const EXTRA_VIEWS: { id: Tab; label: string; note: string }[] = [
   { id: 'writing', label: 'Check the writing', note: 'Spelling and wording in the boxes and labels.' },

@@ -149,9 +149,14 @@ function previousAtLevel(c: Ctx, i: number): OutlineItem | undefined {
  * (a box that was beside another no longer is); with none it goes, and `link`
  * gives a box that had no arrow a new one. Other arrows keep pointing at the
  * same boxes the same way; one whose boxes end up in one row goes, unless it
- * holds one beside the other.
+ * holds one beside the other. With `side` the box goes right before (left) or
+ * after (right) `parent` in its row, and its arrow keeps that side.
  */
-function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number; after?: string; before?: string; link?: boolean }): Chart {
+function moveSubtree(
+  c: Ctx,
+  id: string,
+  target: { parent?: string; row: number; after?: string; before?: string; link?: boolean; side?: Side },
+): Chart {
   const { chart, idx } = c;
   const moved: string[] = [];
   const collect = (b: string) => {
@@ -181,6 +186,14 @@ function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number;
   const list = rows[target.row].boxes;
   const k = list.findIndex((b) => b.id === (target.after ?? target.before));
   list.splice(k < 0 ? list.length : target.after ? k + 1 : k, 0, idx.boxById.get(id)!);
+  // The boxes beside a moved box stay next to it, on their sides.
+  for (const b of moved) {
+    const side = b === id ? undefined : idx.placedBy.get(b);
+    if (!side || !set.has(side.from)) continue;
+    const row = rows[newRow(b)].boxes;
+    const [box] = row.splice(row.findIndex((x) => x.id === b), 1);
+    row.splice(row.findIndex((x) => x.id === side.from) + (side.side === 'right' ? 1 : 0), 0, box);
+  }
 
   const own = c.items[c.at.get(id)!].arrow;
   const joined = (from: string, to: string, up: boolean) => chart.arrows.some((a) => a.id !== own?.id && a.from === from && a.to === to && !!a.up === up);
@@ -190,7 +203,7 @@ function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number;
     if (a.id === own?.id) {
       if (!target.parent || joined(target.parent, id, !!a.up)) continue;
       const { side: _side, ...rest } = a;
-      next = { ...rest, from: target.parent };
+      next = { ...rest, from: target.parent, ...(target.side ? { side: target.side } : {}) };
     }
     const rf = newRow(next.from);
     const rt = newRow(next.to);
@@ -205,7 +218,8 @@ function moveSubtree(c: Ctx, id: string, target: { parent?: string; row: number;
     arrows.push(next);
   }
   if (!own && target.link && target.parent && !joined(target.parent, id, false)) {
-    arrows.push({ id: nextId(chart, 'e'), from: target.parent, to: id, kind: 'default', label: '' });
+    const side = target.side ? { side: target.side } : {};
+    arrows.push({ id: nextId(chart, 'e'), from: target.parent, to: id, kind: 'default', label: '', ...side });
   }
   // The labels of arrows it drops stay as terms.
   return keepRemoved(chart, normalize({ ...chart, rows, arrows }));
@@ -407,6 +421,74 @@ export function outdentItem(input: Chart, id: string): Chart {
   return moveSubtree(c, id, { parent: p.parent, row: p.row, after: p.box.id });
 }
 
+export type Place = 'under' | Side;
+
+/**
+ * Whether an item with a parent can be put under it (when it is beside it), or beside it on a side: there is room
+ * there, the item is not on that side already, and its arrow has no note box or flow chart beside it.
+ */
+export function canPlaceItem(chart: Chart, id: string, place: Place): boolean {
+  const c = context(chart);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it?.parent) return false;
+  if (place === 'under') return !!it.side;
+  if (it.side === place || !canAddBeside(chart, it.parent, place)) return false;
+  // A box on its other side would come between it and its parent.
+  if (c.kids.get(id)!.some((k) => c.idx.placedBy.get(k)?.side === (place === 'left' ? 'right' : 'left'))) return false;
+  const a = it.arrow;
+  return !a || (!a.sideChart && !(chart.sideBoxes ?? []).some((s) => s.arrowId === a.id));
+}
+
+/** Puts an item, with everything under it, under its parent or in its row beside it. */
+export function placeItem(input: Chart, id: string, place: Place): Chart {
+  if (!canPlaceItem(input, id, place)) return input;
+  const c = context(input);
+  const parent = c.items[c.at.get(id)!].parent!;
+  const row = c.idx.rowOf.get(parent)!;
+  if (place === 'under') return moveSubtree(c, id, { parent, row: row + 1, before: firstUnder(c, parent, id), link: true });
+  return moveSubtree(c, id, { parent, row, ...(place === 'left' ? { before: parent } : { after: parent }), link: true, side: place });
+}
+
+/** Where a dragged item lands: after the item `after` in the list (none: first), at level `depth`. */
+export interface DropSpot {
+  after?: string;
+  depth: number;
+}
+
+/**
+ * Moves an item, with everything under it, to a place and level of the list
+ * without it. It hangs from the nearest item above the place that is one level
+ * up, one row lower, and takes the place among the boxes of that row; a box and
+ * the boxes beside it are never split. Unchanged where that is no place.
+ */
+export function dropItem(input: Chart, id: string, spot: DropSpot): Chart {
+  const c = context(input);
+  const i = c.at.get(id);
+  if (i === undefined || spot.depth < 0) return input;
+  let end = i + 1;
+  while (end < c.items.length && c.items[end].depth > c.items[i].depth) end++;
+  const list = [...c.items.slice(0, i), ...c.items.slice(end)];
+  const gap = spot.after === undefined ? 0 : list.findIndex((it) => it.box.id === spot.after) + 1;
+  if (spot.after !== undefined && gap === 0) return input;
+  let parent: OutlineItem | undefined;
+  for (let j = gap - 1; j >= 0 && spot.depth > 0 && !parent; j--) if (list[j].depth === spot.depth - 1) parent = list[j];
+  if (spot.depth > 0 && !parent) return input;
+  const row = parent ? parent.row + 1 : 0;
+  // The last box of that row before the gap, else the first one after it.
+  const before = list.slice(0, gap).filter((it) => it.row === row);
+  const later = list.slice(gap).find((it) => it.row === row);
+  const anchor = before.length ? before[before.length - 1].box.id : later?.box.id;
+  // Widen it to its line: the boxes of the row beside each other, without the boxes being moved.
+  const moving = new Set(c.items.slice(i, end).map((it) => it.box.id));
+  const boxes = (c.chart.rows[row]?.boxes ?? []).map((b) => b.id);
+  const joined = (a: string, b: string) => c.idx.placedBy.get(a)?.from === b || c.idx.placedBy.get(b)?.from === a;
+  let k = boxes.indexOf(anchor ?? '');
+  const step = before.length ? 1 : -1;
+  while (k >= 0 && boxes[k + step] !== undefined && !moving.has(boxes[k + step]) && joined(boxes[k], boxes[k + step])) k += step;
+  const at = k < 0 ? undefined : boxes[k];
+  return moveSubtree(c, id, { parent: parent?.box.id, row, ...(before.length ? { after: at } : { before: at }), link: true });
+}
+
 /** Moves an item before the previous item of its level (-1) or after the next (+1). */
 export function moveItem(input: Chart, id: string, dir: -1 | 1): Chart {
   return moveBox(input, id, dir);
@@ -441,6 +523,51 @@ export function removeItem(input: Chart, id: string): Chart {
     after = k;
   }
   return removeBox(chart, id);
+}
+
+/** Removes an item and every item under it; their texts stay as terms. */
+export function removeBranch(input: Chart, id: string): Chart {
+  const c = context(input);
+  if (!c.at.has(id)) return input;
+  const all: string[] = [];
+  const walk = (k: string) => {
+    for (const kid of c.kids.get(k)!) walk(kid);
+    all.push(k);
+  };
+  walk(id);
+  return all.reduce((chart, k) => removeBox(chart, k), c.chart);
+}
+
+/** Whether an item with a parent and no sub-items can give way to an arrow from that parent to the box `otherId`. */
+export function canPointToBox(chart: Chart, id: string, otherId: string): boolean {
+  const c = context(chart);
+  const it = c.items[c.at.get(id) ?? -1];
+  if (!it?.parent || c.kids.get(id)!.length || otherId === id || otherId === it.parent || !c.at.has(otherId)) return false;
+  return canArrow(c.chart, it.parent, otherId).ok;
+}
+
+/** Removes an item and draws its arrow, look and all, from its parent to a box already in the chart; no text becomes a term. */
+export function pointToBox(input: Chart, id: string, otherId: string): Chart {
+  if (!canPointToBox(input, id, otherId)) return input;
+  const c = context(input);
+  const it = c.items[c.at.get(id)!];
+  const parent = it.parent!;
+  const own = it.arrow && !it.arrow.hidden ? it.arrow : undefined;
+  const removed = removeBox(c.chart, id);
+  const before = new Set(removed.arrows.map((a) => a.id));
+  const linked = addLink(removed, parent, otherId);
+  const made = linked.arrows.find((a) => !before.has(a.id));
+  let chart = linked;
+  if (made && own) {
+    chart = updateArrow(linked, made.id, {
+      kind: own.kind,
+      label: own.label,
+      ...(own.line ? { line: own.line } : {}),
+      ...(own.color ? { color: own.color } : {}),
+    });
+  }
+  const { textList, ...rest } = chart;
+  return { ...rest, ...(input.textList !== undefined ? { textList: input.textList } : {}) } as Chart;
 }
 
 /* ---------- arrows ---------- */
@@ -488,20 +615,62 @@ export function addLink(input: Chart, fromId: string, toId: string): Chart {
   return rt < rf ? addUpArrow(input, fromId, toId) : addArrow(input, fromId, toId);
 }
 
+/** Whether an arrow can go from `fromId` (where it starts as drawn) to `toId`: not within one row, and not twice the same way. */
+export function canArrow(chart: Chart, fromId: string, toId: string): { ok: boolean; why?: 'same level' | 'already joined' } {
+  const idx = indexChart(normalize(chart));
+  const [rf, rt] = [idx.rowOf.get(fromId), idx.rowOf.get(toId)];
+  if (rf === undefined || rt === undefined) return { ok: false };
+  if (rf === rt) return { ok: false, why: 'same level' };
+  const up = rt < rf;
+  const [from, to] = up ? [toId, fromId] : [fromId, toId];
+  if (chart.arrows.some((a) => a.from === from && a.to === to && !!a.up === up)) return { ok: false, why: 'already joined' };
+  return { ok: true };
+}
+
 /** Every other box, in list order: `ok` where an arrow from `id` can go to it. */
 export function linkTargets(chart: Chart, id: string): { box: Box; depth: number; ok: boolean; why?: string }[] {
   const c = context(chart);
   const me = c.items[c.at.get(id) ?? -1];
   if (!me) return [];
-  return c.items
-    .filter((it) => it.box.id !== id)
-    .map((it) => {
-      const sameRow = it.row === me.row;
-      const up = it.row < me.row;
-      const [from, to] = up ? [it.box.id, id] : [id, it.box.id];
-      const there = c.chart.arrows.some((a) => a.from === from && a.to === to && !!a.up === up);
-      return { box: it.box, depth: it.depth, ok: !sameRow && !there, ...(sameRow ? { why: 'same level' } : there ? { why: 'already joined' } : {}) };
-    });
+  return c.items.filter((it) => it.box.id !== id).map((it) => ({ box: it.box, depth: it.depth, ...canArrow(chart, id, it.box.id) }));
+}
+
+/** One arrow of a box, as drawn: `other` is the box at its other end. */
+export interface BoxArrow {
+  /** Absent for an item with a parent but no arrow to it. */
+  arrow?: Arrow;
+  other: Box;
+  /** Its own arrow, the own arrow of one of its sub-items, or any other. */
+  role: 'own' | 'kid' | 'extra';
+  /** The box whose own arrow it is (for `own` and `kid`). */
+  item?: string;
+}
+
+/** The arrows of a box by direction as drawn: those pointing away from it, and those pointing at it. */
+export function boxArrows(chart: Chart, id: string): { out: BoxArrow[]; into: BoxArrow[] } {
+  const c = context(chart);
+  const out: BoxArrow[] = [];
+  const into: BoxArrow[] = [];
+  const me = c.items[c.at.get(id) ?? -1];
+  if (!me) return { out, into };
+  const tailOf = (a: Arrow) => (a.up ? a.to : a.from);
+  const otherOf = (a: Arrow) => c.idx.boxById.get(a.from === id ? a.to : a.from)!;
+  const put = (a: Arrow, role: BoxArrow['role'], item?: string) =>
+    (tailOf(a) === id ? out : into).push({ arrow: a, other: otherOf(a), role, ...(item ? { item } : {}) });
+  const shown = new Set<string>();
+  const own = me.arrow;
+  const kidArrows = (c.kids.get(id) ?? []).map((k) => ({ k, a: c.items[c.at.get(k)!].arrow })).filter((x): x is { k: string; a: Arrow } => !!x.a);
+  for (const { a } of kidArrows) shown.add(a.id);
+  if (own) shown.add(own.id);
+  for (const { k, a } of kidArrows) if (tailOf(a) === id) put(a, 'kid', k);
+  if (own) put(own, 'own', id);
+  else if (me.parent) into.push({ other: c.idx.boxById.get(me.parent)!, role: 'own', item: id });
+  for (const { k, a } of kidArrows) if (tailOf(a) !== id) put(a, 'kid', k);
+  for (const a of c.chart.arrows) {
+    if (shown.has(a.id) || (a.from !== id && a.to !== id) || !c.idx.boxById.has(a.from) || !c.idx.boxById.has(a.to)) continue;
+    put(a, 'extra');
+  }
+  return { out, into };
 }
 
 /* ---------- typing ---------- */

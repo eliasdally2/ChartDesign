@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { parseNL } from './nl';
-import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
+import { addArrow, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
+import { addSideChart } from './sideChart';
 import { randomFull, rng } from '../test/randomCharts';
 import {
   addAboveItem,
@@ -10,13 +11,17 @@ import {
   addItemAfter,
   addLink,
   addStepOnArrow,
+  boxArrows,
+  canArrow,
   canAddAbove,
   canAddBeside,
   canAddStep,
   canIndent,
   canOutdent,
+  canPlaceItem,
   chartFromOutline,
   commitTyped,
+  dropItem,
   indentItem,
   linkTargets,
   moveItem,
@@ -25,11 +30,16 @@ import {
   outline,
   parseOutlineText,
   pasteItems,
+  placeItem,
   readTyped,
+  canPointToBox,
+  pointToBox,
+  removeBranch,
   removeItem,
   setOwnArrow,
 } from './outline';
 import type { Chart } from './types';
+import type { BoxArrow } from './outline';
 
 /** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`, texts are the ids. */
 function mk(rows: string[][], arrows: [string, string, ('left' | 'right')?][]): Chart {
@@ -804,6 +814,220 @@ describe('a box above and a step, on random charts', () => {
       check(c, step, `seed ${seed}, step on ${a.id}`);
       expect(arrow(step.chart, a.id), `seed ${seed}`).toMatchObject({ from: a.from, to: step.boxId });
       expect(step.chart.arrows.find((b) => b.from === step.boxId), `seed ${seed}`).toMatchObject({ to: a.to });
+    }
+  });
+});
+
+describe('arrows of a box', () => {
+  const c = mk([['A'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D']]);
+  const c2 = addUpArrow(c, 'D', 'A');
+  const ends = (l: BoxArrow[]) => l.map((x) => `${x.role}:${x.other.id}`);
+
+  it('canArrow says why an arrow cannot go', () => {
+    expect(canArrow(c, 'B', 'C')).toEqual({ ok: false, why: 'same level' });
+    expect(canArrow(c, 'A', 'B')).toEqual({ ok: false, why: 'already joined' });
+    expect(canArrow(c, 'B', 'A')).toEqual({ ok: true });
+    expect(canArrow(c2, 'D', 'A')).toEqual({ ok: false, why: 'already joined' });
+    expect(canArrow(c, 'A', 'D')).toEqual({ ok: true });
+  });
+
+  it("boxArrows lists a box's arrows by the end it is", () => {
+    const a = boxArrows(c2, 'A');
+    expect(ends(a.out)).toEqual(['kid:B', 'kid:C']);
+    expect(ends(a.into)).toEqual(['extra:D']);
+    const d = boxArrows(c2, 'D');
+    expect(ends(d.into)).toEqual(['own:B', 'extra:C']);
+    expect(ends(d.out)).toEqual(['extra:A']);
+    const b = boxArrows(c2, 'B');
+    expect(ends(b.out)).toEqual(['kid:D']);
+    expect(ends(b.into)).toEqual(['own:A']);
+  });
+
+  it('boxArrows puts an own arrow that points up in out, after the kids', () => {
+    const x = setOwnArrow(c, 'B', { dir: 'up' });
+    expect(ends(boxArrows(x, 'B').out)).toEqual(['kid:D', 'own:A']);
+    expect(boxArrows(x, 'B').into).toEqual([]);
+  });
+
+  it('boxArrows gives an item with a parent and no arrow an empty own entry', () => {
+    const x = mk([['A'], ['B', 'Y']], [['A', 'B']]);
+    const into = boxArrows(x, 'Y').into;
+    expect(into).toHaveLength(1);
+    expect(into[0].role).toBe('own');
+    expect(into[0].other.id).toBe('A');
+    expect(into[0].arrow).toBeUndefined();
+    expect(boxArrows(x, 'A').into).toEqual([]);
+  });
+
+  it('boxArrows lists the arrow to a box beside', () => {
+    const x = mk([['A', 'S']], [['A', 'S', 'right']]);
+    expect(ends(boxArrows(x, 'A').out)).toEqual(['kid:S']);
+    expect(ends(boxArrows(x, 'S').into)).toEqual(['own:A']);
+  });
+});
+
+describe('dropItem', () => {
+  it('drops an item at the top, first', () => {
+    expect(show(dropItem(tree(), 'D', { depth: 0 }))).toEqual(['D', 'A', '  ↓B', '  ↓C']);
+  });
+
+  it('drops an item as the last sub-item of another', () => {
+    const c = updateArrow(tree(), 'A>C', { kind: 'positive' });
+    const next = dropItem(c, 'C', { after: 'D', depth: 2 });
+    expect(show(next)).toEqual(['A', '  ↓B', '    ↓D', '    ↓C']);
+    expect(arrow(next, 'A>C')).toMatchObject({ from: 'B', kind: 'positive' });
+  });
+
+  it('the same place and level changes nothing', () => {
+    expect(show(dropItem(tree(), 'C', { after: 'D', depth: 1 }))).toEqual(show(tree()));
+  });
+
+  it('the same gap one level in is the same as indent', () => {
+    expect(show(dropItem(tree(), 'C', { after: 'D', depth: 2 }))).toEqual(show(indentItem(tree(), 'C')));
+  });
+
+  it('changes nothing for a level with no parent, or a gap inside the item', () => {
+    const c = tree();
+    expect(dropItem(c, 'C', { depth: 2 })).toBe(c);
+    expect(dropItem(c, 'B', { after: 'D', depth: 2 })).toBe(c);
+    expect(dropItem(c, 'C', { after: 'A', depth: 3 })).toBe(c);
+  });
+
+  it('an item with no arrow gets a plain one', () => {
+    const x = mk([['A', 'X'], ['B']], [['A', 'B']]);
+    const next = dropItem(x, 'X', { after: 'B', depth: 1 });
+    expect(show(next)).toEqual(['A', '  ↓B', '  ↓X']);
+    expect(next.arrows.find((a) => a.from === 'A' && a.to === 'X')?.kind).toBe('default');
+  });
+
+  it('keeps its links, and a link whose boxes end up in one row goes, its label kept as a term', () => {
+    const x = updateArrow(
+      mk([['A'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D']]),
+      'C>D',
+      { label: 'Feeds' },
+    );
+    const next = dropItem(x, 'D', { after: 'C', depth: 1 });
+    expect(next.arrows.find((a) => a.id === 'C>D')).toBeUndefined();
+    expect(next.textList).toContain('Feeds');
+    expect(next.rows.flatMap((r) => r.boxes.map((b) => b.id)).sort()).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('never lands between a box and the box beside it', () => {
+    const x = mk([['A'], ['B', 'S', 'C']], [['A', 'B'], ['B', 'S', 'right'], ['A', 'C']]);
+    expect(rows(dropItem(x, 'C', { after: 'B', depth: 1 }))[1]).toEqual(['B', 'S', 'C']);
+    expect(rows(dropItem(x, 'C', { after: 'A', depth: 1 }))[1]).toEqual(['C', 'B', 'S']);
+  });
+
+  it('random drops keep every box', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const rand = rng(seed * 17 + 3);
+      const c = normalize(randomFull(seed));
+      const list = outline(c);
+      const item = list[Math.floor(rand() * list.length)];
+      const i = list.indexOf(item);
+      let end = i + 1;
+      while (end < list.length && list[end].depth > item.depth) end++;
+      const rest = [...list.slice(0, i), ...list.slice(end)];
+      const pick = rand() < 0.2 || !rest.length ? undefined : rest[Math.floor(rand() * rest.length)];
+      const depth = Math.floor(rand() * ((pick ? pick.depth + 1 : 0) + 1));
+      const next = dropItem(c, item.box.id, { after: pick?.box.id, depth });
+      const boxes = (x: Chart) => x.rows.flatMap((r) => r.boxes.map((b) => b.id)).sort();
+      expect(boxes(next), `seed ${seed}`).toEqual(boxes(c));
+      const rowOf = new Map(next.rows.flatMap((r, ri) => r.boxes.map((b) => [b.id, ri] as const)));
+      const own = list[i].arrow?.id;
+      // An arrow between the item and its new parent may merge into the one that now joins them.
+      const now = outline(next).find((it) => it.box.id === item.box.id)!.parent;
+      for (const a of c.arrows) {
+        if (a.id === own || next.arrows.some((b) => b.id === a.id)) continue;
+        if ([a.from, a.to].sort().join() === [item.box.id, now].sort().join()) continue;
+        expect(rowOf.get(a.from), `seed ${seed}: ${a.id} gone`).toBe(rowOf.get(a.to));
+      }
+      for (const a of next.arrows) if (!a.side) expect(rowOf.get(a.from), `seed ${seed}: ${a.id}`).not.toBe(rowOf.get(a.to));
+    }
+  });
+});
+
+describe('placeItem', () => {
+  it('left turns an item into a box beside its parent', () => {
+    const c = updateArrow(tree(), 'A>B', { label: 'Raises' });
+    const next = placeItem(c, 'B', 'left');
+    expect(show(next)).toEqual(['A', '  ←B (Raises)', '    ↓D', '  ↓C']);
+    expect(rows(next)[0]).toEqual(['B', 'A']);
+  });
+
+  it('under brings a box beside back under its parent', () => {
+    const x = mk([['A', 'S'], ['D']], [['A', 'S', 'right'], ['S', 'D']]);
+    const next = placeItem(x, 'S', 'under');
+    expect(show(next)).toEqual(['A', '  ↓S', '    ↓D']);
+    expect(rows(next)).toEqual([['A'], ['S'], ['D']]);
+  });
+
+  it('keeps the boxes beside an item next to it', () => {
+    const x = mk([['A', 'W'], ['L', 'B']], [['A', 'W', 'right'], ['A', 'B'], ['B', 'L', 'left']]);
+    const next = placeItem(x, 'B', 'left');
+    expect(rows(next)[0]).toEqual(['L', 'B', 'A', 'W']);
+    expect(show(next)).toEqual(['A', '  ←B', '    ←L', '  →W']);
+    const y = mk([['A', 'W'], ['B', 'R']], [['A', 'W', 'right'], ['A', 'B'], ['B', 'R', 'right']]);
+    expect(canPlaceItem(y, 'B', 'left')).toBe(false);
+    expect(placeItem(y, 'B', 'left')).toBe(y);
+    expect(canPlaceItem(x, 'B', 'right')).toBe(false);
+  });
+
+  it('keeps boxes beside an item next to it when it moves a level', () => {
+    const x = mk([['A'], ['L', 'B', 'R'], ['D']], [['A', 'B'], ['B', 'L', 'left'], ['B', 'R', 'right'], ['B', 'D']]);
+    expect(rows(outdentItem(x, 'B'))[0]).toEqual(['A', 'L', 'B', 'R']);
+  });
+
+  it('canPlaceItem says no where it cannot', () => {
+    const c = tree();
+    for (const p of ['under', 'left', 'right'] as const) expect(canPlaceItem(c, 'A', p)).toBe(false);
+    expect(canPlaceItem(c, 'B', 'under')).toBe(false);
+    expect(placeItem(c, 'B', 'under')).toBe(c);
+    const x = mk([['A', 'S'], ['C']], [['A', 'S', 'right'], ['A', 'C']]);
+    expect(canPlaceItem(x, 'C', 'right')).toBe(false);
+    expect(placeItem(x, 'C', 'right')).toBe(x);
+    expect(canPlaceItem(x, 'S', 'right')).toBe(false);
+    const note = addSideBox(tree(), 'A>B').chart;
+    expect(canPlaceItem(note, 'B', 'left')).toBe(false);
+    expect(placeItem(note, 'B', 'left')).toBe(note);
+    const flow = addSideChart(tree(), 'A>B').chart;
+    expect(canPlaceItem(flow, 'B', 'left')).toBe(false);
+    expect(placeItem(flow, 'B', 'left')).toBe(flow);
+  });
+});
+
+describe('removeBranch and pointToBox', () => {
+  it('removeBranch removes an item and everything under it, keeping their texts as terms', () => {
+    const next = removeBranch(tree(), 'B');
+    expect(show(next)).toEqual(['A', '  ↓C']);
+    expect(next.textList).toContain('B');
+    expect(next.textList).toContain('D');
+  });
+
+  it("pointToBox draws the parent's arrow to the other box instead", () => {
+    let x = mk([['A'], ['B', 'C'], ['X']], [['A', 'B'], ['A', 'C'], ['B', 'X']]);
+    x = updateArrow(x, 'A>C', { kind: 'negative', label: 'Blocks', line: { dash: 'dashed' } });
+    expect(canPointToBox(x, 'C', 'X')).toBe(true);
+    const next = pointToBox(x, 'C', 'X');
+    expect(next.rows.flatMap((r) => r.boxes.map((b) => b.id))).not.toContain('C');
+    const made = next.arrows.filter((a) => !x.arrows.some((o) => o.id === a.id));
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ from: 'A', to: 'X', kind: 'negative', label: 'Blocks', line: { dash: 'dashed' } });
+    expect(made[0].up).toBeFalsy();
+    expect(next.textList ?? '').toEqual(x.textList ?? '');
+  });
+
+  it('pointToBox points up at a higher box', () => {
+    const x = mk([['A', 'E'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D']]);
+    const next = pointToBox(x, 'D', 'E');
+    expect(next.arrows.some((a) => a.from === 'E' && a.to === 'B' && a.up === true)).toBe(true);
+  });
+
+  it('pointToBox does nothing where it cannot', () => {
+    const c = tree();
+    for (const [id, other] of [['D', 'C'], ['D', 'B'], ['C', 'B'], ['B', 'C'], ['A', 'D']]) {
+      expect(canPointToBox(c, id, other)).toBe(false);
+      expect(pointToBox(c, id, other)).toBe(c);
     }
   });
 });

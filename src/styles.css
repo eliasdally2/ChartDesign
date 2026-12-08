@@ -538,6 +538,19 @@ select {
   color: var(--text);
   font-weight: 500;
 }
+.term-box {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  text-align: left;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  border-radius: var(--radius);
+  font-size: 14px;
+  cursor: pointer;
+}
 .term-near {
   display: flex;
   align-items: center;
@@ -1890,6 +1903,619 @@ input.li-label::placeholder {
 }
 .list-tips svg {
   vertical-align: -3px;
+}
+
+/* ---------- Write: the chart written as a list ---------- */
+
+.write {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+/* Picking the other end of an arrow being drawn. */
+.write-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  background: var(--accent-weak);
+  border-bottom: 1px solid var(--border);
+  color: #173a8f;
+  flex: none;
+}
+.write-banner span {
+  flex: 1;
+}
+.write-banner button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.write-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 8px 45vh 4px;
+  overscroll-behavior: contain;
+}
+.wl {
+  --d: 0;
+  /* A level steps in 22px, less in a narrow pane, so that a deep line keeps room to type in. */
+  --step: min(22px, calc(36cqw / max(var(--d), 1)));
+  position: relative;
+}
+/* A thin line down the left of the sub-items of each level, in that level's colour. */
+.wl-guide {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: calc(44px + var(--k) * var(--step) + var(--step) / 2 - 1px);
+  width: 2px;
+  opacity: 0.3;
+  pointer-events: none;
+}
+.wl-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  min-height: 48px;
+  padding: 2px 0;
+  border-radius: 10px;
+}
+.wl.sel > .wl-row {
+  background: var(--accent-weak);
+}
+.wl-row.marked {
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+.wl-grip {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #9aa3ad;
+  font-size: 18px;
+  touch-action: none;
+}
+.wl-indent {
+  flex: none;
+  width: calc(var(--d) * var(--step));
+}
+/* Where the collapse triangle goes, so that the texts of one level line up. */
+.wl-fold {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+}
+.wl-fold.open {
+  transform: rotate(90deg);
+}
+.wl-hidden {
+  flex: none;
+  align-self: center;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.write-show {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 8px 4px;
+}
+.write-show-label {
+  color: var(--muted);
+  font-size: 14px;
+  margin-right: 2px;
+}
+.write-show button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.write-show button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+.wl-bullet {
+  flex: none;
+  width: 16px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  line-height: 1;
+}
+.wl-sign {
+  flex: none;
+  min-width: 26px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The text and its label: the label goes under the text when there is no room beside it. */
+.wl-body {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+textarea.wl-text {
+  flex: 1 1 60%;
+  min-width: 0;
+  min-height: 44px;
+  resize: none;
+  overflow: hidden;
+  padding: 10px 6px;
+  line-height: 1.35;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+}
+textarea.wl-text:focus {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+.wl-label {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  margin-left: auto;
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-style: italic;
+  white-space: normal;
+  text-align: left;
+}
+.wl-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.wl-level {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--accent);
+  font-size: 20px;
+  font-weight: 700;
+}
+/* ⌄ has a border, so that it does not read as the collapse triangle. */
+.wl-open {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--muted);
+}
+.wl-open.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wl-open.on svg {
+  transform: rotate(180deg);
+}
+/* Picking the other end of an arrow: every line is one big button. */
+.write-list.picking .wl-row.off {
+  opacity: 0.45;
+}
+.wl-row.from {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--accent-weak);
+}
+.wl-pick {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  justify-content: flex-end;
+  padding: 0 10px;
+}
+.wl-pick:not(:disabled) {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.wl-pick:disabled {
+  opacity: 1;
+}
+.wl-why {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  color: var(--muted);
+}
+/* What shows under a line starts under its text; further left for a deep line in a narrow pane. */
+.wl-also,
+.wl-under {
+  margin-left: min(calc(130px + var(--d) * var(--step)), 40cqw);
+  margin-right: 4px;
+}
+.wl-also {
+  padding: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.wl-also i {
+  color: var(--text);
+}
+.wl-also-sign {
+  font-weight: 700;
+}
+.wl-also-label {
+  font-style: italic;
+}
+.wl-also.marked {
+  padding-left: 8px;
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+.wl-under {
+  margin-bottom: 6px;
+}
+.wl-under button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.write-add {
+  min-height: 44px;
+  margin: 10px 4px 0 44px;
+  border-style: dashed;
+  color: var(--muted);
+}
+.write-tips {
+  margin: 18px 6px 0;
+  padding: 12px 14px 12px 30px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fafbfc;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.write-tips li + li {
+  margin-top: 6px;
+}
+/* An item's panel (⌄), under its line: its arrows out and in. Everything in it is a size for a finger. */
+.ip {
+  /* Over the level guides, which a deep line's panel can reach across. */
+  position: relative;
+  z-index: 2;
+  margin: 2px 4px 10px min(calc(44px + var(--d) * var(--step)), 18cqw);
+  padding: 4px 10px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.ip:focus {
+  outline: none;
+}
+.ip button,
+.ip select,
+.ip input {
+  min-height: 44px;
+}
+.ip button {
+  min-width: 44px;
+}
+.ip .swatch {
+  width: 44px;
+  height: 44px;
+}
+.ip-h {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ip-none {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+/* + Arrow to (or from) another box, under its list of arrows; its field, Pick on the chart and the boxes offered. */
+button.ip-add {
+  margin-top: 2px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+button.ip-add[aria-expanded='true'] {
+  background: var(--accent-weak);
+}
+.ip-new {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.ip-new-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+input.ip-name {
+  flex: 1 1 180px;
+  min-width: 0;
+  /* 16 px or more, so iOS does not zoom in on the field. */
+  font-size: 16px;
+}
+.ip-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+button.ip-choice {
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  padding: 6px 10px;
+  font-size: 15px;
+  text-align: left;
+  white-space: normal;
+}
+.ip-why {
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+}
+/* A greyed choice says why in its own words: light, but still easy to read. */
+.ip button:disabled {
+  opacity: 0.6;
+}
+/* Box look ▸ and Place, or delete ▸: closed until tapped. */
+.ip-part[data-part='look'],
+.ip-part[data-part='place'] {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+button.ip-fold {
+  width: 100%;
+  margin-top: 4px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ip-tri {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.ip-fold[aria-expanded='true'] .ip-tri {
+  transform: rotate(90deg);
+}
+.ip .look {
+  padding: 4px 0 6px;
+}
+.ip .color-field {
+  height: 44px;
+  padding: 0 10px 0 8px;
+}
+.ip-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+/* Under, Left of, Right of: one above the other, as each names the box. */
+.seg.ip-place {
+  flex-direction: column;
+  max-width: 100%;
+}
+.seg.ip-place button {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: left;
+}
+.seg.ip-place button + button {
+  border-left: none;
+  border-top: 1px solid var(--border-strong);
+}
+.seg.ip-place button.on {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+button.ip-del {
+  flex-wrap: wrap;
+  max-width: 100%;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: left;
+}
+.ip-delete {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fdf3f3;
+}
+.ip-delete button {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: left;
+}
+.ip-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.ip-foot button {
+  padding: 0 18px;
+}
+/* One arrow: the box at its other end, its type, Label and ⋯. */
+.ar {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.ar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ar-end {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.ar-way {
+  color: var(--muted);
+  font-weight: 700;
+}
+select.ar-type {
+  height: 44px;
+  padding: 0 8px;
+  font-size: 15px;
+}
+.ar-switch {
+  gap: 8px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.ar-track {
+  position: relative;
+  width: 36px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--border-strong);
+  transition: background 0.15s;
+}
+.ar-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.25);
+  transition: transform 0.15s;
+}
+.ar-switch[aria-checked='true'] .ar-track {
+  background: var(--accent);
+}
+.ar-switch[aria-checked='true'] .ar-knob {
+  transform: translateX(14px);
+}
+.ar-dots {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+  font-size: 20px;
+  color: var(--muted);
+}
+.ar-dots.on {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+input.ar-label {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 15px;
+  font-style: italic;
+}
+.ar-under {
+  margin-top: 4px;
+}
+/* ⋯: the arrow's rarer settings, under its row. */
+.ar-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.ar-more .seg button {
+  gap: 4px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+/* Away from / Toward: one above the other, as each names a box. */
+.seg.ar-points {
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+.seg.ar-points button {
+  justify-content: flex-start;
+  min-width: 0;
+  height: auto;
+  padding: 6px 12px;
+  white-space: normal;
+  text-align: left;
+}
+.seg.ar-points button + button {
+  border-left: none;
+  border-top: 1px solid var(--border-strong);
+}
+.ar-more .seg button.on,
+.ar-more .toggle.on {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* An arrow's settings, under its item. */

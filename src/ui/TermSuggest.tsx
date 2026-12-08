@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { boxKey } from '../model/nl';
 import { nearTerm, suggestTerms, termsBesides } from '../model/terms';
-import type { Chart } from '../model/types';
+import type { Box, Chart } from '../model/types';
 
 /** Keeps the focus (and the iPad keyboard) in the field being typed in. */
 const keepFocus = (e: React.SyntheticEvent) => e.preventDefault();
@@ -21,21 +22,41 @@ export function TermSuggest({
   chart,
   typed,
   onPick,
+  boxes,
+  onBox,
   className = '',
   style,
 }: {
   chart: Chart;
   typed: string;
   onPick: (text: string) => void;
+  /** Boxes already in the chart to offer first, each with its note; their names are left out of the terms. */
+  boxes?: { box: Box; note: string }[];
+  onBox?: (id: string) => void;
   className?: string;
   style?: React.CSSProperties;
 }) {
   const terms = useMemo(() => termsBesides(chart, typed), [chart, typed]);
-  const chips = useMemo(() => suggestTerms(typed, terms), [typed, terms]);
+  const chips = useMemo(() => {
+    const named = new Set((boxes ?? []).map((b) => boxKey(b.box.text)));
+    return suggestTerms(typed, terms).filter((t) => !named.has(boxKey(t.text)));
+  }, [typed, terms, boxes]);
   const near = useMemo(() => nearTerm(typed, terms), [typed, terms]);
-  if (!chips.length && !near) return null;
+  if (!chips.length && !near && !boxes?.length) return null;
   return (
     <div className={`term-suggest ${className}`} style={style} role="group" aria-label="Terms to pick">
+      {boxes?.map((b) => (
+        <button
+          key={b.box.id}
+          type="button"
+          className="term-box"
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
+          onClick={() => onBox?.(b.box.id)}
+        >
+          <b>{b.box.text}</b> <span className="hint">{b.note}</span>
+        </button>
+      ))}
       {near && (
         <div className="term-near" role="status">
           <span>
