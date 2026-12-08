@@ -4,12 +4,16 @@
  * field for typing an arrow's label where it is drawn. Positions are the
  * layout's, times the chart's scale.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import type { LaidArrow, LaidBox, Pt } from '../layout/layout';
-import { canAddAbove, canAddBeside } from '../model/outline';
-import type { Chart } from '../model/types';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { LaidArrow, LaidBox, Layout, Pt } from '../layout/layout';
+import { boxKey } from '../model/nl';
+import { setKeepCase } from '../model/capitals';
+import { addSideBox, findBox, isSideBox, removeArrow, removeBox, setBoxCategory, updateArrow } from '../model/ops';
+import { canAddAbove, canAddBeside, canIndent, canOutdent, indentItem, outdentItem, outline, removeItem, setOwnArrow } from '../model/outline';
+import { ARROW_PALETTE, arrowColor, type ArrowKind, type Chart } from '../model/types';
 import { CapsHint, useCapsField } from './CapsHint';
-import { Icon } from './controls';
+import { Icon, type IconName, type Selection } from './controls';
+import type { Apply } from './history';
 
 /** Size of a button laid over the chart, and its gap from what it belongs to. */
 const SIZE = 44;
@@ -163,5 +167,256 @@ export function LabelEditor({
         style={{ left: left + width / 2, top: top - 6 }}
       />
     </>
+  );
+}
+
+const KINDS: { kind: ArrowKind; label: string; glyph: string }[] = [
+  { kind: 'default', label: 'Plain', glyph: '↓' },
+  { kind: 'positive', label: 'Stimulates', glyph: '⊕' },
+  { kind: 'negative', label: 'Inhibits', glyph: '⊖' },
+];
+
+/** One button of the toolbar: an icon or a glyph, its name for touch and screen readers, and pressed where it is a switch. */
+function Tool(p: { label: string; icon?: IconName; pressed?: boolean; disabled?: boolean; className?: string; onClick: () => void; children?: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={`sel-tool${p.pressed ? ' on' : ''}${p.className ? ` ${p.className}` : ''}`}
+      aria-label={p.label}
+      title={p.label}
+      aria-pressed={p.pressed}
+      disabled={p.disabled}
+      onClick={p.onClick}
+    >
+      {p.children ?? (p.icon && <Icon name={p.icon} size={18} />)}
+    </button>
+  );
+}
+
+const Sep = () => <span className="sel-sep" aria-hidden="true" />;
+
+/** A list of colours to pick one from, under the toolbar. */
+function ColourMenu({ label, options, value, onPick }: { label: string; options: { key: string; name: string; color?: string }[]; value: string; onPick: (key: string) => void }) {
+  return (
+    <div className="sel-menu" role="menu" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.key} type="button" role="menuitemradio" aria-checked={o.key === value} onClick={() => onPick(o.key)}>
+          <span className={`swatch${o.color ? '' : ' none'}`} style={o.color ? { background: o.color } : undefined} />
+          {o.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The toolbar by the selected box or arrow, with what is done to it most:
+ * above it (over its + above), or below it where there is no room above in
+ * the part of the chart in view, and never over it.
+ */
+export function SelectionBar({
+  chart,
+  layout,
+  selection,
+  scale: k,
+  apply,
+  select,
+  onEditText,
+  onEditLabel,
+  onMore,
+}: {
+  chart: Chart;
+  layout: Layout;
+  selection: Selection;
+  scale: number;
+  apply: Apply;
+  select: (s: Selection) => void;
+  onEditText: (boxId: string) => void;
+  onEditLabel: (arrowId: string) => void;
+  onMore: (boxId: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<'category' | 'colour' | null>(null);
+  const selKey = selection ? `${selection.type}:${selection.id}` : '';
+  useEffect(() => setMenu(null), [selKey]);
+  const items = useMemo(() => outline(chart), [chart]);
+
+  const laidBox = selection?.type === 'box' ? layout.boxes.find((b) => b.id === selection.id) : undefined;
+  const laidArrow = selection?.type === 'arrow' ? layout.arrows.find((a) => a.id === selection.id) : undefined;
+  // What it must not cover, in the layout's units, and the room the + buttons take above and below it.
+  let rect: { x: number; y: number; w: number; h: number } | undefined;
+  let plusAbove = false;
+  let plusBelow = false;
+  if (laidBox) {
+    rect = { x: laidBox.x, y: laidBox.y, w: laidBox.width, h: laidBox.height };
+    plusBelow = laidBox.row >= 0;
+    plusAbove = plusBelow && canAddAbove(chart, laidBox.id);
+  } else if (laidArrow) {
+    const xs = laidArrow.points.map((p) => p.x);
+    const ys = laidArrow.points.map((p) => p.y);
+    const lb = laidArrow.label;
+    if (lb) xs.push(lb.x, lb.x + lb.width), ys.push(lb.y, lb.y + lb.height);
+    rect = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const holder = el?.parentElement;
+    const scroller = el?.closest('.canvas-scroll');
+    if (!el || !holder || !scroller || !rect) return;
+    const view = scroller.getBoundingClientRect();
+    const h = holder.getBoundingClientRect();
+    const [vx0, vx1, vy0] = [view.left - h.left, view.right - h.left, view.top - h.top];
+    // As wide as the part of the chart in view at most: past that it goes on in a second row.
+    el.style.maxWidth = `${Math.max(SIZE + 8, vx1 - vx0 - 16)}px`;
+    const [bw, bh] = [el.offsetWidth, el.offsetHeight];
+    const above = rect.y * k - (plusAbove ? GAP + SIZE : 0) - GAP - bh;
+    const below = (rect.y + rect.h) * k + (plusBelow ? GAP + SIZE : 0) + GAP;
+    const left = Math.max(vx0 + 8, Math.min((rect.x + rect.w / 2) * k - bw / 2, vx1 - 8 - bw));
+    el.style.left = `${left}px`;
+    el.style.top = `${above >= vy0 + 4 ? above : below}px`;
+  });
+  if (!rect || !selection) return null;
+
+  const done = (fn: (c: Chart) => Chart) => {
+    setMenu(null);
+    apply(fn);
+  };
+  let tools: ReactNode;
+  if (laidBox) {
+    const id = laidBox.id;
+    const box = findBox(chart, id);
+    const side = isSideBox(chart, id);
+    const it = items.find((x) => x.box.id === id);
+    const own = it?.arrow;
+    const kept = !!box && !!chart.keepCase?.includes(boxKey(box.text));
+    const cat = chart.categories?.find((c) => c.id === box?.category);
+    tools = (
+      <>
+        <Tool label="Edit text" icon="pen" onClick={() => onEditText(id)} />
+        {!side && (
+          <>
+            <Sep />
+            {KINDS.map((t) => (
+              <Tool
+                key={t.kind}
+                label={t.label}
+                className={`kind ${t.kind}`}
+                pressed={!!own && !own.hidden && own.kind === t.kind}
+                disabled={!it?.parent}
+                onClick={() => done((c) => setOwnArrow(c, id, { kind: t.kind }))}
+              >
+                {t.glyph}
+              </Tool>
+            ))}
+            <Sep />
+            <Tool label="Category colour" pressed={menu === 'category'} onClick={() => setMenu(menu === 'category' ? null : 'category')}>
+              <span className={`swatch${cat ? '' : ' none'}`} style={cat ? { background: cat.color } : undefined} />
+            </Tool>
+            <Tool
+              label="Note box"
+              icon="notes"
+              disabled={!own || !!own.side || !!own.hidden}
+              onClick={() => {
+                if (!own) return;
+                const res = addSideBox(chart, own.id, '');
+                if (!res.boxId) return;
+                done(() => res.chart);
+                select({ type: 'box', id: res.boxId });
+                onEditText(res.boxId);
+              }}
+            />
+            <Sep />
+            <Tool label="Move out" icon="outdent" disabled={!canOutdent(chart, id)} onClick={() => done((c) => outdentItem(c, id))} />
+            <Tool label="Move in" icon="indent" disabled={!canIndent(chart, id)} onClick={() => done((c) => indentItem(c, id))} />
+          </>
+        )}
+        <Sep />
+        <Tool label="Keep as typed" pressed={kept} disabled={!box?.text.trim()} onClick={() => box && done((c) => setKeepCase(c, box.text, !kept))}>
+          <span className="sel-glyph">Aa</span>
+        </Tool>
+        <Tool
+          label="Delete"
+          icon="trash"
+          className="danger"
+          onClick={() => {
+            done((c) => (isSideBox(c, id) ? removeBox(c, id) : removeItem(c, id)));
+            select(null);
+          }}
+        />
+        <Tool label="More" icon="more" onClick={() => onMore(id)} />
+        {menu === 'category' && (
+          <ColourMenu
+            label="Category colour"
+            options={[...(chart.categories ?? []).map((c) => ({ key: c.id, name: c.name.trim() || 'Unnamed category', color: c.color })), { key: '', name: 'None' }]}
+            value={cat?.id ?? ''}
+            onPick={(to) => done((c) => setBoxCategory(setBoxCategory(c, id, null), id, to || null))}
+          />
+        )}
+      </>
+    );
+  } else {
+    const id = selection.id;
+    const a = chart.arrows.find((x) => x.id === id);
+    if (!a) return null;
+    const owner = items.find((x) => x.arrow?.id === id);
+    // An item's own arrow turns as the list turns it; a sideways one points left or right.
+    const dirs: { label: string; icon: IconName; on: boolean; dir: 'up' | 'down' }[] = a.side
+      ? [
+          { label: 'Points left', icon: 'left', on: (a.side === 'right') === !!a.up, dir: a.side === 'left' ? 'down' : 'up' },
+          { label: 'Points right', icon: 'right', on: (a.side === 'right') !== !!a.up, dir: a.side === 'left' ? 'up' : 'down' },
+        ]
+      : [
+          { label: 'Points down', icon: 'down', on: !a.up, dir: 'down' },
+          { label: 'Points up', icon: 'up', on: !!a.up, dir: 'up' },
+        ];
+    const turn = (dir: 'up' | 'down') => done((c) => (owner ? setOwnArrow(c, owner.box.id, { dir }) : updateArrow(c, id, { up: dir === 'up' })));
+    tools = (
+      <>
+        {KINDS.map((t) => (
+          <Tool key={t.kind} label={t.label} className={`kind ${t.kind}`} pressed={a.kind === t.kind} onClick={() => done((c) => updateArrow(c, id, { kind: t.kind }))}>
+            {t.glyph}
+          </Tool>
+        ))}
+        <Sep />
+        <Tool label="Label" icon="tag" disabled={!!a.side} onClick={() => onEditLabel(id)} />
+        <Tool label="Colour" pressed={menu === 'colour'} onClick={() => setMenu(menu === 'colour' ? null : 'colour')}>
+          <span className="swatch" style={{ background: arrowColor(a) }} />
+        </Tool>
+        <Tool label="Solid line" pressed={!a.line?.dash} onClick={() => done((c) => updateArrow(c, id, { line: { ...a.line, dash: undefined } }))}>
+          <span className="sel-line" />
+        </Tool>
+        <Tool label="Dashed line" pressed={a.line?.dash === 'dashed'} onClick={() => done((c) => updateArrow(c, id, { line: { ...a.line, dash: 'dashed' } }))}>
+          <span className="sel-line dashed" />
+        </Tool>
+        <Sep />
+        {dirs.map((d) => (
+          <Tool key={d.label} label={d.label} icon={d.icon} pressed={d.on} onClick={() => turn(d.dir)} />
+        ))}
+        <Sep />
+        <Tool
+          label="Delete"
+          icon="trash"
+          className="danger"
+          onClick={() => {
+            done((c) => removeArrow(c, id));
+            select(null);
+          }}
+        />
+        {menu === 'colour' && (
+          <ColourMenu
+            label="Colour"
+            options={ARROW_PALETTE.map((p) => ({ key: p.color, ...p }))}
+            value={arrowColor(a)}
+            onPick={(color) => done((c) => updateArrow(c, id, { color }))}
+          />
+        )}
+      </>
+    );
+  }
+  return (
+    <div ref={ref} className="sel-bar" role="toolbar" aria-label={laidBox ? 'Box tools' : 'Arrow tools'} onKeyDown={(e) => e.key === 'Escape' && setMenu(null)}>
+      {tools}
+    </div>
   );
 }

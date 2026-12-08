@@ -50,6 +50,8 @@ interface Props {
   top?: ReactNode;
   /** Opens the flow chart beside an arrow, to edit it (with the box to type in first); absent where none can be made. */
   onSideChart?: (arrowId: string, boxId?: string) => void;
+  /** Goes up each time the chart's toolbar asks for the selected box's look (its More). */
+  lookRequest?: number;
 }
 
 /** How an arrow card opens the flow chart beside its arrow. */
@@ -89,7 +91,7 @@ function rowLook(a: Arrow | undefined): { style?: CSSProperties; cls: string } {
  * settings, the field beside the text is its label, and the bar on top moves
  * the selected item between levels.
  */
-export function ListPanel({ chart, apply, selection, select, focusBox, setFocusBox, linking, setLinking, onLinkTo, top, onSideChart }: Props) {
+export function ListPanel({ chart, apply, selection, select, focusBox, setFocusBox, linking, setLinking, onLinkTo, top, onSideChart, lookRequest }: Props) {
   const items = useMemo(() => outline(chart), [chart]);
   const dups = useMemo(() => new Set(duplicateTexts(chart).map((d) => d.key)), [chart]);
   const [look, setLook] = useState(false);
@@ -125,6 +127,9 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
   useEffect(() => {
     if (blank && blank !== selId) setBlank(null);
   }, [blank, selId]);
+  useEffect(() => {
+    if (lookRequest) setLook(true);
+  }, [lookRequest]);
 
   const typingHere = () => !!document.activeElement?.closest?.('.li-row');
   /** The items typed in since their text was last read: only what was typed is read for arrows, labels and new items. */

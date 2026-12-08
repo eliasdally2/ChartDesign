@@ -132,6 +132,8 @@ export default function App() {
 
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  /** Counts the toolbar's More taps: each opens the selected box's look in the list. */
+  const [lookAsk, setLookAsk] = useState(0);
   const [focusBox, setFocusBox] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(loadTab);
   const setTab = useCallback((t: Tab) => {
@@ -642,6 +644,7 @@ export default function App() {
               setLinking={setLinking}
               onLinkTo={linkTo}
               onSideChart={openBeside}
+              lookRequest={lookAsk}
               top={
                 <NotesBox
                   chart={chart}
@@ -699,6 +702,12 @@ export default function App() {
             onToggleEditor={() => setEditorHidden(!editorHidden)}
             besideOpen={beside?.arrowId}
             onBeside={(arrowId, part) => openBeside(arrowId, part, false)}
+            onMore={(id) => {
+              setSelection({ type: 'box', id });
+              setTab('list');
+              setEditorHidden(false);
+              setLookAsk((n) => n + 1);
+            }}
           />
         </div>
       </main>

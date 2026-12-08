@@ -7,7 +7,7 @@ import { addAboveItem, addBesideItem, addChildItem, addStepOnArrow, canAddStep, 
 import type { BoxStyle, Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { CapsHint, useCapsField } from './CapsHint';
-import { LabelEditor, PlusButtons, StepButton, type PlusWhere } from './ChartTools';
+import { LabelEditor, PlusButtons, SelectionBar, StepButton, type PlusWhere } from './ChartTools';
 import { Icon, type Selection } from './controls';
 import type { Apply } from './history';
 import { TermSuggest } from './TermSuggest';
@@ -27,6 +27,8 @@ interface Props {
   besideOpen?: string;
   /** A tap on the flow chart beside an arrow: on one of its boxes or arrows (`part`), or anywhere in its frame. */
   onBeside?: (arrowId: string, part?: string) => void;
+  /** The toolbar's More: the box's settings in the list. */
+  onMore: (boxId: string) => void;
 }
 
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -40,7 +42,7 @@ function renderPrim(p: Prim, key: number): ReactNode {
 /** Two taps (or clicks) on the same thing within this many ms count as a double tap. */
 const DOUBLE_TAP_MS = 450;
 
-export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside }: Props) {
+export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside, onMore }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const holderRef = useRef<HTMLDivElement>(null);
@@ -165,6 +167,8 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
     select(null);
     setEditing(null);
     setLabelEdit(null);
+    // A tap on empty space in between: the next tap on a box is a first tap again.
+    lastTap.current = null;
   };
 
   const lines = scene.groups.find((g) => g.key === 'lines');
@@ -398,6 +402,19 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             )}
             {plusBox && <PlusButtons box={plusBox} scale={scale} chart={chart} onAdd={addBox} />}
             {stepArrow && <StepButton arrow={stepArrow} scale={scale} onAdd={addStep} />}
+            {!typing && (selBox || selArrow) && (
+              <SelectionBar
+                chart={chart}
+                layout={layout}
+                selection={selection}
+                scale={scale}
+                apply={apply}
+                select={select}
+                onEditText={(id) => setEditing(id)}
+                onEditLabel={(id) => setLabelEdit(id)}
+                onMore={onMore}
+              />
+            )}
             {labelArrow && (
               <LabelEditor
                 key={labelArrow.id}

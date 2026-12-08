@@ -781,6 +781,110 @@ textarea.code {
 .plus-btn:hover {
   filter: brightness(1.1);
 }
+.sel-bar {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  width: max-content;
+  box-sizing: border-box;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.sel-tool {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  touch-action: manipulation;
+}
+.sel-tool.on {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+.sel-tool:disabled {
+  opacity: 0.35;
+}
+.sel-tool.kind.positive {
+  color: #1a7f37;
+}
+.sel-tool.kind.negative {
+  color: #d1242f;
+}
+.sel-tool.danger {
+  color: var(--danger, #d1242f);
+}
+.sel-glyph {
+  font-size: 15px;
+  font-weight: 600;
+}
+.sel-sep {
+  width: 1px;
+  height: 28px;
+  margin: 0 3px;
+  background: var(--border-strong);
+}
+.sel-bar .swatch,
+.sel-menu .swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
+}
+.sel-bar .swatch.none,
+.sel-menu .swatch.none {
+  background: repeating-linear-gradient(135deg, #fff 0 4px, #d0d5dd 4px 6px);
+}
+.sel-line {
+  width: 22px;
+  border-top: 2.5px solid currentColor;
+}
+.sel-line.dashed {
+  border-top-style: dashed;
+}
+.sel-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.sel-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.sel-menu button[aria-checked='true'] {
+  background: var(--accent-weak);
+}
 .label-editor {
   position: absolute;
   z-index: 3;

@@ -238,7 +238,106 @@ const typeOnChart = async (page, text) => {
     check((await page.locator('.plus-btn').count()) > 0, '10. a selected box has its + buttons');
     await tapAway(page);
     await page.waitForTimeout(150);
-    check((await page.locator('.plus-btn').count()) === 0 && (await page.locator('.sel-box').count()) === 0, '10. a tap on empty space clears the selection and the + buttons go');
+    check((await page.locator('.plus-btn').count()) === 0 && (await page.locator('.sel-box').count()) === 0 && (await page.locator('.sel-bar').count()) === 0, '10. a tap on empty space clears the selection; the + buttons and the toolbar go');
+
+    /* 11. The toolbar by a selected box: big buttons, inside the window, over neither the box nor its + buttons. */
+    const bar = page.locator('.sel-bar');
+    const barTool = (name) => bar.getByRole('button', { name, exact: true });
+    const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    for (const text of ['Cortisol', 'Stress']) {
+      const id = idOf(c, text);
+      await boxOnChart(page, id).tap();
+      const bb = await bar.boundingBox();
+      const boxRect = await boxOnChart(page, id).boundingBox();
+      const sizes = await bar.getByRole('button').evaluateAll((els) => els.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
+      check(!!bb && inWindow(bb) && sizes.length >= 8 && sizes.every(([w, h]) => w >= 44 && h >= 44), `11. ${text}: the toolbar shows inside the window, ${sizes.length} buttons of 44 px or more`);
+      const pluses = await page.locator('.plus-btn').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+      check(!overlaps(bb, boxRect) && pluses.every((r) => !overlaps(bb, r)), `11. ${text}: it covers neither the box nor a + button`);
+      if (text === 'Stress') check(bb.y >= boxRect.y + boxRect.height, '11. with no room above the top box, the toolbar is below it');
+      else check(bb.y + bb.height <= boxRect.y, '11. above a lower box');
+    }
+
+    /* 12. The box's arrow type from the toolbar. */
+    await boxOnChart(page, cort).tap();
+    await barTool('Stimulates').tap();
+    c = await stored(page);
+    const intoCort = c.arrows.find((a) => a.to === cort && !a.side && a.from === hypo);
+    check(intoCort.kind === 'positive' && (await barTool('Stimulates').getAttribute('aria-pressed')) === 'true', '12. ⊕ on the box toolbar makes its arrow stimulate');
+
+    /* 13. The arrow toolbar: ⊖ turns it red on the chart and in the list. */
+    // Cortisol's + above and toolbar sit over the arrow into it: a tap on empty space first.
+    await tapAway(page);
+    await tapArrow(page, intoCort.id);
+    await barTool('Inhibits').tap();
+    c = await stored(page);
+    const red = await page.evaluate(() => [...document.querySelectorAll('.chart-svg line, .chart-svg polyline, .chart-svg path')].some((e) => (e.getAttribute('stroke') || '').toLowerCase() === '#d1242f'));
+    check(c.arrows.find((a) => a.id === intoCort.id).kind === 'negative' && red, '13. ⊖ on the arrow toolbar draws the arrow red');
+    check((await page.locator('.li-row.tint .li-text[aria-label^="Item Cortisol,"]').count()) === 1, '13. and the list shows Cortisol with a red arrow');
+    await barTool('Label').tap();
+    await page.waitForSelector('.label-editor');
+    await page.keyboard.type('via blood');
+    await page.keyboard.press('Enter');
+    await barTool('Colour').tap();
+    await page.getByRole('menuitemradio', { name: 'Blue' }).tap();
+    await barTool('Dashed line').tap();
+    await barTool('Points up').tap();
+    c = await stored(page);
+    const a13 = c.arrows.find((a) => a.id === intoCort.id);
+    check(a13.label === 'Via blood' && a13.color === '#1f6feb' && a13.line?.dash === 'dashed' && a13.up === true, `13. Label, Colour, Dashed and Up from the toolbar (${JSON.stringify(a13)})`);
+    await barTool('Points down').tap();
+    const link = c.arrows.find((a) => a.from === crh && a.to === cort);
+    await tapAway(page);
+    await tapArrow(page, link.id);
+    await barTool('Delete').tap();
+    c = await stored(page);
+    check(!c.arrows.some((a) => a.id === link.id) && (await bar.count()) === 0, '13. Delete removes the arrow, and its toolbar goes');
+
+    /* 14. A category colour from the toolbar shows in the list's settings and the Style tab. */
+    await page.getByRole('tab', { name: /^Style/ }).tap();
+    await page.getByLabel('New category name').tap();
+    await page.keyboard.type('Hormones');
+    await page.keyboard.press('Enter');
+    await page.getByRole('tab', { name: /^List/ }).tap();
+    await boxOnChart(page, cort).tap();
+    await barTool('Category colour').tap();
+    await page.getByRole('menuitemradio', { name: 'Hormones' }).tap();
+    c = await stored(page);
+    check(boxesOf(c).find((b) => b.id === cort).category === c.categories[0].id, '14. the toolbar puts Cortisol in Hormones');
+    await barTool('More').tap();
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(OUT, 'chart-more.png') });
+    const catSelect = page.locator('.look-panel select[aria-label="Category of the box"]');
+    check((await catSelect.isVisible()) && (await catSelect.evaluate((el) => el.selectedOptions[0].textContent)) === 'Hormones', '14. More opens its settings in the list, with Hormones as its category');
+    await page.getByRole('tab', { name: /^Style/ }).tap();
+    check(await page.locator('.cat-box', { hasText: 'Cortisol' }).locator('input').isChecked(), '14. and the Style tab has Cortisol ticked in Hormones');
+    await page.getByRole('tab', { name: /^List/ }).tap();
+
+    /* 15. Move out, Move in, Keep as typed and Edit text from the toolbar. */
+    await tapAway(page);
+    await boxOnChart(page, cort).tap();
+    const lv = await levelOf(page, 'Cortisol');
+    await barTool('Move out').tap();
+    const out15 = await levelOf(page, 'Cortisol');
+    await barTool('Move in').tap();
+    check(out15 === lv - 1 && (await levelOf(page, 'Cortisol')) === lv, `15. Move out and Move in change its level (${lv} → ${out15} → ${await levelOf(page, 'Cortisol')})`);
+    await barTool('Keep as typed').tap();
+    c = await stored(page);
+    check((await barTool('Keep as typed').getAttribute('aria-pressed')) === 'true' && (c.keepCase ?? []).length === 1, '15. Keep as typed is on, and kept for its text');
+    await barTool('Edit text').tap();
+    check(await page.locator('.inline-editor').isVisible(), '15. Edit text opens it for typing');
+    await page.keyboard.press('Escape');
+
+    /* 16. Delete from the toolbar: the box goes, its text stays as a term. */
+    c = await stored(page);
+    await tapAway(page);
+    await boxOnChart(page, idOf(c, 'Amygdala')).tap();
+    await barTool('Delete').tap();
+    c = await stored(page);
+    check(!idOf(c, 'Amygdala') && !(await list(page)).some((x) => x.trim() === 'Amygdala'), '16. Delete removes Amygdala from the chart and the list');
+    await page.getByRole('tab', { name: /^Terms/ }).tap();
+    const unused = await page.locator('.term-row:not(.used) input.term-text').evaluateAll((els) => els.map((e) => e.value));
+    check(unused.includes('Amygdala'), `16. Terms lists Amygdala as not used (${JSON.stringify(unused)})`);
+    await page.getByRole('tab', { name: /^List/ }).tap();
 
     await page.screenshot({ path: path.join(OUT, 'chart.png') });
     check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
