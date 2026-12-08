@@ -488,20 +488,62 @@ export function addLink(input: Chart, fromId: string, toId: string): Chart {
   return rt < rf ? addUpArrow(input, fromId, toId) : addArrow(input, fromId, toId);
 }
 
+/** Whether an arrow can go from `fromId` (where it starts as drawn) to `toId`: not within one row, and not twice the same way. */
+export function canArrow(chart: Chart, fromId: string, toId: string): { ok: boolean; why?: 'same level' | 'already joined' } {
+  const idx = indexChart(normalize(chart));
+  const [rf, rt] = [idx.rowOf.get(fromId), idx.rowOf.get(toId)];
+  if (rf === undefined || rt === undefined) return { ok: false };
+  if (rf === rt) return { ok: false, why: 'same level' };
+  const up = rt < rf;
+  const [from, to] = up ? [toId, fromId] : [fromId, toId];
+  if (chart.arrows.some((a) => a.from === from && a.to === to && !!a.up === up)) return { ok: false, why: 'already joined' };
+  return { ok: true };
+}
+
 /** Every other box, in list order: `ok` where an arrow from `id` can go to it. */
 export function linkTargets(chart: Chart, id: string): { box: Box; depth: number; ok: boolean; why?: string }[] {
   const c = context(chart);
   const me = c.items[c.at.get(id) ?? -1];
   if (!me) return [];
-  return c.items
-    .filter((it) => it.box.id !== id)
-    .map((it) => {
-      const sameRow = it.row === me.row;
-      const up = it.row < me.row;
-      const [from, to] = up ? [it.box.id, id] : [id, it.box.id];
-      const there = c.chart.arrows.some((a) => a.from === from && a.to === to && !!a.up === up);
-      return { box: it.box, depth: it.depth, ok: !sameRow && !there, ...(sameRow ? { why: 'same level' } : there ? { why: 'already joined' } : {}) };
-    });
+  return c.items.filter((it) => it.box.id !== id).map((it) => ({ box: it.box, depth: it.depth, ...canArrow(chart, id, it.box.id) }));
+}
+
+/** One arrow of a box, as drawn: `other` is the box at its other end. */
+export interface BoxArrow {
+  /** Absent for an item with a parent but no arrow to it. */
+  arrow?: Arrow;
+  other: Box;
+  /** Its own arrow, the own arrow of one of its sub-items, or any other. */
+  role: 'own' | 'kid' | 'extra';
+  /** The box whose own arrow it is (for `own` and `kid`). */
+  item?: string;
+}
+
+/** The arrows of a box by direction as drawn: those pointing away from it, and those pointing at it. */
+export function boxArrows(chart: Chart, id: string): { out: BoxArrow[]; into: BoxArrow[] } {
+  const c = context(chart);
+  const out: BoxArrow[] = [];
+  const into: BoxArrow[] = [];
+  const me = c.items[c.at.get(id) ?? -1];
+  if (!me) return { out, into };
+  const tailOf = (a: Arrow) => (a.up ? a.to : a.from);
+  const otherOf = (a: Arrow) => c.idx.boxById.get(a.from === id ? a.to : a.from)!;
+  const put = (a: Arrow, role: BoxArrow['role'], item?: string) =>
+    (tailOf(a) === id ? out : into).push({ arrow: a, other: otherOf(a), role, ...(item ? { item } : {}) });
+  const shown = new Set<string>();
+  const own = me.arrow;
+  const kidArrows = (c.kids.get(id) ?? []).map((k) => ({ k, a: c.items[c.at.get(k)!].arrow })).filter((x): x is { k: string; a: Arrow } => !!x.a);
+  for (const { a } of kidArrows) shown.add(a.id);
+  if (own) shown.add(own.id);
+  for (const { k, a } of kidArrows) if (tailOf(a) === id) put(a, 'kid', k);
+  if (own) put(own, 'own', id);
+  else if (me.parent) into.push({ other: c.idx.boxById.get(me.parent)!, role: 'own', item: id });
+  for (const { k, a } of kidArrows) if (tailOf(a) !== id) put(a, 'kid', k);
+  for (const a of c.chart.arrows) {
+    if (shown.has(a.id) || (a.from !== id && a.to !== id) || !c.idx.boxById.has(a.from) || !c.idx.boxById.has(a.to)) continue;
+    put(a, 'extra');
+  }
+  return { out, into };
 }
 
 /* ---------- typing ---------- */

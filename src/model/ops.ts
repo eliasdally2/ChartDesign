@@ -494,6 +494,11 @@ export function updateArrow(
   return structural || 'hidden' in patch ? normalize(next) : next;
 }
 
+/** Clears an arrow's label; its text stays as a term. */
+export function clearLabel(chart: Chart, arrowId: string): Chart {
+  return keepRemoved(chart, updateArrow(chart, arrowId, { label: '' }));
+}
+
 function withLine(a: Arrow, line: LineStyle | undefined): Arrow {
   const { line: _old, ...rest } = a;
   return line ? { ...rest, line } : rest;

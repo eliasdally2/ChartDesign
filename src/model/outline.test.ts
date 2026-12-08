@@ -10,6 +10,8 @@ import {
   addItemAfter,
   addLink,
   addStepOnArrow,
+  boxArrows,
+  canArrow,
   canAddAbove,
   canAddBeside,
   canAddStep,
@@ -30,6 +32,7 @@ import {
   setOwnArrow,
 } from './outline';
 import type { Chart } from './types';
+import type { BoxArrow } from './outline';
 
 /** A chart from row lists of ids and [from, to] pairs; arrow ids are `from>to`, texts are the ids. */
 function mk(rows: string[][], arrows: [string, string, ('left' | 'right')?][]): Chart {
@@ -805,5 +808,53 @@ describe('a box above and a step, on random charts', () => {
       expect(arrow(step.chart, a.id), `seed ${seed}`).toMatchObject({ from: a.from, to: step.boxId });
       expect(step.chart.arrows.find((b) => b.from === step.boxId), `seed ${seed}`).toMatchObject({ to: a.to });
     }
+  });
+});
+
+describe('arrows of a box', () => {
+  const c = mk([['A'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D']]);
+  const c2 = addUpArrow(c, 'D', 'A');
+  const ends = (l: BoxArrow[]) => l.map((x) => `${x.role}:${x.other.id}`);
+
+  it('canArrow says why an arrow cannot go', () => {
+    expect(canArrow(c, 'B', 'C')).toEqual({ ok: false, why: 'same level' });
+    expect(canArrow(c, 'A', 'B')).toEqual({ ok: false, why: 'already joined' });
+    expect(canArrow(c, 'B', 'A')).toEqual({ ok: true });
+    expect(canArrow(c2, 'D', 'A')).toEqual({ ok: false, why: 'already joined' });
+    expect(canArrow(c, 'A', 'D')).toEqual({ ok: true });
+  });
+
+  it("boxArrows lists a box's arrows by the end it is", () => {
+    const a = boxArrows(c2, 'A');
+    expect(ends(a.out)).toEqual(['kid:B', 'kid:C']);
+    expect(ends(a.into)).toEqual(['extra:D']);
+    const d = boxArrows(c2, 'D');
+    expect(ends(d.into)).toEqual(['own:B', 'extra:C']);
+    expect(ends(d.out)).toEqual(['extra:A']);
+    const b = boxArrows(c2, 'B');
+    expect(ends(b.out)).toEqual(['kid:D']);
+    expect(ends(b.into)).toEqual(['own:A']);
+  });
+
+  it('boxArrows puts an own arrow that points up in out, after the kids', () => {
+    const x = setOwnArrow(c, 'B', { dir: 'up' });
+    expect(ends(boxArrows(x, 'B').out)).toEqual(['kid:D', 'own:A']);
+    expect(boxArrows(x, 'B').into).toEqual([]);
+  });
+
+  it('boxArrows gives an item with a parent and no arrow an empty own entry', () => {
+    const x = mk([['A'], ['B', 'Y']], [['A', 'B']]);
+    const into = boxArrows(x, 'Y').into;
+    expect(into).toHaveLength(1);
+    expect(into[0].role).toBe('own');
+    expect(into[0].other.id).toBe('A');
+    expect(into[0].arrow).toBeUndefined();
+    expect(boxArrows(x, 'A').into).toEqual([]);
+  });
+
+  it('boxArrows lists the arrow to a box beside', () => {
+    const x = mk([['A', 'S']], [['A', 'S', 'right']]);
+    expect(ends(boxArrows(x, 'A').out)).toEqual(['kid:S']);
+    expect(ends(boxArrows(x, 'S').into)).toEqual(['own:A']);
   });
 });
