@@ -189,6 +189,16 @@ const big = async (loc) => {
   await undo();
   check((await boxText(page, 'n6')) === 'H1 receptor', 'one Undo, after closing, brings H1 receptor back');
 
+  /* ---- 3b. the same changes in ⋯ → Check the writing ---- */
+  const asked = named('text_formatting').length;
+  await menu('Check the writing');
+  const view = page.locator('.writing-panel');
+  await view.locator('.change-row', { hasText: 'H₁ receptor' }).waitFor({ timeout: 5000 }).catch(() => {});
+  check((await view.locator('.change-row', { hasText: 'H₁ receptor' }).count()) === 1, '⋯ → Check the writing offers the H₁ receptor change too');
+  check((await view.locator('.change-row', { hasText: 'Glucagnon' }).count()) === 1, 'and the misspelling');
+  check(named('text_formatting').length === asked, `without a second request (${named('text_formatting').length})`);
+  await page.screenshot({ path: path.join(OUT, 'savecheck-writing.png') });
+
   /* ---- 4. Skip ---- */
   await openSave();
   await row('H₁ receptor').waitFor({ timeout: 5000 }).catch(() => {});

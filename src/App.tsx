@@ -667,7 +667,14 @@ export default function App() {
               ) : tab === 'style' ? (
                 <StylePanel chart={chart} apply={apply} />
               ) : (
-                <WritingPanel chart={chart} apply={apply} select={select} />
+                <WritingPanel
+                  chart={chart}
+                  apply={apply}
+                  select={select}
+                  apiKey={apiKey}
+                  enabled={formatPref !== 'off'}
+                  onSettings={() => setAiSettings(true)}
+                />
               )}
             </div>
           )}
