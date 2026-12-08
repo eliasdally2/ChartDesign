@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { parseNL } from './nl';
-import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow } from './ops';
+import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
 import {
   addBesideItem,
   addChildItem,
@@ -293,6 +293,19 @@ describe('text to list', () => {
     const blank = addItemAfter(tree(), 'C', '');
     const filled = pasteItems(blank.chart, blank.boxId, parseOutlineText('X\n  Y'));
     expect(show(filled.chart)).toEqual(['A', '  ↓B', '    ↓D', '  ↓C', '  ↓X', '    ↓Y']);
+  });
+  it('reads pasted lines of connections: the arrow’s items under the line’s first box, and so are the indented lines', () => {
+    const id = emptyChart().rows[0].boxes[0].id;
+    const blank = updateBoxText(emptyChart(), id, '');
+    const { chart } = pasteItems(blank, id, parseOutlineText('Stress → CRH\n\tCortisol'));
+    expect(show(chart)).toEqual(['Stress', '  ↓CRH', '  ↓Cortisol']);
+  });
+
+  it('reads arrow words in a pasted line', () => {
+    const id = emptyChart().rows[0].boxes[0].id;
+    const { chart } = pasteItems(updateBoxText(emptyChart(), id, ''), id, parseOutlineText('Insulin → inhibits → Glucose output'));
+    expect(show(chart)).toEqual(['Insulin', '  ↓Glucose output']);
+    expect(chart.arrows[0].kind).toBe('negative');
   });
 });
 

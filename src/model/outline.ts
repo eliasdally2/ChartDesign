@@ -621,7 +621,8 @@ export function chartFromOutline(items: TextItem[], base: Chart): Chart {
 
 /**
  * Adds a list after an item: its top lines at the item's level, the rest
- * under them. An empty item takes the first line itself.
+ * under them. An empty item takes the first line itself. A line with arrows
+ * is read as if typed into its item.
  */
 export function pasteItems(input: Chart, id: string, items: TextItem[]): { chart: Chart; boxId: string } {
   let chart = normalize(input);
@@ -639,6 +640,8 @@ export function pasteItems(input: Chart, id: string, items: TextItem[]): { chart
       chart = res.chart;
       boxId = res.boxId;
     }
+    // A line of connections ("Stress → CRH"): its items go under its first box, and the list goes on from that box.
+    if (RIGHT_ARROW.test(it.text)) chart = commitTyped(chart, boxId, it.text).chart;
     last.length = d;
     last[d] = boxId;
   });
