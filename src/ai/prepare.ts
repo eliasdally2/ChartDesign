@@ -4,6 +4,7 @@
  * may move. This file holds the two steps around the requests: what is sent,
  * and what the answer leaves in the chart.
  */
+import { chartTexts, keepAsTerms } from '../model/kept';
 import { chartToNL } from '../model/nl';
 import { emptyChart } from '../model/ops';
 import type { Chart } from '../model/types';
@@ -35,7 +36,7 @@ export function prepareSource(chart: Chart): PrepareSource | null {
  */
 export function applyPrepared(chart: Chart, answer: { extraction: Extraction; terms: ExtractedTerm[] }): Chart {
   const { nl: _nl, ...rest } = chart;
-  const made = applyExtraction(rest, answer.extraction, 'replace', answer.terms).chart;
+  const made = keepAsTerms(applyExtraction(rest, answer.extraction, 'replace', answer.terms).chart, chartTexts(chart));
   const named = !isBlankChart(chart) && chart.name.trim() && chart.name !== emptyChart().name;
   return named ? { ...made, name: chart.name } : made;
 }

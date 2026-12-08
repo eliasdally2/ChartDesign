@@ -62,9 +62,18 @@ describe('what Prepare leaves', () => {
   it('keeps the old terms and adds what the answer’s stand for', () => {
     const c = made();
     const terms = termList(c);
-    expect(c.textList).toBe('Zebra\nGiraffe');
+    expect(c.textList!.startsWith('Zebra\nGiraffe\n')).toBe(true);
     expect(terms.find((t) => t.text === 'Zebra')?.meaning).toBe('a striped horse');
     expect(terms.find((t) => t.text === 'ACTH')?.meaning).toBe('adrenocorticotropic hormone');
+  });
+
+  it('keeps the old chart’s texts the answer left out as terms', () => {
+    const c = made();
+    const now = new Set(c.rows.flatMap((r) => r.boxes.map((b) => b.text.toLowerCase())));
+    const gone = sampleChart().rows.flatMap((r) => r.boxes.map((b) => b.text)).filter((t) => t && !now.has(t.toLowerCase()));
+    expect(gone.length).toBeGreaterThan(0);
+    const listed = new Set(termList(c).map((t) => t.text.toLowerCase()));
+    for (const t of gone) expect(listed.has(t.toLowerCase())).toBe(true);
   });
 
   it('keeps the notes and the chart’s settings', () => {

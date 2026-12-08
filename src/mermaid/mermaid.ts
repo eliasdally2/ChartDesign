@@ -213,6 +213,11 @@ export function toMermaid(chart: Chart): string {
 
 /* ---------- reading ---------- */
 
+/** A `%% cd:` line ChartDesign reads: its kind, then its JSON. */
+export const CD_LINE = /^\s*%%\s*cd:(chart|rows|side|join|joined|apart|nl|cat|terms|arrow|beside)\s+(.*)$/;
+/** The warning for a `%% cd:` line whose JSON could not be read. */
+export const UNREAD_SETTINGS = 'Some ChartDesign settings in the file could not be read and were skipped.';
+
 export interface ImportResult {
   chart: Chart;
   warnings: string[];
@@ -583,7 +588,7 @@ export function fromMermaid(src: string): ImportResult {
   let metaArrow: Record<string, { color?: unknown; hidden?: unknown; side?: unknown; back?: unknown; kind?: unknown; label?: unknown; line?: unknown }> = {};
   let metaBeside: Record<string, unknown> = {};
   for (const line of text.split('\n')) {
-    const m = /^\s*%%\s*cd:(chart|rows|side|join|joined|apart|nl|cat|terms|arrow|beside)\s+(.*)$/.exec(line);
+    const m = CD_LINE.exec(line);
     if (!m) continue;
     try {
       if (m[1] === 'chart') meta = JSON.parse(m[2]);
@@ -604,7 +609,7 @@ export function fromMermaid(src: string): ImportResult {
       }
       else metaSide = JSON.parse(m[2]) ?? {};
     } catch {
-      warnings.push('Some ChartDesign settings in the file could not be read and were skipped.');
+      warnings.push(UNREAD_SETTINGS);
     }
   }
 

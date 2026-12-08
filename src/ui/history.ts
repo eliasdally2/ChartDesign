@@ -19,7 +19,7 @@ const LIMIT = 200;
 const COALESCE_MS = 1200;
 
 /** Puts the last touches on a changed chart; `finished` is false while a field is being typed in. */
-export type Finish = (chart: Chart, finished: boolean) => Chart;
+export type Finish = (chart: Chart, finished: boolean, before?: Chart) => Chart;
 
 /**
  * The history's steps. Every change goes through `finish`: a change with a
@@ -28,7 +28,7 @@ export type Finish = (chart: Chart, finished: boolean) => Chart;
 export const historyReducer = (finish: Finish) => (s: HistoryState, a: HistoryAction): HistoryState => {
   switch (a.type) {
     case 'apply': {
-      const next = finish(a.fn(s.present), !a.key);
+      const next = finish(a.fn(s.present), !a.key, s.present);
       if (next === s.present) return s;
       const now = Date.now();
       // Typing into the same field within a moment is one undo step.

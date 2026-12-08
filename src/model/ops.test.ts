@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { indexChart, joinOf, meetingOf, normalize } from './graph';
 import {
   addArrow,
+  addChildBox,
   isEmptyChart,
   addCategory,
   addSideBox,
@@ -400,5 +401,18 @@ describe('isEmptyChart', () => {
     expect(isEmptyChart(updateBoxText(c, c.rows[0].boxes[0].id, 'Stress'))).toBe(false);
     expect(isEmptyChart({ ...blank, notes: 'Stress raises cortisol.' })).toBe(false);
     expect(isEmptyChart({ ...blank, notes: '   ' })).toBe(true);
+  });
+
+  it('is not a chart with anything else the user made: terms, a text list, categories, kept texts, a name, settings, boxes or arrows', () => {
+    const c = emptyChart();
+    const blank = updateBoxText(c, c.rows[0].boxes[0].id, '');
+    expect(isEmptyChart({ ...blank, terms: { Insulin: { meaning: 'A hormone' } } })).toBe(false);
+    expect(isEmptyChart({ ...blank, textList: 'Insulin' })).toBe(false);
+    expect(isEmptyChart({ ...blank, textList: ' \n ' })).toBe(true);
+    expect(isEmptyChart({ ...blank, categories: [{ id: 'k1', name: 'Hormones', color: '#1f6feb' }] })).toBe(false);
+    expect(isEmptyChart({ ...blank, keepCase: ['ph'] })).toBe(false);
+    expect(isEmptyChart({ ...blank, name: 'Stress response' })).toBe(false);
+    expect(isEmptyChart({ ...blank, settings: { ...blank.settings, labelFontSize: blank.settings.labelFontSize + 2 } })).toBe(false);
+    expect(isEmptyChart(addChildBox(blank, blank.rows[0].boxes[0].id).chart)).toBe(false);
   });
 });

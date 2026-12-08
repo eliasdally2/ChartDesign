@@ -44,6 +44,11 @@ const openStart = async (page) => {
 };
 const closed = (page) => start(page).waitFor({ state: 'detached' });
 const code = (page) => page.getByRole('dialog', { name: 'Mermaid code' });
+/** At least 44 px high and wide, for a finger. */
+const big = async (loc) => {
+  const b = await loc.boundingBox();
+  return !!b && b.height >= 44 && b.width >= 44;
+};
 const undo = async (page) => {
   await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } });
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -91,6 +96,11 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   await page.waitForSelector('.chart-svg [data-box]');
   check((await start(page).count()) === 0, 'once something is typed, the chart opens without the Start screen');
   same(await texts(page), ['Stress'], 'as it was left');
+  // A chart with no box text, but terms and a name of its own, is a chart all the same.
+  await startWithSample(page, {}, { ...SAMPLE, rows: [{ id: 'r1', boxes: [{ id: 'n1', text: '', style: {} }] }], arrows: [], terms: { Insulin: { meaning: 'A hormone' } } });
+  check((await start(page).count()) === 0, 'a saved chart with terms but no box text opens as it was, without the Start screen');
+  const kept = await stored(page);
+  check(kept.terms && kept.terms.Insulin && kept.name === SAMPLE.name, 'its terms and name are still there');
 
   /* ---------- the ⋯ menu ---------- */
   await page.getByRole('button', { name: 'More' }).click();
@@ -105,6 +115,7 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   await withSample(page);
   await openStart(page);
   check((await start(page).getByRole('button', { name: 'Close' }).count()) === 1, 'opened from the menu, it has a Close button');
+  check(await big(start(page).getByRole('button', { name: 'Close' })), 'at least 44 px for a finger');
   await start(page).getByRole('button', { name: 'Close' }).click();
   await closed(page);
   check((await boxes(page)) === 5, 'which leaves the chart as it was');
@@ -162,6 +173,8 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   check(await code(page).isVisible() && (await paste.isVisible()), 'Paste Mermaid code opens the Mermaid code at the field to paste it in');
   check(await paste.evaluate((el) => el === document.activeElement), 'with the cursor in it');
   await paste.fill('graph TD\n  A[Cold] --> B[Shivering]');
+  for (const name of ['Copy', 'Close', 'Open this code'])
+    check(await big(code(page).getByRole('button', { name, exact: true })), `the Mermaid code’s ${name} is at least 44 px for a finger`);
   await code(page).getByRole('button', { name: 'Open this code' }).click();
   await page.waitForTimeout(300);
   check((await boxes(page)) === 2, 'the code opens as the chart');
@@ -209,6 +222,31 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   await page.keyboard.press('Escape');
   check((await code(page).count()) === 0, 'Escape closes the Mermaid code');
   await page.screenshot({ path: path.join(OUT, 'start-code.png') });
+
+  // A %% cd: line that is not complete is refused: the chart keeps its name and settings, and the code typed stays, with why.
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('menuitem', { name: /^Mermaid code…/ }).click();
+  await code(page).waitFor();
+  const whole = await field.inputValue();
+  const was = await stored(page);
+  const broken = whole.replace(/^(%% cd:chart .*)\}$/m, '$1');
+  check(broken !== whole, '(the code has a %% cd:chart line to break)');
+  await field.click();
+  await field.fill(broken);
+  await page.waitForTimeout(100);
+  check(((await code(page).locator('.error').textContent()) ?? '').includes('%% cd:'), 'a %% cd: line that is not complete is refused, and it says so');
+  const now = await stored(page);
+  check(now.name === was.name && JSON.stringify(now.settings) === JSON.stringify(was.settings), 'the chart keeps its name and settings');
+  await code(page).locator('.hint').first().click();
+  await page.waitForTimeout(100);
+  check((await field.inputValue()) === broken && (await code(page).locator('.error').count()) === 1, 'leaving the code keeps what was typed, and why it was not read');
+  const back = code(page).getByRole('button', { name: 'Show the chart’s code' });
+  check(await big(back), 'Show the chart’s code is at least 44 px for a finger');
+  await back.click();
+  await page.waitForTimeout(100);
+  const shown = await field.inputValue();
+  check(shown === whole && (await code(page).locator('.error').count()) === 0, `Show the chart’s code puts the chart’s code back${shown === whole ? '' : `\n${shown.slice(0, 300)}\n---\n${whole.slice(0, 300)}`}`);
+  await code(page).getByRole('button', { name: 'Close' }).click();
 
   // The Mermaid view of earlier versions, left open, is now the list.
   await withSample(page, { 'chartdesign.tab': 'mermaid' });

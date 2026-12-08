@@ -86,6 +86,11 @@ const texts = async (page) => (await list(page)).map((l) => l.replace(/ \(.*\)$/
 const field = (page, which) => page.locator('.li-row:not(.link) .li-text')[which]();
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** At least 44 px high and wide, for a finger. */
+const big = async (loc) => {
+  const b = await loc.boundingBox();
+  return !!b && b.height >= 44 && b.width >= 44;
+};
 const textOf = (c, id) => c.rows.flatMap((r) => r.boxes).find((b) => b.id === id)?.text;
 /** The texts of the boxes outlined on the chart, and the arrows outlined, as "cause → effect". */
 const marked = async (page) => {
@@ -180,8 +185,11 @@ const MORE = 'Stress makes the hypothalamus release CRH, which leads to cortisol
 
   /* ---- notes on a blank chart make the chart ---- */
   await notes.fill('Stress raises cortisol.');
+  for (const [name, b] of [['Ask', ask], ['Chart from a picture', box.getByRole('button', { name: 'Chart from a picture' })]])
+    check(await big(b), `${name} is at least 44 px for a finger`);
   await ask.click();
   await result.waitFor();
+  check(await big(result.getByRole('button', { name: 'Keep' })), 'Keep is at least 44 px for a finger');
   same(await list(page), ['Stress', '  Cortisol'], 'Ask makes the chart from the notes');
   check(!String(named('flowchart_draft')[0].body.input).includes('<current_chart>'), 'a blank chart sends no current chart');
   check((await head()).includes('Added 2 boxes and 1 arrow'), `the bar says what was added (${(await head()).replace(/\n/g, ' ')})`);
@@ -192,6 +200,7 @@ const MORE = 'Stress makes the hypothalamus release CRH, which leads to cortisol
   await field(page, 'first').fill('Acute stress');
   await page.locator('.notes-fold').click();
   await notes.fill(`Stress raises cortisol. ${MORE}`);
+  check(await big(box.getByRole('button', { name: 'Hide notes' })), 'Hide notes is at least 44 px for a finger');
   await ask.click();
   await result.waitFor();
   const second = String(named('flowchart_draft')[1].body.input);
@@ -208,6 +217,7 @@ const MORE = 'Stress makes the hypothalamus release CRH, which leads to cortisol
   check((await head()).includes('Added 2 boxes'), `the bar says so (${(await head()).replace(/\n/g, ' ')})`);
   await page.screenshot({ path: path.join(OUT, 'ask-marks.png') });
 
+  check(await big(result.getByRole('button', { name: 'Undo' })), 'Undo is at least 44 px for a finger');
   await result.getByRole('button', { name: 'Undo' }).click();
   same(await list(page), ['Acute stress', '  Cortisol'], 'Undo brings back the chart before the second Ask');
   same(await marked(page), { boxes: [], arrows: [] }, 'with no marks');

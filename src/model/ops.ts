@@ -65,9 +65,36 @@ export function updateTextList(chart: Chart, textList: string): Chart {
   return { ...chart, textList };
 }
 
-/** Nothing written yet: no text in any box, and no notes. */
+/** The same plain data (keys in any order; a key set to undefined is no key). */
+function samePlain(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = (o: object) => Object.keys(o).filter((k) => (o as Record<string, unknown>)[k] !== undefined);
+  const ka = keys(a);
+  const kb = keys(b);
+  return ka.length === kb.length && ka.every((k) => samePlain((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * Nothing made yet: one box at most and no arrows, no text in a box, and none
+ * of the notes, terms, typed list of terms, categories, kept texts, a name of
+ * its own or settings changed. Such a chart can be put aside without an undo
+ * step, and a saved one counts as none.
+ */
 export function isEmptyChart(c: Chart): boolean {
-  return c.rows.every((r) => r.boxes.every((b) => !b.text.trim())) && !c.notes?.trim();
+  const boxes = c.rows.flatMap((r) => r.boxes);
+  return (
+    boxes.length <= 1 &&
+    !c.arrows.length &&
+    boxes.every((b) => !b.text.trim()) &&
+    !c.notes?.trim() &&
+    !c.textList?.trim() &&
+    !Object.keys(c.terms ?? {}).length &&
+    !c.categories?.length &&
+    !c.keepCase?.length &&
+    (!c.name.trim() || c.name === emptyChart().name) &&
+    samePlain(c.settings, DEFAULT_SETTINGS)
+  );
 }
 
 export function sampleChart(): Chart {

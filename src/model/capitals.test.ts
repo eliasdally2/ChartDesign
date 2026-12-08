@@ -154,4 +154,12 @@ describe('setKeepCase', () => {
     expect(again.keepCase).toBeUndefined();
     expect(capitalizeChart(again, true).rows[0].boxes[0].text).toBe('Insulin resistance');
   });
+
+  it('leaves an acronym or a name with capitals inside as it is: only a capital the app could have made goes small', () => {
+    const c: Chart = { ...emptyChart('Chart'), rows: [{ id: 'r1', boxes: [box('n1', 'ACTH'), box('n2', 'IL-6 release')] }] };
+    const kept = setKeepCase(setKeepCase(c, 'ACTH', true), 'IL-6 release', true);
+    expect(kept.rows[0].boxes.map((b) => b.text)).toEqual(['ACTH', 'IL-6 release']);
+    expect(kept.keepCase).toEqual(['acth', 'il-6 release']);
+    expect(capitalizeChart(kept, true)).toBe(kept);
+  });
 });

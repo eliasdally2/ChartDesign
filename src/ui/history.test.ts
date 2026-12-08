@@ -49,6 +49,27 @@ describe('the history runs the capitals', () => {
     expect(s.present.name).toBe('Other');
   });
 
+  it('a kept text renamed keystroke by keystroke stays small, and stays kept under its new name', () => {
+    const kept: HistoryState = { ...start('insulin resistance'), present: { ...start('insulin resistance').present, keepCase: ['insulin resistance'] } };
+    const typed = type(kept, 'insulin resistances');
+    expect(textOf(typed)).toBe('insulin resistances');
+    expect(typed.present.keepCase).toEqual(['insulin resistances']);
+    const left = leave(typed);
+    expect(textOf(left)).toBe('insulin resistances');
+    expect(left.present.keepCase).toEqual(['insulin resistances']);
+  });
+
+  it('a kept text that comes back with a capital (an AI answer, a rename) is made small again', () => {
+    const kept: HistoryState = { ...start('cortisol'), present: { ...start('cortisol').present, keepCase: ['cortisol'] } };
+    const s = reduce(kept, { type: 'apply', fn: (c: Chart) => updateBoxText(c, c.rows[0].boxes[0].id, 'Cortisol') });
+    expect(textOf(s)).toBe('cortisol');
+  });
+
+  it('an acronym that is kept is never made small', () => {
+    const kept: HistoryState = { ...start('ACTH'), present: { ...start('ACTH').present, keepCase: ['acth'] } };
+    expect(leave(kept)).toBe(kept);
+  });
+
   it('undo after a finishing pass restores the typed text', () => {
     const s = reduce(leave(type(start(''), 'insulin')), { type: 'undo' });
     expect(textOf(s)).toBe('insulin');

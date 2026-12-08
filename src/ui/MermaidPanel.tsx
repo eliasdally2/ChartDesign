@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fromMermaid, hasFlowchartHeader, toMermaid } from '../mermaid/mermaid';
+import { readCodeEdit } from '../mermaid/codeEdit';
+import { fromMermaid, toMermaid } from '../mermaid/mermaid';
 import type { Chart } from '../model/types';
 import { Icon } from './controls';
 import type { Apply } from './history';
@@ -28,6 +29,8 @@ export function MermaidCode({ chart, apply, onImport, focusPaste, onPasteFocused
   /** The code as shown: the chart's, or what is being typed while the field has the cursor. */
   const [text, setText] = useState(code);
   const [typing, setTyping] = useState(false);
+  /** Code that could not be read stays shown, with why, after the cursor leaves it, until the chart changes. */
+  const [held, setHeld] = useState(false);
   const [read, setRead] = useState<{ error?: string; warnings: string[] }>({ warnings: [] });
   const [copied, setCopied] = useState(false);
   const [paste, setPaste] = useState('');
@@ -38,7 +41,17 @@ export function MermaidCode({ chart, apply, onImport, focusPaste, onPasteFocused
 
   // A change made elsewhere (the list, the chart, Undo) shows here unless the code is being typed.
   useEffect(() => {
-    if (!typing) setText(code);
+    if (!typing && !held) setText(code);
+  }, [code, typing, held]);
+  // …and drops code left that could not be read.
+  const lastCode = useRef(code);
+  useEffect(() => {
+    if (code === lastCode.current) return;
+    lastCode.current = code;
+    if (!typing) {
+      setHeld(false);
+      setRead({ warnings: [] });
+    }
   }, [code, typing]);
   useEffect(() => {
     if (!focusPaste) return;
@@ -49,17 +62,13 @@ export function MermaidCode({ chart, apply, onImport, focusPaste, onPasteFocused
 
   const edit = (value: string) => {
     setText(value);
-    if (!hasFlowchartHeader(value)) {
-      setRead({ error: 'The code must start with “flowchart TD” or “graph TD”.', warnings: [] });
-      return;
-    }
-    try {
-      const res = fromMermaid(value);
-      setRead({ warnings: res.warnings });
-      apply(() => res.chart, 'mermaid');
-    } catch (e) {
-      setRead({ error: (e as Error).message, warnings: [] });
-    }
+    const res = readCodeEdit(value);
+    setRead({ error: res.error, warnings: res.warnings });
+    if (res.chart) apply(() => res.chart!, 'mermaid');
+  };
+  const showChartCode = () => {
+    setHeld(false);
+    setRead({ warnings: [] });
   };
 
   return (
@@ -114,10 +123,15 @@ export function MermaidCode({ chart, apply, onImport, focusPaste, onPasteFocused
             autoCapitalize="off"
             autoCorrect="off"
             aria-label="Mermaid code for this chart"
-            onFocus={() => setTyping(true)}
+            onFocus={() => {
+              setTyping(true);
+              setHeld(false);
+            }}
             onBlur={() => {
               setTyping(false);
-              setRead({ warnings: [] });
+              // Code that could not be read stays, with why; code that was read gives way to the chart's.
+              if (read.error) setHeld(true);
+              else setRead({ warnings: [] });
               // Leaving the code finishes the change.
               apply((c) => c);
             }}
@@ -126,6 +140,11 @@ export function MermaidCode({ chart, apply, onImport, focusPaste, onPasteFocused
           {read.error ? (
             <div className="error" role="alert">
               Not read: {read.error} The chart is as it was.
+              {held && (
+                <button type="button" className="ghost small" onClick={showChartCode}>
+                  Show the chart’s code
+                </button>
+              )}
             </div>
           ) : (
             read.warnings.length > 0 && (

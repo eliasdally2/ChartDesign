@@ -2130,6 +2130,27 @@ input.li-label::placeholder {
 .ask-box .notes-head .icon {
   margin-left: 2px;
 }
+
+/* Buttons for a finger: the Ask box's (Hide notes, the picture, Ask), the AI bar's (Undo, Keep), a window's header
+   (Copy, Close), Open this code, and the button beside code that could not be read. */
+.ask-box .notes-head button,
+.notes-actions button.primary,
+.ai-result-head button,
+.dialog-head button,
+.mermaid-panel button.primary,
+.code-dialog .error button {
+  min-height: 44px;
+}
+.ask-box .notes-head button.icon,
+.dialog-head button.icon {
+  min-width: 44px;
+}
+.code-dialog .error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
 .ask-change {
   display: flex;
   gap: 8px;
