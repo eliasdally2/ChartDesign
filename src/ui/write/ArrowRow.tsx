@@ -220,7 +220,9 @@ function ArrowMore(p: RowProps & { arrow: Arrow }) {
         </div>
       )}
       {/* A sideways arrow has its label between its two boxes: no room for note boxes or a flow chart there. */}
-      {!a.side && <NoteBoxes chart={chart} apply={apply} select={p.select} arrow={a} />}
+      {/* A note box typed in keeps the panel's line selected: selecting the note would select the line its arrow starts at,
+          which can be far off or folded away, and the list would open and scroll to it. */}
+      {!a.side && <NoteBoxes chart={chart} apply={apply} select={() => p.select({ type: 'box', id: p.me.id })} arrow={a} />}
       {!a.side && openSideChart && <BesideRow chart={chart} apply={apply} arrow={a} open={openSideChart} />}
       {joined && (
         <>

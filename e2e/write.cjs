@@ -492,6 +492,55 @@ const TIPS = [
   await panel.getByRole('button', { name: 'Done' }).tap();
   check((await panel.count()) === 0, 'Done closes the panel');
 
+  /* ---- a note box typed in the panel keeps the panel's line ---- */
+  // A, with B → C → F and D → E under it; an arrow points up from F into E.
+  const FAR = {
+    ...SAMPLE,
+    name: 'Far apart',
+    rows: [
+      { id: 'r1', boxes: [{ id: 'a', text: 'A', style: {} }] },
+      { id: 'r2', boxes: [{ id: 'b', text: 'B', style: {} }, { id: 'd', text: 'D', style: {} }] },
+      { id: 'r3', boxes: [{ id: 'c', text: 'C', style: {} }, { id: 'e', text: 'E', style: {} }] },
+      { id: 'r4', boxes: [{ id: 'f', text: 'F', style: {} }] },
+    ],
+    arrows: [
+      { id: 'e1', from: 'a', to: 'b', kind: 'default', label: '' },
+      { id: 'e2', from: 'a', to: 'd', kind: 'default', label: '' },
+      { id: 'e3', from: 'b', to: 'c', kind: 'default', label: '' },
+      { id: 'e4', from: 'd', to: 'e', kind: 'default', label: '' },
+      { id: 'e5', from: 'c', to: 'f', kind: 'default', label: '' },
+      { id: 'e6', from: 'e', to: 'f', kind: 'default', label: '', up: true },
+    ],
+  };
+  await startWithSample(page, WRITE_TAB, FAR);
+  const level3 = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Level 3' });
+  await level3.tap();
+  const folded = ['A', '  ↓B', '    ↓C', '  ↓D', '    ↓E'];
+  same(await lines(page), folded, 'Level 3 hides F, under C');
+  await opener('E').tap();
+  same(await ends('into'), ['← D', '← F'], 'E has an arrow into it from F, whose line is hidden');
+  await panel.getByRole('button', { name: 'More for the arrow from “F”' }).tap();
+  await panel.getByRole('button', { name: 'Note box beside the label' }).tap();
+  const noteField = panel.getByRole('textbox', { name: 'Text of the note box beside the label' });
+  await noteField.tap();
+  await page.keyboard.type('Far note');
+  await page.waitForTimeout(500);
+  same(await page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id)), ['e'], 'typing in a note box of that arrow keeps E’s line selected');
+  same(await lines(page), folded, 'leaves C folded, with F hidden');
+  check((await level3.getAttribute('aria-pressed')) === 'true', 'with Level 3 still pressed');
+  same(
+    await page.evaluate(() => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.value]),
+    ['Text of the note box beside the label', 'Far note'],
+    'and the note field keeps the focus',
+  );
+  check(
+    await noteField.evaluate((el) => {
+      const [r, s] = [el.getBoundingClientRect(), document.querySelector('.write-scroll').getBoundingClientRect()];
+      return r.top >= s.top && r.bottom <= s.bottom;
+    }),
+    'in view',
+  );
+
   same(errors, [], 'no errors in the console');
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
