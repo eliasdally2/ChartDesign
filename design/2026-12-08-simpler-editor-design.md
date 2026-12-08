@@ -1,6 +1,6 @@
 # A simpler editor: three ways in (M) — design
 
-Status: draft for the user's approval, 2026-12-08.
+Status: approved by the user, 2026-12-08. Shipped in four stages, each live on GitHub Pages: typing in the list (stage 1), editing on the chart (stage 2), the Ask AI box (stage 3), and the Start screen with the Mermaid code under Save (stage 4).
 Research behind it: `design/2026-12-08-editor-research.md`.
 
 ## Why

@@ -22,7 +22,7 @@ After changing the code, rebuild the site with `npm run build:pages` and commit 
 - On the chart, **tap** a box or an arrow to select it, and **tap it again** to type its text right on the chart. The big **+** buttons round a selected box add a box below, beside or above it; the **+** on a selected arrow puts a box on it; the toolbar by the selection changes it. **Pinch** to zoom. Nothing on the chart is dragged.
 - Drag the line between the two halves to give either side more room. In a narrow Split View window the halves stack, with the editor above the chart. **Full width** (bottom right of the chart) hides the editor; **Show editor** brings it back.
 - **Save** saves to the *Downloads* folder in the Files app. Safari asks first. From Files, open the `.md` in your Markdown-to-PDF app.
-- **⋯ → Open a file…** reads a `.md` made here (or a Mermaid file) from Files.
+- **⋯ → New chart… → Open a file** reads a `.md` made here (or a Mermaid file) from Files.
 - *Share → Add to Home Screen* gives it an app icon.
 - The chart you are working on is kept in Safari's storage for this site. Safari can clear that storage for a site you haven't opened for a while (about a week), so keep the `.md` files: opening one brings the chart back, ready to edit.
 
@@ -47,6 +47,18 @@ npm run preview    # serves dist/ on http://localhost:4173
 Your chart is saved in the browser automatically (local storage) and comes back when you reopen the page.
 
 ## Using it
+
+### The Start screen
+
+The first time you open the app (or whenever nothing has been written in the saved chart), the **Start screen** asks how to begin; **⋯ → New chart…** opens it again later. Its ways in:
+
+- **Blank**: one empty box. Type the list.
+- **From notes**: a blank chart with the cursor in the Ask AI box's notes. Paste or write your notes and tap **Ask**.
+- **From a picture**: a photo or screenshot of a chart, read by the AI (see below).
+- **Open a file**: a `.md` made here, a Mermaid `.mmd` file or a `.json` chart, from Files.
+- **Paste Mermaid code**: opens the Mermaid code window at its paste field.
+
+Below them are the **presets**, shapes to type over (see below). Starting a chart from any of them puts it in place of the one you have, and **Undo** brings that one back, with its terms. On the first visit there is nothing to go back to, so the screen has no Close: closing it is Blank.
 
 The top bar has the chart's **name** (also the file name), **Undo** and **Redo**, **Save** and **⋯** (More). The editor on the left has three tabs, **List**, **Terms** and **Style**; the chart is on the right. Everything you change shows up in both halves at once.
 
@@ -133,11 +145,11 @@ Once a chart has a few boxes, the AI gives it a short name from what it shows (*
 
 ### Chart from a picture
 
-The **picture button** in the Ask AI box (or **From a picture** in New chart) reads a photo or screenshot of a flow chart, from a book, slides, a handwritten page or another app, and makes it a chart you can edit: the same boxes with the same words, the same rows, and the arrows with their direction, ⊕ or ⊖ and labels. The picture is made smaller and sent to OpenAI with your key, in one request; **Stop** cancels it. Arrows between boxes the picture has side by side become *beside* arrows where they can, else the box they point at goes into a row of its own just below. Check the result against the picture; Undo brings back the chart from before.
+The **picture button** in the Ask AI box (or **From a picture** on the Start screen) reads a photo or screenshot of a flow chart, from a book, slides, a handwritten page or another app, and makes it a chart you can edit: the same boxes with the same words, the same rows, and the arrows with their direction, ⊕ or ⊖ and labels. The picture is made smaller and sent to OpenAI with your key, in one request; **Stop** cancels it. Arrows between boxes the picture has side by side become *beside* arrows where they can, else the box they point at goes into a row of its own just below. Check the result against the picture; Undo brings back the chart from before.
 
 ### Presets: a shape to start from
 
-**⋯ → New chart…** shows the shapes a chart can start from, each with a small drawing: pick one and you get that chart with sample text in its boxes. Tap a box in the list and its sample text is selected, so typing replaces it. Everything else works as in any chart: add, delete and move boxes, change arrows.
+The Start screen (**⋯ → New chart…**) also shows the shapes a chart can start from, each with a small drawing: pick one and you get that chart with sample text in its boxes. Tap a box in the list and its sample text is selected, so typing replaces it. Everything else works as in any chart: add, delete and move boxes, change arrows.
 
 | Preset | Its shape | Good for |
 | --- | --- | --- |
@@ -170,8 +182,9 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 
 ### More (⋯)
 
-- **New chart…** offers an empty chart, a chart from a picture or a **preset** (see below). Undo brings the old chart back.
-- **Open a file…** opens a `.md` made here, a Mermaid `.mmd` file or a `.json` chart.
+It holds three things:
+
+- **New chart…** opens the Start screen: blank, from notes, from a picture, a file, Mermaid code, or a **preset**. Undo brings the old chart back.
 - **Check the writing** goes through all the chart's text and finds:
   - a box that starts with a small letter, a lone `i`, capitals in the middle of a known word (`HEart`);
   - spacing slips, a word written twice, doubled punctuation, a bracket left open, a full stop at the end of a box or label;
@@ -179,7 +192,6 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
   - misspellings of common and medical words (*hypothalmus*, *pituatary*, *myocardial infraction*…), from a word list built into the app. Nothing is sent anywhere, so it works offline.
 
   Each finding has **Fix** and **Ignore**; **Fix all** does every fix at once, as one step you can undo. Terms with odd capitals (cAMP, mRNA, pH, HbA1c…), gene and ion names and British spellings are left alone.
-- **Mermaid code** shows the chart's code live, can paste in an existing Mermaid flowchart, and can show how a plain Mermaid renderer would draw the code.
 - **AI settings…**: your key, the notation check, and *Check the AI's answers*.
 
 ### Right half: the live chart
@@ -205,6 +217,8 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 | **PNG** | Image at 3× resolution. |
 | **PDF** | Vector, one page sized to the chart, text kept as real (searchable) text. |
 | **Mermaid code (.mmd)** | The chart's source. |
+
+**Save → Mermaid code…** opens the chart's code in a window over the chart, with the list still in view. The code follows every change to the chart, and you can edit it: while you type in it, code that reads as a flowchart changes the chart at once (the whole edit is one Undo), and code that cannot be read says why and changes nothing. **Copy** copies it; below it you can paste an existing Mermaid flowchart to open as a new chart, and see how a plain Mermaid renderer would draw the code.
 
 The SVG and Markdown files carry only the letters the chart uses (a few KB), so the text looks and wraps identically in any app, even one without the font installed. The first two Markdown options also keep the Mermaid source in a hidden comment: **Open** that `.md` file here and the chart comes back, ready to edit, with its notes and terms.
 
@@ -279,6 +293,7 @@ npm run e2e          # drives the real app in Chromium (needs Playwright install
 npm run e2e:list     # the list editor: levels, arrows, links, boxes beside a box
 npm run e2e:ask      # the Ask AI box: notes, the chart made again, a change in a sentence, the marks, Keep and Undo (API played by the test)
 npm run e2e:prepare  # asking with notes in detail, and the notation check, with the API played by the test (saved answers; no key needed)
+npm run e2e:start    # the Start screen, and the Mermaid code window under Save
 npm run e2e:presets  # New chart: the presets
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 npm run e2e:picture  # Chart from a picture, with the API played by the test
@@ -286,6 +301,8 @@ npm run e2e:beside   # a flow chart beside an arrow: making it, arrows into the 
 npm run e2e:typing   # typing in the list by touch: Move in/out, arrow words, capitals, kept terms
 npm run e2e:chart    # editing on the chart by touch: + buttons, a box on an arrow, the toolbar, no dragging
 ```
+
+A first visit opens the Start screen, so the scripts that edit the sample chart save it first, through `e2e/sample.cjs` (a unit test keeps `e2e/sample-chart.json` equal to the app's sample chart).
 
 The unit tests check the requests the app sends and how it reads the answers, against a stand-in for the API that streams saved drafts and checks: a check that puts a sign right wins over the draft, notes are returned but not applied, the long name of a term becomes the chart's term, and a failed check means no chart. A good answer for each test paragraph must pass every check, and a poor one (a step from outside the text, feedback drawn as stimulating, a missing box) must fail the right ones. To check the model's real answers, run the live test with your own key (it makes ten requests, about 30 cents in all):
 
