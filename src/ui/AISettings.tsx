@@ -3,6 +3,7 @@ import { applyExtraction } from '../ai/extraction';
 import { FIXTURES } from '../ai/fixtures';
 import { AI_MODEL_NAME, AI_PROVIDER } from '../ai/model';
 import type { FixtureRun } from '../ai/selftest';
+import { inPage } from '../page';
 import { Icon } from './controls';
 import type { Apply } from './history';
 import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, useStored } from './stored';
@@ -27,7 +28,7 @@ export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => vo
     return () => document.removeEventListener('keydown', esc);
   }, [onClose]);
   useEffect(() => {
-    if (!apiKey) keyInput.current?.focus();
+    if (!apiKey && !inPage()) keyInput.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -48,9 +49,19 @@ export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => vo
         </header>
         <div className="dialog-body">
           <p className="hint">
-            <b>Prepare</b> uses {AI_PROVIDER}’s {AI_MODEL_NAME} to read your notes and make the list and its terms. It runs with your own {AI_PROVIDER} key.
+            {inPage() ? (
+              <>
+                <b>Ask AI</b>, chart names and the notation check run on Claude, with your own Claude account: no key is needed. The first time, Claude
+                asks you to allow this page to use it.
+              </>
+            ) : (
+              <>
+                <b>Prepare</b> uses {AI_PROVIDER}’s {AI_MODEL_NAME} to read your notes and make the list and its terms. It runs with your own {AI_PROVIDER}{' '}
+                key.
+              </>
+            )}
           </p>
-          {!apiKey || changing ? (
+          {inPage() ? null : !apiKey || changing ? (
             <KeyForm
               apiKey={apiKey}
               setApiKey={setApiKey}
@@ -96,7 +107,7 @@ export function AISettings({ apply, onClose }: { apply: Apply; onClose: () => vo
               </span>
             </span>
           </label>
-          <SelfTest apiKey={apiKey} apply={apply} />
+          {!inPage() && <SelfTest apiKey={apiKey} apply={apply} />}
         </div>
       </div>
     </div>

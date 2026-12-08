@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { applyNote, type LinkType, type MedicalNote } from '../ai/extraction';
 import { AI_MODEL_NAME, AI_PROVIDER, formatCost, requestCost } from '../ai/model';
+import { inPage } from '../page';
 import { prepareSource } from '../ai/prepare';
 import { capitalizeChart } from '../model/capitals';
 import { termList } from '../model/terms';
@@ -421,7 +422,7 @@ function Result({
         </div>
       )}
       <p className="hint ai-meta">
-        {AI_MODEL_NAME} · {result ? 'written and checked' : 'one request'} · {Math.round(run.seconds)} s · about {formatCost(requestCost(run.inputTokens, run.outputTokens))}
+        {AI_MODEL_NAME} · {result ? 'written and checked' : 'one request'} · {Math.round(run.seconds)} s{inPage() ? '' : ` · about ${formatCost(requestCost(run.inputTokens, run.outputTokens))}`}
       </p>
     </div>
   );

@@ -8,8 +8,10 @@ import type { Layout } from '../layout/layout';
 import { FONT_FAMILY, FONT_STACK } from '../layout/text';
 import type { Chart } from '../model/types';
 import { toMermaid } from '../mermaid/mermaid';
+import { capability, inPage } from '../page';
 import { buildScene, sceneToSvg } from '../render/scene';
 import { buildMarkdown, type MarkdownMode } from './markdown';
+import { saveInPage, type Downloads } from './pageSave';
 import { subsetTtf } from './subsetFont';
 
 type Variant = 'Regular' | 'Bold' | 'Italic' | 'BoldItalic';
@@ -191,7 +193,8 @@ export function fileBaseName(chart: Chart): string {
   return base || 'flowchart';
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
+export async function downloadBlob(blob: Blob, filename: string): Promise<void> {
+  if (inPage()) return saveInPage(await capability<Downloads>('downloads'), blob, filename);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

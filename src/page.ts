@@ -7,6 +7,9 @@ export function inPage(): boolean {
   return import.meta.env.MODE === 'page';
 }
 
+/** Stands in for the OpenAI key in the page, where Claude needs none: the app's "has a key" checks pass. */
+export const PAGE_KEY = 'claude';
+
 interface Host {
   use?: (name: string) => Promise<unknown>;
 }

@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:pages": "tsc --noEmit && vite build --outDir docs --emptyOutDir && node -e \"require('fs').writeFileSync('docs/.nojekyll', '')\"",
+    "build:page": "tsc --noEmit && vite build --mode page --outDir dist-page --emptyOutDir",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
@@ -23,6 +24,7 @@
     "e2e:ask": "node e2e/ask.cjs",
     "e2e:start": "node e2e/start.cjs",
     "e2e:savecheck": "node e2e/savecheck.cjs",
+    "e2e:page": "node e2e/page.cjs",
     "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {
