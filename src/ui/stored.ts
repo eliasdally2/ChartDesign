@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { CaseStyle } from '../model/capitals';
 
 /**
  * A text value kept in this browser's storage, shared by every component
@@ -66,3 +67,11 @@ export const TAB_STORE = 'chartdesign.tab';
 export const FORMAT_CHECK_STORE = 'chartdesign.ai.format';
 /** "off" when a chart without a name is not named by the AI. */
 export const NAME_STORE = 'chartdesign.ai.name';
+/** How chart texts are capitalized, for every chart: "sentence" for sentence case, nothing for Title Case. */
+export const CASE_STORE = 'chartdesign.case';
+
+/** The capital letters chosen for every chart on this device: Title Case unless sentence case was chosen. */
+export function useCaseStyle(): [CaseStyle, (s: CaseStyle) => void] {
+  const [v, set] = useStored(CASE_STORE);
+  return [v === 'sentence' ? 'sentence' : 'title', (s) => set(s === 'sentence' ? 'sentence' : '')];
+}

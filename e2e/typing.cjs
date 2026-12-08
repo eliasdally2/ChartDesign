@@ -209,6 +209,91 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     const filled = await page.evaluate((color) => [...document.querySelectorAll('.chart-svg rect')].some((r) => (r.getAttribute('fill') || '').toLowerCase() === color), color);
     check(filled, `9. the chart fills the box with the category's colour (${color})`);
 
+    /* 10. Capital letters: Title Case by default, sentence case by a setting. */
+    const boxes10 = async () => (await stored(page)).rows.flatMap((r) => r.boxes).map((b) => b.text);
+    const leave = async () => {
+      await page.locator('.canvas-scroll').tap({ position: { x: 8, y: 8 } });
+      await page.waitForTimeout(300);
+    };
+    const hasLine = async (text) => (await list(page)).some((l) => l.trim() === text);
+    await startWithSample(page, { 'chartdesign.case': '' });
+    await page.getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('menuitem', { name: /New chart/ }).tap();
+    await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).tap();
+    await page.waitForTimeout(200);
+    await page.locator('.list .li-text').first().tap();
+    await page.keyboard.type('uptake into muscle and fat');
+    await leave();
+    check(
+      (await hasLine('Uptake into Muscle and Fat')) && (await boxes10()).includes('Uptake into Muscle and Fat') && (await svgText(page)).includes('Muscle'),
+      `10. leaving the item shows "Uptake into Muscle and Fat" in the list and on the chart (${JSON.stringify(await list(page))})`,
+    );
+    await tab(page, 'Style').tap();
+    const titleBtn = page.getByRole('button', { name: 'Title Case' });
+    const sentenceBtn = page.getByRole('button', { name: 'Sentence case' });
+    check(
+      (await page.locator('.style-panel .row-title', { hasText: 'Capital letters' }).isVisible()) &&
+        (await titleBtn.getAttribute('aria-pressed')) === 'true' &&
+        (await sentenceBtn.getAttribute('aria-pressed')) === 'false',
+      '10. the Style tab shows Capital letters, with Title Case on',
+    );
+    const tb = await titleBtn.boundingBox();
+    const sb = await sentenceBtn.boundingBox();
+    check(
+      !!tb && !!sb && Math.min(tb.width, tb.height, sb.width, sb.height) >= 44,
+      `10. both buttons are big enough for a finger (${tb && Math.round(tb.height)}, ${sb && Math.round(sb.height)})`,
+    );
+    await sentenceBtn.tap();
+    await page.waitForTimeout(150);
+    check((await boxes10()).includes('Uptake into muscle and fat'), `10. Sentence case shows "Uptake into muscle and fat" (${JSON.stringify(await boxes10())})`);
+    await page.getByRole('button', { name: 'Undo' }).tap();
+    await page.waitForTimeout(150);
+    check((await boxes10()).includes('Uptake into Muscle and Fat'), '10. one Undo shows "Uptake into Muscle and Fat" again');
+
+    await page.reload();
+    await page.waitForSelector('.chart-svg [data-box]');
+    await tab(page, 'Style').tap();
+    check((await sentenceBtn.getAttribute('aria-pressed')) === 'true', '10. after a reload the choice is still Sentence case');
+    await page.getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('menuitem', { name: /New chart/ }).tap();
+    await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Flow chart/ }).tap();
+    await page.waitForTimeout(200);
+    check((await boxes10()).includes('Next step'), `10. a preset opened from the Start screen comes up in sentence case (${JSON.stringify(await boxes10())})`);
+
+    await tab(page, 'Style').tap();
+    await titleBtn.tap();
+    await page.waitForTimeout(150);
+    check((await boxes10()).includes('Next Step'), '10. Title Case gives the preset "Next Step"');
+    await tab(page, 'List').tap();
+    await page.locator('.add-item').tap();
+    await page.keyboard.type('uptake Into muscle');
+    await page.waitForTimeout(150);
+    await page.getByRole('button', { name: "Don't capitalize this" }).tap();
+    await page.waitForTimeout(150);
+    await leave();
+    check((await hasLine('uptake Into muscle')) && (await boxes10()).includes('uptake Into muscle'), `10. "Don't capitalize this" keeps "uptake Into muscle" (${JSON.stringify(await list(page))})`);
+    await tab(page, 'Style').tap();
+    await sentenceBtn.tap();
+    await page.waitForTimeout(150);
+    const kept10 = (await boxes10()).includes('uptake Into muscle');
+    await titleBtn.tap();
+    await page.waitForTimeout(150);
+    check(kept10 && (await boxes10()).includes('uptake Into muscle'), '10. and it stays so after switching style, both ways');
+
+    await sentenceBtn.tap();
+    await tab(page, 'List').tap();
+    await page.locator('.add-item').tap();
+    await page.keyboard.type('Insulin Receptor');
+    await leave();
+    check(await hasLine('Insulin receptor'), `10. in sentence case, "Insulin Receptor" reads "Insulin receptor" once left (${JSON.stringify(await list(page))})`);
+
+    await startWithSample(page, { 'chartdesign.case': '' });
+    const c10 = await stored(page);
+    check(
+      c10.name === 'Insulin Response' && c10.rows[0].boxes[0].text === 'High Blood Glucose',
+      `10. a chart saved in sentence case opens in Title Case (${c10.name}, ${c10.rows[0].boxes[0].text})`,
+    );
+
     await page.screenshot({ path: path.join(OUT, 'typing.png') });
     check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
   } catch (e) {

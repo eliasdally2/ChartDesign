@@ -10,9 +10,12 @@ const CHART_KEY = 'chartdesign:chart:v1';
 
 /**
  * Clears this browser's storage, saves the sample chart (or the chart given)
- * and any other entries (a key, a tab), and loads the app again with it.
+ * and any other entries (a key, a tab), and loads the app again with it. The
+ * texts are in sentence case, as the sample is, unless the entries say
+ * otherwise ('chartdesign.case': '' for Title Case, the app's default).
  */
-async function startWithSample(page, entries = {}, chart = SAMPLE) {
+async function startWithSample(page, more = {}, chart = SAMPLE) {
+  const entries = { 'chartdesign.case': 'sentence', ...more };
   await page.evaluate(
     ([key, chart, more]) => {
       localStorage.clear();

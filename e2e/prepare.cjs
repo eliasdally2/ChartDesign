@@ -328,7 +328,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   check((await boxes()) === 7, 'with the right key again, Try again makes the chart');
   await result.getByRole('button', { name: 'Keep' }).click();
 
-  /* ---- notation typed by hand ---- */
+  /* ---- notation typed by hand: left as typed, checked only when saving ---- */
   check(named('text_formatting').length === 0, 'the texts the AI wrote are not sent for a notation check');
   await newChart(page);
   await page.locator('.li-text').first().click();
@@ -340,65 +340,20 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.type('Ca2+');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Itch');
-  await page.waitForFunction(() => [...document.querySelectorAll('.li-text')].some((t) => t.value === 'H₁ receptor'), null, { timeout: 8000 });
-  same(await list(page), ['Histamine', '  H₁ receptor (Ca²⁺)', '  Itch'], 'a moment after typing, H1 and Ca2+ are written as notation');
-  const asked = named('text_formatting');
-  check(asked.length === 1 && /1\. H1 receptor\n2\. Ca2\+/.test(String(asked[0].body.input)), 'one small request asked about the two texts with notation, not the plain ones');
-  check(asked[0].body.reasoning?.effort === 'low', 'a quick one');
-  const toast = page.locator('.toast');
-  check((await toast.innerText()).includes('H1 receptor → H₁ receptor'), 'a notice says what changed');
-  check(await page.evaluate(() => document.activeElement?.value === 'Itch'), 'the cursor stays where it was');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('CO2');
   const chartName = page.locator('.chart-name');
   await page.waitForFunction(() => document.querySelector('.chart-name').value === 'Histamine and itch', null, { timeout: 8000 });
   check(true, 'a chart with boxes of its own is named by the AI after what it shows');
   check(named('chart_name').length === 1 && String(named('chart_name')[0].body.input).includes('Histamine'), 'in one small request with the chart as lines');
-  check(named('chart_name')[0].body.reasoning?.effort === 'low', 'a quick one too');
-  await toast.getByRole('button', { name: 'Undo' }).click();
-  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'Undo in the notice puts the texts back as typed');
-  await wait(4000);
-  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'and they are left alone after that');
-  check(named('text_formatting').length === 1, 'without asking again');
-
-  // A chart that comes back by Undo is the one that was left: its texts are not looked at again.
-  await newChart(page);
-  same(await list(page), [''], 'a new chart');
-  await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } });
-  await page.getByRole('button', { name: 'Undo' }).click();
-  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'Undo brings the chart from before back');
-  await wait(4000);
-  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch'], 'with its texts as they were left, not changed again');
-
-  // The field with the cursor: its notation is written a little later, and the cursor stays in its place.
-  await page.locator('.li-text').last().click();
-  await page.keyboard.press('End');
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('H2 receptor blocker');
-  for (let k = 0; k < 8; k++) await page.keyboard.press('ArrowLeft');
-  const caret = () => page.evaluate(() => [document.activeElement.value, document.activeElement.selectionStart, document.activeElement.selectionEnd]);
-  same(await caret(), ['H2 receptor blocker', 11, 11], 'the cursor is put in the middle of a text just typed');
-  await wait(4000);
-  same(await caret(), ['H2 receptor blocker', 11, 11], 'while the cursor is in it, the text is left alone at first');
-  await page.waitForFunction(() => document.activeElement?.value === 'H₂ receptor blocker', null, { timeout: 9000 });
-  same(await caret(), ['H₂ receptor blocker', 11, 11], 'then its notation is written, and the cursor stays where it was');
-  await page.keyboard.type('s');
-  same((await caret())[0], 'H₂ receptors blocker', 'so that typing goes on in the same place');
-
-  // Switched off, nothing is sent.
-  const askedSoFar = named('text_formatting').length;
+  check(named('chart_name')[0].body.reasoning?.effort === 'low', 'a quick one');
+  await wait(10000);
+  check(named('text_formatting').length === 0 && (await list(page)).includes('  CO2'), 'typing CO2 and waiting 10 s sends no notation request, and the item still reads CO2');
+  same(await list(page), ['Histamine', '  H1 receptor (Ca2+)', '  Itch', '  CO2'], 'H1 and Ca2+ are left as typed too');
   await menu(page, 'AI settings');
-  await dialog.getByRole('checkbox', { name: /Fix notation/ }).uncheck();
+  const notationBox = dialog.getByRole('checkbox', { name: 'Check notation when saving' });
+  check((await notationBox.count()) === 1 && (await notationBox.isChecked()), 'the AI settings offer "Check notation when saving", on');
   await dialog.getByRole('button', { name: 'Close' }).click();
-  await page.locator('.li-text').last().click();
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('CO2');
-  await page.keyboard.press('Enter');
-  await wait(4000);
-  check(named('text_formatting').length === askedSoFar && (await list(page)).includes('  CO2'), 'with the notation check switched off, nothing is sent or changed');
-  await menu(page, 'AI settings');
-  await dialog.getByRole('checkbox', { name: /Fix notation/ }).check();
-  await dialog.getByRole('button', { name: 'Close' }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.li-text')].some((t) => t.value === 'CO₂'), null, { timeout: 12000 });
-  check(true, 'switched on again, what was typed meanwhile is checked');
 
   /* ---- the chart's name, and the file names ---- */
   const asksForName = () => named('chart_name').length;
@@ -414,11 +369,13 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.getByRole('button', { name: 'Save' }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   same((await download).suggestedFilename(), 'Stress-and-cortisol.mmd', 'Save names it first, and the file takes the name');
   check((await chartName.inputValue()) === 'Stress and cortisol', 'the name is shown at the top');
   const png = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('menuitem', { name: /PNG/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   same((await png).suggestedFilename(), 'Stress-and-cortisol.png', 'every format gets the same name');
   nameAsks = asksForName();
 
@@ -443,6 +400,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   const mmd = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   same((await mmd).suggestedFilename(), 'Untitled-flowchart.mmd', 'with naming switched off, nothing is asked and the file keeps the chart’s name');
   check(asksForName() === nameAsks, 'and no request was sent');
 

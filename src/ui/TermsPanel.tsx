@@ -171,7 +171,7 @@ function TermRow({ chart, term, apply }: { chart: Chart; term: TermEntry; apply:
         typed={caps.typed}
         shown={term.text}
         onKeep={() => {
-          apply((c) => setKeepCase(c, term.text, true));
+          apply((c) => setKeepCase(c, term.text, true, caps.typed));
           caps.forget();
         }}
       />

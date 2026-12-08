@@ -22,7 +22,7 @@ import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { AISettings } from './ui/AISettings';
 import { CapsHint, useCapsField } from './ui/CapsHint';
 import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
-import { useChartHistory } from './ui/history';
+import { useChartHistory, type Finish } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidCode } from './ui/MermaidPanel';
 import { AskBox } from './ui/AskBox';
@@ -32,10 +32,10 @@ import { useWritingIgnore } from './ui/writingIgnore';
 import { checkChart } from './model/writing';
 import { StartScreen } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
+import { SaveCheck } from './ui/SaveCheck';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useStored, writeStored } from './ui/stored';
-import { useFormatCheck } from './ui/useFormatCheck';
+import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
 import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
@@ -131,7 +131,20 @@ const IS_IOS =
 
 export default function App() {
   const [opening] = useState(loadSaved);
-  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(() => opening.chart, capitalizeChart);
+  // Every change is finished in the capital letters chosen; the chart opened too, so one saved in the other style is written in this one.
+  const [caseStyle] = useCaseStyle();
+  const styleRef = useRef(caseStyle);
+  const [finish] = useState(() => {
+    const f: Finish = (c, finished, before) => capitalizeChart(c, finished, before, styleRef.current);
+    return f;
+  });
+  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(() => opening.chart, finish);
+  // Another style chosen (here or in another tab): the open chart is written in it, as one step that Undo takes back.
+  useEffect(() => {
+    if (styleRef.current === caseStyle) return;
+    styleRef.current = caseStyle;
+    apply((c) => c);
+  }, [caseStyle, apply]);
   const fontsReady = useFontsReady();
   const measure = useMemo(() => createCanvasMeasure(), [fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const layout = useMemo(() => computeLayout(chart, measure), [chart, measure]);
@@ -167,13 +180,15 @@ export default function App() {
 
   /* The AI: the Ask box makes the chart from the notes, or changes it; typed notation is checked as it is written. */
   const [apiKey] = useStored(API_KEY_STORE);
-  const [formatPref] = useStored(FORMAT_CHECK_STORE);
   const [namePref] = useStored(NAME_STORE);
   /** The chart's name is being typed: the AI does not name it meanwhile. */
   const [naming, setNaming] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const nameCaps = useCapsField(chart.name, nameRef);
   const [aiSettings, setAiSettings] = useState(false);
+  /** The format chosen under Save: the check before saving is open for it. */
+  const [saveCheck, setSaveCheck] = useState<SaveItem | null>(null);
+  const [formatPref] = useStored(FORMAT_CHECK_STORE);
   /** The Start screen is open: on the first visit (nothing saved), and from ⋯ → New chart…. */
   const [choosing, setChoosing] = useState(!opening.saved);
   /** The first visit: no chart to go back to, so the Start screen has no Close. */
@@ -189,11 +204,11 @@ export default function App() {
   const [codeOpen, setCodeOpen] = useState(false);
   // A key saved for the earlier AI provider is not sent anywhere else.
   useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
-  const baseline = useRef<(c: Chart) => void>(() => {});
   const ask = useAsk({
     chart,
     apply,
     apiKey,
+    style: caseStyle,
     onNoKey: () => setAiSettings(true),
     onStart: () => {
       setEditorHidden(false);
@@ -204,7 +219,6 @@ export default function App() {
       setEditing(null);
       setLinking(null);
     },
-    onMade: (c) => baseline.current(c),
   });
   const asking = ask.run.state === 'running';
   /** What the AI's last answer changed, while the chart is still the one it made. */
@@ -236,24 +250,6 @@ export default function App() {
     pictureInput.current?.click();
   };
   const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: asking || naming });
-  const formatCheck = useFormatCheck({
-    chart,
-    apply,
-    apiKey,
-    enabled: formatPref !== 'off',
-    paused: asking || !!editing || codeOpen,
-    onFixed: ({ changed, undo: back }) => {
-      const line = (f: { from: string; to: string }) => `${f.from} → ${f.to}`;
-      setToast({
-        kind: 'info',
-        text: changed.length === 1 ? `Notation fixed: ${line(changed[0])}` : `Notation fixed in ${changed.length} texts:`,
-        detail: changed.length === 1 ? undefined : changed.map(line),
-        action: { label: 'Undo', run: back },
-      });
-    },
-    onStopped: (message) => setToast({ kind: 'error', text: `The notation check has stopped: ${message}` }),
-  });
-  baseline.current = formatCheck.baseline;
 
   // Drop a selection that no longer exists (after undo, delete, …).
   useEffect(() => {
@@ -386,7 +382,6 @@ export default function App() {
     setBeside(null);
     reset(next, fresh.current);
     autoName.reset();
-    formatCheck.baseline(next);
     ask.dismiss();
     setSelection(null);
     setEditing(null);
@@ -438,37 +433,39 @@ export default function App() {
       await autoName.ready();
       await action(latest.current);
     });
+  /** The drawing of the chart being saved: the chart as it is then, with what the check at Save changed. */
+  const layoutOf = (c: Chart) => (c === chart ? layout : computeLayout(c, measure));
   const downloads: SaveItem[] = [
     {
       label: 'Markdown (.md)',
       note: 'Exact drawing, embedded as an image. Works in most Markdown-to-PDF apps.',
-      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'image'), `${fileBaseName(c)}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layoutOf(c), c, 'image'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'Markdown (.md), inline SVG',
       note: 'Exact drawing as SVG markup, for apps that allow HTML but not data images.',
-      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'inline-svg'), `${fileBaseName(c)}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layoutOf(c), c, 'inline-svg'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'Markdown (.md), Mermaid code only',
       note: 'Your app draws it with Mermaid’s own layout, so placement will differ.',
-      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'mermaid'), `${fileBaseName(c)}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layoutOf(c), c, 'mermaid'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'SVG (vector)',
       note: 'Scales to any size without losing quality.',
-      action: async (c) => downloadBlob(await exportSvg(layout, c), `${fileBaseName(c)}.svg`),
+      action: async (c) => downloadBlob(await exportSvg(layoutOf(c), c), `${fileBaseName(c)}.svg`),
       divider: true,
     },
     {
       label: 'PNG (high resolution)',
       note: '3× resolution image.',
-      action: async (c) => downloadBlob(await exportPng(layout, c), `${fileBaseName(c)}.png`),
+      action: async (c) => downloadBlob(await exportPng(layoutOf(c), c), `${fileBaseName(c)}.png`),
     },
     {
       label: 'PDF (vector)',
       note: 'One page sized to the chart, text kept as text.',
-      action: async (c) => downloadBlob(await exportPdf(layout, c), `${fileBaseName(c)}.pdf`),
+      action: async (c) => downloadBlob(await exportPdf(layoutOf(c), c), `${fileBaseName(c)}.pdf`),
     },
     {
       label: 'Mermaid code…',
@@ -494,7 +491,6 @@ export default function App() {
     setBeside(null);
     reset(next, fresh.current);
     autoName.reset();
-    formatCheck.baseline(next);
     ask.dismiss();
     setSelection(null);
     setEditing(null);
@@ -549,7 +545,7 @@ export default function App() {
             shown={chart.name}
             className="below"
             onKeep={() => {
-              apply((c) => setKeepCase(c, c.name, true));
+              apply((c) => setKeepCase(c, c.name, true, nameCaps.typed));
               nameCaps.forget();
             }}
           />
@@ -585,7 +581,7 @@ export default function App() {
             }}
           />
           <span className="divider" />
-          <DownloadMenu items={downloads} busy={busy} save={save} onOpen={() => void autoName.ready()} />
+          <DownloadMenu items={downloads} busy={busy} onChoose={setSaveCheck} onOpen={() => void autoName.ready()} />
           <MoreMenu
             writingCount={writingCount}
             onNew={() => setChoosing(true)}
@@ -673,7 +669,15 @@ export default function App() {
               ) : tab === 'style' ? (
                 <StylePanel chart={chart} apply={apply} />
               ) : (
-                <WritingPanel chart={chart} apply={apply} select={select} />
+                <WritingPanel
+                  chart={chart}
+                  apply={apply}
+                  select={select}
+                  active={!editing && !naming && !asking && !codeOpen}
+                  apiKey={apiKey}
+                  enabled={formatPref !== 'off'}
+                  onSettings={() => setAiSettings(true)}
+                />
               )}
             </div>
           )}
@@ -758,6 +762,23 @@ export default function App() {
           focusPaste={pasteFocus}
           onPasteFocused={() => setPasteFocus(false)}
           onClose={() => setCodeOpen(false)}
+        />
+      )}
+      {saveCheck?.action && (
+        <SaveCheck
+          label={saveCheck.label}
+          format={saveCheck.label.split(' ')[0]}
+          chart={chart}
+          apply={apply}
+          apiKey={apiKey}
+          enabled={formatPref !== 'off'}
+          onSave={() => {
+            const { label, action } = saveCheck;
+            setSaveCheck(null);
+            if (action) void save(label, action);
+          }}
+          onClose={() => setSaveCheck(null)}
+          onSettings={() => setAiSettings(true)}
         />
       )}
       {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
@@ -866,12 +887,13 @@ function MoreMenu({
 function DownloadMenu({
   items,
   busy,
-  save,
+  onChoose,
   onOpen,
 }: {
   items: SaveItem[];
   busy: string | null;
-  save: (label: string, action: (c: Chart) => Promise<void> | void) => Promise<void>;
+  /** A format to save as was chosen: the check before saving opens. */
+  onChoose: (it: SaveItem) => void;
   /** The menu opened: a chart without a name gets one while a format is chosen. */
   onOpen: () => void;
 }) {
@@ -904,7 +926,7 @@ function DownloadMenu({
               onClick={() => {
                 setOpen(false);
                 if (it.open) it.open();
-                else if (it.action) save(it.label, it.action);
+                else if (it.action) onChoose(it);
               }}
             >
               <span className="menu-label">{it.label}</span>

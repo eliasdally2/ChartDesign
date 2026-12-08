@@ -6,7 +6,7 @@
  */
 import { chartTexts, keepAsTerms } from '../model/kept';
 import { chartToNL } from '../model/nl';
-import { emptyChart } from '../model/ops';
+import { isDefaultName } from '../model/ops';
 import type { Chart } from '../model/types';
 import { applyExtraction, isBlankChart, type ExtractedTerm, type Extraction } from './extraction';
 
@@ -37,6 +37,6 @@ export function prepareSource(chart: Chart): PrepareSource | null {
 export function applyPrepared(chart: Chart, answer: { extraction: Extraction; terms: ExtractedTerm[] }): Chart {
   const { nl: _nl, ...rest } = chart;
   const made = keepAsTerms(applyExtraction(rest, answer.extraction, 'replace', answer.terms).chart, chartTexts(chart));
-  const named = !isBlankChart(chart) && chart.name.trim() && chart.name !== emptyChart().name;
+  const named = !isBlankChart(chart) && chart.name.trim() && !isDefaultName(chart.name);
   return named ? { ...made, name: chart.name } : made;
 }

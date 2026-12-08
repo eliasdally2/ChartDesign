@@ -23,7 +23,7 @@ import {
   withNewBelow,
   type NLSettings,
 } from '../model/nl';
-import { emptyChart } from '../model/ops';
+import { emptyChart, isDefaultName } from '../model/ops';
 import { mergeTermInfo, type KnownTerm } from '../model/terms';
 import type { ArrowKind, Chart } from '../model/types';
 
@@ -466,13 +466,13 @@ export function extractionLines(ex: Extraction): string {
   return lines.join('\n');
 }
 
-const DEFAULT_NAME = emptyChart().name;
 const FIRST_BOX = emptyChart().rows[0].boxes[0].text;
 
 /** A chart with nothing in it yet (as New leaves it). */
 export function isBlankChart(c: Chart): boolean {
   const boxes = c.rows.flatMap((r) => r.boxes);
-  return !c.arrows.length && boxes.length <= 1 && boxes.every((b) => !b.text.trim() || b.text === FIRST_BOX);
+  // The first box's text in whatever capitals the chart is written in.
+  return !c.arrows.length && boxes.length <= 1 && boxes.every((b) => !b.text.trim() || b.text.trim().toLowerCase() === FIRST_BOX.toLowerCase());
 }
 
 export interface Applied {
@@ -522,7 +522,7 @@ export function applyExtraction(chart: Chart, ex: Extraction, mode: 'replace' | 
     const nl = built.nl!;
     built = buildFromNL(text, withNewBelow(text, { rows: nl.rows, dirs: nl.dirs }, built, true), built, text).chart!;
   }
-  const named = !chart.name.trim() || chart.name === DEFAULT_NAME || blank || mode === 'replace';
+  const named = !chart.name.trim() || isDefaultName(chart.name) || blank || mode === 'replace';
   const out: Chart = mergeTermInfo(named && ex.title ? { ...built, name: ex.title } : built, terms);
   const boxes = out.rows.flatMap((r) => r.boxes);
   return {

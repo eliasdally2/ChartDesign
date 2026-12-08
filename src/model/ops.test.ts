@@ -3,6 +3,7 @@ import { indexChart, joinOf, meetingOf, normalize } from './graph';
 import {
   addArrow,
   addChildBox,
+  isDefaultName,
   isEmptyChart,
   addCategory,
   addSideBox,
@@ -401,6 +402,14 @@ describe('isEmptyChart', () => {
     expect(isEmptyChart(updateBoxText(c, c.rows[0].boxes[0].id, 'Stress'))).toBe(false);
     expect(isEmptyChart({ ...blank, notes: 'Stress raises cortisol.' })).toBe(false);
     expect(isEmptyChart({ ...blank, notes: '   ' })).toBe(true);
+  });
+
+  it('is a blank chart whose name, still the one it was made with, is in Title Case', () => {
+    const c = emptyChart();
+    const blank = updateBoxText(c, c.rows[0].boxes[0].id, '');
+    expect(isEmptyChart({ ...blank, name: 'Untitled Flowchart' })).toBe(true);
+    expect(isDefaultName('Untitled Flowchart')).toBe(true);
+    expect(isDefaultName('Untitled flowchart of stress')).toBe(false);
   });
 
   it('is not a chart with anything else the user made: terms, a text list, categories, kept texts, a name, settings, boxes or arrows', () => {

@@ -12,6 +12,7 @@ import {
   DRAFT_SCHEMA,
   EXTRACTION_SCHEMA,
   extractionLines,
+  isBlankChart,
   mapToTerms,
   type CheckAnswer,
   type Draft,
@@ -679,5 +680,14 @@ describe('cost of a request', () => {
     expect(requestCost(0, 1_000_000)).toBe(10);
     expect(formatCost(requestCost(1300, 2500))).toBe('$0.03');
     expect(formatCost(0.004)).toBe('under $0.01');
+  });
+});
+
+describe('isBlankChart', () => {
+  it('is a new chart, its first box in either style', () => {
+    expect(isBlankChart(emptyChart())).toBe(true);
+    const c = emptyChart();
+    expect(isBlankChart({ ...c, rows: [{ ...c.rows[0], boxes: [{ ...c.rows[0].boxes[0], text: 'First Box' }] }] })).toBe(true);
+    expect(isBlankChart({ ...c, rows: [{ ...c.rows[0], boxes: [{ ...c.rows[0].boxes[0], text: 'Stress' }] }] })).toBe(false);
   });
 });

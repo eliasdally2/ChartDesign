@@ -20,6 +20,7 @@ describe('a chart that the AI may name', () => {
     expect(hasOwnName(emptyChart())).toBe(false);
     expect(hasOwnName({ ...emptyChart(), name: '  ' })).toBe(false);
     expect(hasOwnName({ ...emptyChart(), name: 'Stress response' })).toBe(true);
+    expect(hasOwnName({ ...emptyChart(), name: 'Untitled Flowchart' })).toBe(false);
     expect(DEFAULT_NAME).toBe(emptyChart().name);
   });
 

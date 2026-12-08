@@ -7,6 +7,7 @@ import { termList } from '../model/terms';
 import type { Chart } from '../model/types';
 import { Icon } from './controls';
 import type { Apply } from './history';
+import { useCaseStyle } from './stored';
 import type { Ask, AskRun } from './useAsk';
 
 /** The client refuses longer text with a message saying so. */
@@ -274,11 +275,12 @@ function Result({
   onKeep: () => void;
 }) {
   const { after } = run;
+  const [style] = useCaseStyle();
   const [notes, setNotes] = useState<Record<number, NoteState>>({});
   const applyOne = (i: number, n: MedicalNote) => {
     const res = applyNote(chart, n);
     // Finished as the history finishes it, so the note's Undo stays offered while this is the chart.
-    const next = capitalizeChart(res.chart, true);
+    const next = capitalizeChart(res.chart, true, undefined, style);
     if (next !== chart) apply(() => next);
     setNotes((s) => ({ ...s, [i]: { applied: next, skipped: res.skipped, nothing: next === chart } }));
   };

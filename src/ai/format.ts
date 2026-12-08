@@ -28,8 +28,6 @@ export interface TextSpot {
   text: string;
 }
 
-export const spotKey = (s: TextSpot) => `${s.where}\n${s.text}`;
-
 /** Every text the chart shows: its boxes, the labels of joined lines, the labels of the arrows it draws, its note boxes. */
 export function chartSpots(chart: Chart): TextSpot[] {
   const out: TextSpot[] = [];
@@ -40,16 +38,10 @@ export function chartSpots(chart: Chart): TextSpot[] {
   return out.filter((s) => s.text.trim());
 }
 
-/**
- * The texts to check now: those that may need formatting and were not looked
- * at before (`seen` holds the keys of those that were), leaving out the one
- * being typed in.
- */
-export function spotsToCheck(chart: Chart, seen: ReadonlySet<string>, typingIn?: string): TextSpot[] {
-  return chartSpots(chart).filter((s) => s.where !== typingIn && !seen.has(spotKey(s)) && mayNeedFormatting(s.text));
-}
-
 /* ---------- the request ---------- */
+
+/** The most texts one formatting check takes. */
+export const MAX_FORMAT_TEXTS = 60;
 
 export const FORMAT_PROMPT = `You correct the notation in short labels from a medical or biological flowchart, so each is written the way a textbook prints it. For each numbered text, decide whether its notation is typed plainly, and if so return it corrected:
 - Subscripts, as Unicode characters: receptor and molecule subtypes, and the counts in chemical formulas. "H1 receptor" → "H₁ receptor", "CO2" → "CO₂", "PaO2" → "PaO₂", "T4" (thyroxine) → "T₄", "vitamin B12" → "vitamin B₁₂".
@@ -150,21 +142,6 @@ export function readFormatAnswer(raw: unknown, asked: string[]): FormatFix[] {
     out.push({ from, to });
   }
   return out;
-}
-
-/**
- * Where a cursor at `pos` in `from` goes once the text reads `to`: it keeps to
- * the same characters, so typing goes on where it was. A cursor inside the
- * part that changed goes to the end of that part.
- */
-export function caretAfterFix(from: string, to: string, pos: number): number {
-  let head = 0;
-  while (head < from.length && head < to.length && from[head] === to[head]) head++;
-  let tail = 0;
-  while (tail < from.length - head && tail < to.length - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
-  if (pos <= head) return pos;
-  if (pos >= from.length - tail) return pos + to.length - from.length;
-  return to.length - tail;
 }
 
 /* ---------- into the chart ---------- */

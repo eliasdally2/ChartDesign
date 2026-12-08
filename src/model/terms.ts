@@ -233,8 +233,10 @@ export function finishRename(chart: Chart, from: string, to: string): Chart {
       other: [...(target?.other ?? []), ...(moved.other ?? [])],
     });
   }
-  if (out.keepCase?.includes(key) && boxKey(name) !== key) {
-    out = { ...out, keepCase: [...new Set(out.keepCase.map((k) => (k === key ? boxKey(name) : k)))] };
+  // A kept term stays kept under its new name, as it was typed.
+  if (out.keepCase?.some((k) => boxKey(k) === key) && boxKey(name) !== key) {
+    const others = out.keepCase.filter((k) => boxKey(k) !== key && boxKey(k) !== boxKey(name));
+    out = { ...out, keepCase: [...others, name] };
   }
   return duplicateTexts(out).some((d) => d.key === boxKey(name)) ? joinSameText(out) : out;
 }

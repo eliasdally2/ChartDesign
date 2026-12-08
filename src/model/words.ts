@@ -194,4 +194,29 @@ export const ABBREVIATIONS = new Set(
 );
 
 /** Lower-case words fine at the start of a box: units and the like. */
-export const LOWER_START = new Set(words(`mg kg g ml l mmol µmol nmol µg ng iv im sc po x vs e.g i.e`));
+export const LOWER_START = new Set(
+  words(`mg kg g ml l mmol µmol nmol µg ng iv im sc po x vs e.g i.e mcg pg dl µl pmol mol meq mosm iu mm cm nm µm bpm mmhg kpa ms min sec`),
+);
+
+/** Units: kept small after a number ("4 h", "10 u") and in a rate of units ("ml/kg/h"), in either style. */
+export const UNITS = new Set(
+  words(`mg kg g µg mcg ng pg ml l dl µl mmol µmol nmol pmol mol meq mosm iu u min h hr hrs s sec ms mm cm nm µm m2 m² bpm mmhg kpa`),
+);
+
+/** How often and when a dose is given: kept small after the first word, in either style. */
+export const DOSE_WORDS = new Set(words(`od bd tds tid bid qds qid qd prn stat nocte mane`));
+
+/** Words Title Case leaves small unless they come first: articles, short joining words and prepositions. */
+export const SMALL_WORDS = new Set(words(`a an the and but or nor as at by for from in into of off on onto per to up via vs with`));
+
+/** Two-letter element symbols that are not English words: sentence case leaves their capital. */
+export const ELEMENTS = new Set(words(`Na Cl Ca Mg Fe Zn Cu Mn Co Li Se Cr Al Hg Pb Ag Au Pt Sr Ba Br Rb Cs`));
+
+/** Names used in medicine and biology: sentence case leaves their capital. */
+export const PROPER_NAMES = new Set(
+  words(`Krebs Golgi Cushing Addison Langerhans Starling Frank Purkinje Parkinson Alzheimer Graves Hashimoto Conn Bowman Henle
+  Kupffer Leydig Sertoli Schwann Ranvier Broca Wernicke Hodgkin Huntington Crohn Down Turner Klinefelter Cori Michaelis Menten
+  Henderson Hasselbalch Nernst Goldman Fick Poiseuille Laplace Bohr Haldane Hering Breuer Bainbridge Cajal Nissl Meissner Pacini
+  Ruffini Merkel Auerbach Brunner Paneth Peyer Hassall Cowper Bartholin Fallopian Eustachian Wharton Volkmann Haversian Sharpey
+  Korotkoff Frank-Starling Hering-Breuer Wolff Parkinson's Alzheimer's Cushing's Addison's Graves' Crohn's Hodgkin's Down's`),
+);

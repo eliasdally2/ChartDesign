@@ -184,7 +184,8 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
 
       // Saving by touch.
       await page.getByRole('button', { name: 'Save', exact: true }).tap();
-      const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: /^Markdown \(\.md\)\s*Exact/ }).tap()]);
+      await page.getByRole('menuitem', { name: /^Markdown \(\.md\)\s*Exact/ }).tap();
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).tap()]);
       check(dl.suggestedFilename().endsWith('.md'), 'Save works by touch');
       await page.getByRole('button', { name: 'Save', exact: true }).tap();
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 700 } });

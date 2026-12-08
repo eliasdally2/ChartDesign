@@ -100,7 +100,7 @@ function CategoryCard({ chart, apply, cat }: { chart: Chart; apply: Apply; cat: 
         typed={caps.typed}
         shown={cat.name}
         onKeep={() => {
-          apply((c) => setKeepCase(c, cat.name, true));
+          apply((c) => setKeepCase(c, cat.name, true, caps.typed));
           caps.forget();
         }}
       />

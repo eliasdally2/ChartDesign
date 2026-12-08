@@ -120,7 +120,9 @@ const toList = async (page) => {
   /* ---- saving ---- */
   const download = async (label) => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: label }).click()]);
+    // The check at Save opens first: Save in it saves.
+    await page.getByRole('menuitem', { name: label }).click();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click()]);
     const file = path.join(OUT, dl.suggestedFilename());
     await dl.saveAs(file);
     return file;
@@ -220,12 +222,16 @@ const toList = async (page) => {
 
   /* ---- Check the writing ---- */
   await menu(page, 'Check the writing');
-  await page.getByRole('button', { name: 'Fix: “hypothalamus”' }).click();
-  check((await drawn(page, 'teh hypothalamus')) === 1, 'the writing check fixes one word at a tap');
-  await page.locator('.writing-issue', { hasText: 'Chemical formula' }).getByRole('button', { name: 'Ignore' }).click();
-  await page.getByRole('button', { name: /Fix all/ }).click();
+  const change = (text) => page.locator('.writing-panel .change-row', { hasText: text });
+  await change('Spelling: “hypothalamus”?').getByRole('button', { name: 'Accept', exact: true }).click();
+  check((await drawn(page, 'teh hypothalamus')) === 1, 'Accept in the writing check fixes one word at a tap');
+  await change('Chemical formula').getByRole('button', { name: 'Skip' }).click();
+  check((await change('Chemical formula').count()) === 0, 'Skip hides the chemical formula change');
+  const acceptAll = page.locator('.writing-panel').getByRole('button', { name: /^Accept all/ });
+  check((await acceptAll.count()) === 1, 'Accept all is offered');
+  await acceptAll.click();
   const texts = await page.$$eval('.chart-svg [data-box] text', (ts) => ts.map((t) => t.textContent));
-  check(texts.includes('The hypothalamus') && texts.includes('Pituitary') && texts.includes('Adrenal cortex') && texts.includes('CO2'), 'Fix all does the rest, leaving what was ignored');
+  check(texts.includes('The hypothalamus') && texts.includes('Pituitary') && texts.includes('Adrenal cortex') && texts.includes('CO2'), 'Accept all does the rest, leaving what was skipped');
   await toList(page);
   same(await list(page), ['The hypothalamus', '  Pituitary', '    Adrenal cortex', '      CO2'], 'and the list follows');
 

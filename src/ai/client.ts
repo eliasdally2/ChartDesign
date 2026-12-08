@@ -22,7 +22,7 @@ import {
   type ExtractedTerm,
   type MedicalNote,
 } from './extraction';
-import { FORMAT_PROMPT, FORMAT_SCHEMA, formatMessage, readFormatAnswer, type FormatFix } from './format';
+import { FORMAT_PROMPT, FORMAT_SCHEMA, formatMessage, MAX_FORMAT_TEXTS, readFormatAnswer, type FormatFix } from './format';
 import { AI_MODEL } from './model';
 import { NAME_PROMPT, NAME_SCHEMA, nameMessage, readName } from './naming';
 import { PICTURE_MESSAGE, PICTURE_PROMPT, PICTURE_SCHEMA, readPicture, type PictureRead } from './picture';
@@ -171,8 +171,6 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   };
 }
 
-/** The most texts one formatting check takes. */
-export const MAX_FORMAT_TEXTS = 60;
 
 /**
  * Asks which of these short texts have notation typed plainly ("H1 receptor",

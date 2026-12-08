@@ -537,6 +537,11 @@ describe('texts kept as typed in the file', () => {
     expect(fromMermaid(toMermaid({ ...c, keepCase: undefined })).chart.keepCase).toBeUndefined();
   });
 
+  it('keeps each kept text in the form it was typed in', () => {
+    const c: Chart = { ...normalize(fromMermaid('flowchart TD\n  a["uptake Into muscle"] --> b["Glucose"]').chart), keepCase: ['uptake Into muscle'] };
+    expect(fromMermaid(toMermaid(c)).chart.keepCase).toEqual(['uptake Into muscle']);
+  });
+
   it('fromMermaid then capitalizeChart keeps the kept texts', () => {
     const code = 'flowchart TD\n%% cd:chart {"name":"Chart","keep":["a"]}\n  n1["a"] --> n2["b"]';
     const c = capitalizeChart(fromMermaid(code).chart, true);

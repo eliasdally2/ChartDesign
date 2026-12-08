@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildFromNL, nlInSync } from './nl';
 import { addCategory, addSideBox, emptyChart, sampleChart, updateBoxText } from './ops';
+import { addSideChart, sideChartView, withSideChartView } from './sideChart';
+import { setTermInfo } from './terms';
 import type { Chart } from './types';
-import { checkChart, checkText, fixAll, fixIssues, knownWord, nearMedical, textItems, type TextKind } from './writing';
+import { checkChart, checkText, fixAll, fixIssues, knownWord, nearMedical, skipKey, textItems, type TextKind } from './writing';
 
 /** The text with every fix found applied (one pass, as the check offers them). */
 function fixed(text: string, kind: TextKind = 'box'): string {
@@ -197,10 +199,62 @@ describe('writing check and capitals', () => {
     expect(checkChart(plain).filter((i) => i.rule === 'capital').length).toBe(1);
   });
 
+  it('leaves a text kept in a form with capitals inside', () => {
+    const c = emptyChart('Chart');
+    const kept: Chart = { ...updateBoxText(c, c.rows[0].boxes[0].id, 'uptake Into muscle'), keepCase: ['uptake Into muscle'] };
+    expect(checkChart(kept).filter((i) => i.rule === 'capital')).toEqual([]);
+  });
+
   it('never asks for a capital the app leaves off on purpose', () => {
     const samples = ['cAMP rises', 'pH falls', 'mRNA', 'p53 gene', 'mTORC1', 'iNOS', 'eNOS', 'siRNA', 'kDa', 'α-cells', 'β-blockers'];
     for (const t of [...samples, 'mg per dL', 'e.g. insulin', '5-HT', '+ insulin', '(stimulate) insulin']) {
       expect(checkText(t, 'box').filter((f) => f.rule === 'capital')).toEqual([]);
+    }
+  });
+});
+
+describe('every written text', () => {
+  const spelling = (c: Chart, ignored?: ReadonlySet<string>) => checkChart(c, ignored).filter((i) => i.rule === 'spelling');
+
+  it('finds a misspelling in the flow chart beside an arrow', () => {
+    const c = sampleChart();
+    const arrow = c.arrows.find((a) => !a.side)!.id;
+    const added = addSideChart(c, arrow).chart;
+    const view = sideChartView(added, arrow)!;
+    const chart = withSideChartView(added, arrow, updateBoxText(view, view.rows[0].boxes[0].id, 'Glucagnon release'));
+    const found = spelling(chart).find((i) => i.item.place === 'Beside an arrow');
+    expect(found?.fix).toBe('Glucagon');
+    expect(fixIssues(chart, [found!]).arrows.find((a) => a.id === arrow)!.sideChart!.rows[0].boxes[0].text).toBe('Glucagon release');
+  });
+
+  it('finds one in a term’s meaning and in an other name', () => {
+    const c = setTermInfo(sampleChart(), 'Hepatic glucose output', { meaning: 'Made when glucagnon rises', other: ['Glucagnon output'] });
+    const places = spelling(c).map((i) => i.item.place);
+    expect(places).toContain('Meaning of “Hepatic glucose output”');
+    expect(places).toContain('Other name of “Hepatic glucose output”');
+  });
+
+  it('fixes a term’s name by renaming the term, its meaning going with it', () => {
+    const c = setTermInfo(emptyChart(), 'Glucagnon', { meaning: 'A hormone' });
+    const issue = spelling(c).find((i) => i.item.place === 'Term')!;
+    expect(fixIssues(c, [issue]).terms).toEqual({ Glucagon: { meaning: 'A hormone' } });
+  });
+
+  it('lists a term written in the chart once, where it is written', () => {
+    const c = setTermInfo(updateBoxText(emptyChart(), 'n1', 'Glucagnon'), 'Glucagnon', { meaning: 'A hormone' });
+    expect(spelling(c).map((i) => i.item.place)).toEqual(['Box in row 1']);
+  });
+
+  it('leaves out an issue skipped for its text, and still finds the same slip in another text', () => {
+    const c = { ...updateBoxText(emptyChart(), 'n1', 'Glucagnon rises'), name: 'Glucagnon chart' };
+    const box = spelling(c).find((i) => i.item.where.type === 'box')!;
+    expect(spelling(c, new Set([skipKey(box)])).map((i) => i.item.where.type)).toEqual(['title']);
+    expect(spelling(c, new Set(['spelling|glucagnon']))).toEqual([]);
+  });
+
+  it('agrees with the styles: a text written in either needs no capital changed', () => {
+    for (const t of ['Uptake into Muscle and Fat', 'Insulin Rises. The Liver Responds', 'pH Falls', 'Uptake into muscle and fat', 'Insulin rises. The liver responds', 'pH falls']) {
+      expect(checkText(t, 'box').filter((f) => f.rule === 'capital' || f.rule === 'sentence' || f.rule === 'case')).toEqual([]);
     }
   });
 });
