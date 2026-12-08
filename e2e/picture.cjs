@@ -72,13 +72,12 @@ const same = (got, want, msg) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
-/** The list's items as lines: two spaces a level, the text, the label in brackets. */
+/** Write's lines: two spaces a level, the text, the label in brackets. */
 const list = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => {
-      const row = li.querySelector('.li-row:not(.link)');
-      const label = row.querySelector('.li-label');
-      return `${'  '.repeat(Number(li.style.getPropertyValue('--d')))}${row.querySelector('.li-text').value}${label && label.value ? ` (${label.value})` : ''}`;
+    [...document.querySelectorAll('.write .wl')].map((l) => {
+      const label = l.querySelector('.wl-label');
+      return `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('.wl-text').value}${label ? ` (${label.textContent})` : ''}`;
     }),
   );
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -130,7 +129,7 @@ const ANSWER = {
   });
 
   await page.goto(URL);
-  await startWithSample(page);
+  await startWithSample(page, { 'chartdesign.tab': 'write' });
   const before = await list(page);
   const dialog = page.getByRole('dialog', { name: 'New chart' });
   const openChooser = async () => {

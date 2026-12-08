@@ -10,11 +10,16 @@ const APP_URL = process.env.APP_URL || 'http://localhost:4173/';
 const OUT_DIR = process.env.OUT_DIR || 'test-results';
 const SAFARI_IPAD_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+const WRITE_TAB = { 'chartdesign.tab': 'write' };
 
 let failed = 0;
 const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
   if (!ok) failed++;
+};
+const same = (got, want, what) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  check(ok, ok ? what : `${what}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
 
 async function openAt(browser, width, height, { homeScreen = false } = {}) {
@@ -32,7 +37,7 @@ async function openAt(browser, width, height, { homeScreen = false } = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(APP_URL);
-  await startWithSample(page);
+  await startWithSample(page, WRITE_TAB);
   await page.waitForTimeout(300);
   return { context, page, errors };
 }
@@ -44,34 +49,35 @@ const topbarFits = (page) =>
     return bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll('button')].every((b) => b.getBoundingClientRect().right <= innerWidth + 1);
   });
 
-/** The four tabs are on screen, their names in full. */
+/** The three tabs are on screen, their names in full. */
 const tabsFit = (page) =>
   page.evaluate(() => {
     const bar = document.querySelector('.tabs');
     const tabs = [...bar.querySelectorAll('[role=tab]')];
     const labels = [...bar.querySelectorAll('.tab-label')];
-    return tabs.length === 4 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
+    return tabs.length === 3 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
   });
 
 /**
- * The bar of the selected item: every button inside it, big enough for a
- * finger, and (when `named`) its name shown in full, not cut off.
+ * The lines of Write, with the deepest one selected so that its ← and → show:
+ * every button of the lines inside the list and big enough for a finger, and
+ * (when `named`) every line's text field with room to type in.
  */
-const barFits = (page, named) =>
-  page.evaluate((named) => {
-    const bar = document.querySelector('.list-bar');
-    const tools = [...bar.querySelectorAll('.tool')];
-    const inside = bar.scrollWidth <= bar.clientWidth + 1 && tools.every((t) => t.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1);
-    const big = tools.every((t) => t.offsetWidth >= 30 && t.offsetHeight >= 40);
-    const names = tools.every((t) => {
-      const s = t.querySelector('span');
-      return s.offsetWidth > 0 && s.scrollWidth <= s.clientWidth + 1;
-    });
-    return { ok: tools.length === 8 && inside && big && (!named || names), tools: tools.length, inside, big, names };
+const linesFit = async (page, named) => {
+  await page.locator('.write .wl[data-depth="3"] .wl-bullet').tap();
+  return page.evaluate((named) => {
+    const scroll = document.querySelector('.write-scroll');
+    const pane = scroll.getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('.write .wl button')].filter((b) => b.offsetParent !== null).map((b) => b.getBoundingClientRect());
+    const levels = document.querySelectorAll('.write .wl.sel .wl-level').length;
+    const inside = scroll.scrollWidth <= scroll.clientWidth + 1 && buttons.every((r) => r.left >= pane.left - 1 && r.right <= pane.right + 1);
+    const big = buttons.every((r) => r.width >= 44 - 0.5 && r.height >= 44 - 0.5);
+    const room = Math.round(Math.min(...[...document.querySelectorAll('.write .wl-text')].map((t) => t.getBoundingClientRect().width)));
+    return { ok: levels === 2 && inside && big && (!named || room >= 140), buttons: buttons.length, levels, inside, big, room };
   }, named);
+};
 
-const selectedText = (page) => page.locator('.li.sel .li-row:not(.link) .li-text').inputValue();
-const tool = (page, name) => page.locator('.list-bar .tool', { hasText: new RegExp(`^${name}$`) });
+const selectedText = (page) => page.locator('.write .wl.sel .wl-text').inputValue();
 const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
 
 (async () => {
@@ -85,36 +91,43 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       const panes = await page.evaluate(() => [...document.querySelectorAll('.pane')].map((p) => Math.round(p.getBoundingClientRect().width)));
       check(panes.length === 2 && panes.every((w) => w > 350), `portrait: two halves side by side (${panes})`);
       check(await tabsFit(page), 'portrait: the tabs fit');
-      const bar = await barFits(page, true);
-      check(bar.ok, `portrait: the item bar fits, every button with its name (${JSON.stringify(bar)})`);
+      const bar = await linesFit(page, true);
+      check(bar.ok, `portrait: the lines fit, every button of them big enough for a finger, every text with room (${JSON.stringify(bar)})`);
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'portrait: the page does not scroll sideways');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-portrait.png') });
 
-      // The list by touch: typing stays in the field while the bar is tapped.
-      const second = page.locator('.li-text').nth(1);
+      // The list by touch: typing stays in the field while the line's buttons are tapped.
+      const second = page.locator('.write .wl-text').nth(1);
       await second.tap();
       check((await selectedText(page)) === (await second.inputValue()), 'tap selects an item');
-      await tool(page, 'Add').tap();
-      const menu = page.locator('.add-list');
-      const box = await menu.boundingBox();
-      check(!!box && box.x >= 0 && box.x + box.width <= 410, 'the Add menu opens inside the editor half');
-      check((await menu.getByRole('menuitem').count()) === 4, 'with its four places for a new box');
-      check((await focusedLabel(page)).startsWith('Item '), 'the field being typed in keeps the cursor (and the keyboard) while the menu is open');
-      await menu.getByRole('menuitem', { name: /^To the left/ }).tap();
+      const add = page.getByRole('button', { name: 'Add an item' });
+      const box = await add.boundingBox();
+      check(!!box && box.x >= 0 && box.x + box.width <= 410 && box.height >= 44, 'Add an item is inside the editor half, big enough for a finger');
+      await page.locator('.write .wl.sel .wl-grip').tap();
+      check((await focusedLabel(page)).startsWith('Item '), 'the field being typed in keeps the cursor (and the keyboard) when its grip is tapped');
+      await add.tap();
       await page.keyboard.type('Glucagon falls');
-      check((await selectedText(page)) === 'Glucagon falls', 'a tap in the menu adds the box, ready to type in');
-      check(await tool(page, 'Move in').isDisabled(), 'Move in is off where there is no item above to go under');
-      await tool(page, 'Move out').tap();
-      await tool(page, 'Move in').tap();
-      check((await focusedLabel(page)).startsWith('Item Glucagon falls'), 'the level buttons keep the cursor in the item');
-      await page.locator('.li.sel .li-row:not(.link) .li-arrow').tap();
-      const card = page.locator('.arrow-card');
-      check(await card.isVisible(), 'the round arrow button opens the arrow settings');
-      const fits = await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= 411);
-      check(fits, 'which fit across the editor half');
-      await card.getByRole('radio', { name: 'Inhibits' }).tap();
-      check((await page.locator('.li.sel .li-row.tint').count()) === 1, 'a type picked by touch colours the item');
-      await card.getByRole('button', { name: 'Done' }).tap();
+      check((await selectedText(page)) === 'Glucagon falls', 'a tap on Add an item adds a box, ready to type in');
+      const level = (name) => page.locator('.write .wl.sel').getByRole('button', { name });
+      check(await level('One level out').isDisabled(), '← is off where there is no level to go out of');
+      await level('One level in').tap();
+      check((await focusedLabel(page)).startsWith('Item Glucagon falls, level 2'), '→ puts it a level in, and keeps the cursor in the item');
+      await page.getByRole('button', { name: 'Arrows and settings of “Glucagon falls”' }).tap();
+      const panel = page.locator('.write .ip');
+      check(await panel.isVisible(), '⌄ opens the item’s panel, with its arrows');
+      const fits = await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= 411);
+      check(fits, 'which fits across the editor half');
+      await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+      same(
+        await panel.getByRole('radiogroup', { name: 'Place' }).getByRole('radio').evaluateAll((els) => els.map((e) => e.textContent.split(' “')[0])),
+        ['Under', 'Left of', 'Right of'],
+        'with the places for the new box: under the one above, or left or right of it',
+      );
+      await panel.getByRole('combobox', { name: 'Type of the arrow from “High blood glucose”' }).selectOption({ label: '⊖ Inhibits' });
+      const sign = page.locator('.write .wl.sel .wl-row > .wl-sign');
+      const red = (await sign.evaluate((el) => getComputedStyle(el).color)) === 'rgb(209, 36, 47)';
+      check((await sign.textContent()) === '⊖' && red, 'a type picked by touch shows on the item, a red ⊖');
+      await panel.getByRole('button', { name: 'Done' }).tap();
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-list.png') });
 
       // The chart by touch.
@@ -154,20 +167,27 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       );
       check(closed, 'tapping outside closes the editor');
       check((await page.locator('.chart-svg text', { hasText: 'Tapped text' }).count()) === 1, 'typed text is drawn');
-      check((await page.locator('.li.sel').count()) === 0, 'tapping the background deselects');
+      check((await page.locator('.write .wl.sel').count()) === 0, 'tapping the background deselects');
 
       // Arrows are easy to hit with a finger: tap a few px beside the line.
       const pt = await page.evaluate(() => {
         const hit = document.querySelector('.chart-svg polyline.hit');
+        const id = hit.dataset.arrow;
         const svg = hit.ownerSVGElement;
         const pts = hit.points;
         const a = pts.getItem(pts.numberOfItems - 2);
         const b = pts.getItem(pts.numberOfItems - 1);
         const m = svg.getScreenCTM();
-        return { x: m.a * ((a.x + b.x) / 2) + m.e + 6, y: m.d * ((a.y + b.y) / 2) + m.f };
+        return { id, x: m.a * ((a.x + b.x) / 2) + m.e + 6, y: m.d * ((a.y + b.y) / 2) + m.f };
       });
       await page.touchscreen.tap(pt.x, pt.y);
-      check(await page.locator('.arrow-card').isVisible(), 'a tap next to an arrow opens its settings in the list');
+      await page.waitForTimeout(450);
+      const tapped = await page.evaluate((id) => JSON.parse(localStorage.getItem('chartdesign:chart:v1')).arrows.find((a) => a.id === id), pt.id);
+      const lines = await page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id));
+      check(
+        !!tapped && lines.length === 1 && lines[0] === (tapped.up ? tapped.to : tapped.from),
+        'a tap next to an arrow selects it: the line it starts from is selected in the list',
+      );
 
       // Pinch (Safari sends gesture events).
       const before = await page.locator('.zoom-value').innerText();
@@ -191,21 +211,27 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 700 } });
       check((await page.locator('.menu-list').count()) === 0, 'a menu closes on a tap outside it');
 
-      // The other views are a tap away under More, and lead back to the list.
+      // The other views are a tap away under More, and their back button leads to Write: here, from the Terms tab.
+      await page.getByRole('tab', { name: 'Terms' }).tap();
       await page.getByRole('button', { name: 'More' }).tap();
       const more = page.locator('.menu-list');
       const mb = await more.boundingBox();
       check(!!mb && mb.x >= 0 && mb.x + mb.width <= 820, 'the More menu is on screen');
       await more.getByRole('menuitem', { name: /Check the writing/ }).tap();
       check(await page.locator('.writing-panel').isVisible(), 'Check the writing opens by touch');
-      await page.locator('.view-head').getByRole('button', { name: 'List' }).tap();
-      check(await page.locator('.list').isVisible(), 'and back to the list');
+      await page.locator('.view-head').getByRole('button', { name: 'Write' }).tap();
+      check(
+        (await page.locator('.writing-panel').count()) === 0 &&
+          (await page.locator('.write').isVisible()) &&
+          (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true',
+        'and its back button leads to Write',
+      );
       // The Mermaid code is under Save, in a window that leaves the list in view.
       await page.getByRole('button', { name: 'Save' }).tap();
       await page.getByRole('menuitem', { name: /^Mermaid code…/ }).tap();
       const code = page.getByRole('dialog', { name: 'Mermaid code' });
       const cb = await code.boundingBox();
-      check(!!cb && cb.x >= 0 && cb.x + cb.width <= 820 && (await page.locator('.list').isVisible()), 'the Mermaid code opens by touch, on screen, with the list in view');
+      check(!!cb && cb.x >= 0 && cb.x + cb.width <= 820 && (await page.locator('.write').isVisible()), 'the Mermaid code opens by touch, on screen, with the list in view');
       await code.getByRole('button', { name: 'Close' }).tap();
       check((await code.count()) === 0, 'and Close puts it away');
 
@@ -218,7 +244,7 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       const { context, page, errors } = await openAt(browser, 1180, 820);
       check(await topbarFits(page), 'landscape: top bar fits');
       check(await tabsFit(page), 'landscape: the tabs fit');
-      check((await barFits(page, true)).ok, 'landscape: the item bar fits, every button with its name');
+      check((await linesFit(page, true)).ok, 'landscape: the lines fit, every button of them big enough for a finger, every text with room');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-landscape.png') });
       check(errors.length === 0, 'landscape: no page errors');
       await context.close();
@@ -229,8 +255,8 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       const { context, page } = await openAt(browser, 744, 1133);
       check(await topbarFits(page), 'iPad mini: top bar fits');
       check(await tabsFit(page), 'iPad mini: the tabs fit');
-      const bar = await barFits(page, false);
-      check(bar.ok, `iPad mini: the item bar fits (${JSON.stringify(bar)})`);
+      const bar = await linesFit(page, false);
+      check(bar.ok, `iPad mini: the lines fit (${JSON.stringify(bar)})`);
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-mini.png') });
       await context.close();
     }
@@ -245,14 +271,14 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       });
       check(stacked, 'narrow: editor above, chart below');
       check(await tabsFit(page), 'narrow: the tabs fit');
-      const bar = await barFits(page, false);
-      check(bar.ok, `narrow: the item bar fits (${JSON.stringify(bar)})`);
-      await page.locator('.li-text').first().tap();
-      await tool(page, 'Add').tap();
-      const box = await page.locator('.add-list').boundingBox();
-      check(!!box && box.x >= 0 && box.x + box.width <= 375, 'narrow: the Add menu is on screen');
-      await page.locator('.add-list').getByRole('menuitem', { name: /^Under/ }).tap();
-      check((await page.locator('.list .li').count()) === 6, 'narrow: a box is added by touch');
+      const bar = await linesFit(page, false);
+      check(bar.ok, `narrow: the lines fit (${JSON.stringify(bar)})`);
+      await page.locator('.write .wl-text').first().tap();
+      const add = page.getByRole('button', { name: 'Add an item' });
+      const box = await add.boundingBox();
+      check(!!box && box.x >= 0 && box.x + box.width <= 375, 'narrow: Add an item is on screen');
+      await add.tap();
+      check((await page.locator('.write .wl').count()) === 6, 'narrow: a box is added by touch');
       // A new chart by touch: the presets are offered, each card big enough to tap.
       const chooser = page.getByRole('dialog', { name: 'New chart' });
       await page.getByRole('button', { name: 'More' }).tap();
@@ -260,7 +286,7 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       const cards = await chooser.locator('.preset').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, right: r.right })));
       check(cards.length === 13 && cards.every((c) => c.w >= 120 && c.h >= 44 && c.right <= 375), 'narrow: the ways in and the presets are cards that fit across and can be tapped');
       await chooser.getByRole('button', { name: /^Feedback loop/ }).tap();
-      check((await page.locator('.list .li').count()) === 4, 'narrow: a preset is chosen by touch');
+      check((await page.locator('.write .wl').count()) === 4, 'narrow: a preset is chosen by touch');
       await page.waitForTimeout(80);
       check(
         await page.evaluate(() => {

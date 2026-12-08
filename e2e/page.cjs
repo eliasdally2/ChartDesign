@@ -108,7 +108,7 @@ const CHART = {
   page.on('download', () => anchors++);
 
   await page.goto(URL);
-  await startWithSample(page, {}, CHART);
+  await startWithSample(page, { 'chartdesign.tab': 'write' }, CHART);
 
   /* ---- 1. the AI settings say Claude, with no key ---- */
   await page.getByRole('button', { name: 'More' }).click();

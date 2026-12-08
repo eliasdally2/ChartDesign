@@ -72,18 +72,17 @@ const CORS = {
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 
-/** The list's items as lines: two spaces a level, the text, the label in brackets. */
+/** Write's lines: two spaces a level, the text, the label in brackets. */
 const list = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => {
-      const row = li.querySelector('.li-row:not(.link)');
-      const label = row.querySelector('.li-label');
-      return `${'  '.repeat(Number(li.style.getPropertyValue('--d')))}${row.querySelector('.li-text').value}${label && label.value ? ` (${label.value})` : ''}`;
+    [...document.querySelectorAll('.write .wl')].map((l) => {
+      const label = l.querySelector('.wl-label');
+      return `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('.wl-text').value}${label ? ` (${label.textContent})` : ''}`;
     }),
   );
 /** The list's lines without the labels. */
 const texts = async (page) => (await list(page)).map((l) => l.replace(/ \(.*\)$/, ''));
-const field = (page, which) => page.locator('.li-row:not(.link) .li-text')[which]();
+const field = (page, which) => page.locator('.write .wl-text')[which]();
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** At least 44 px high and wide, for a finger. */
@@ -163,7 +162,7 @@ const MORE = 'Stress makes the hypothalamus release CRH, which leads to cortisol
   });
 
   await page.goto(URL);
-  await startWithSample(page, { 'chartdesign.openai.key': KEY });
+  await startWithSample(page, { 'chartdesign.openai.key': KEY, 'chartdesign.tab': 'write' });
 
   const box = page.getByRole('region', { name: 'Ask AI' });
   const notes = box.getByLabel('Notes for the AI to read');
@@ -212,7 +211,7 @@ const MORE = 'Stress makes the hypothalamus release CRH, which leads to cortisol
   const m = await marked(page);
   same(m.boxes, ['CRH', 'Immune response'], 'the new boxes are marked on the chart');
   check(m.arrows.length === 4, `and the new arrows (${m.arrows.join(', ')})`);
-  const rows = await page.locator('.li-row.marked .li-text').evaluateAll((els) => els.map((e) => e.value));
+  const rows = await page.locator('.write .wl-row.marked .wl-text').evaluateAll((els) => els.map((e) => e.value));
   check(rows.includes('Immune response') && rows.includes('CRH'), `and their rows in the list (${rows.join(', ')})`);
   check((await head()).includes('Added 2 boxes'), `the bar says so (${(await head()).replace(/\n/g, ' ')})`);
   await page.screenshot({ path: path.join(OUT, 'ask-marks.png') });

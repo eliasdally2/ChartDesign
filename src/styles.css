@@ -808,9 +808,6 @@ textarea.code {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.li-row.marked {
-  box-shadow: inset 4px 0 0 #f59e0b;
-}
 
 .sel-arrow {
   stroke: var(--accent);
@@ -1494,122 +1491,9 @@ details.ai-part > summary {
   }
 }
 
-/* ---------- the list ---------- */
+/* ---------- looks ---------- */
 
-.list-panel {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-}
-.list-bar {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: 1px;
-  padding: 4px 6px;
-  border-bottom: 1px solid var(--border);
-  flex: none;
-}
-/* The Add button and its menu, which opens under the bar across its width. */
-.bar-menu {
-  flex: 1 1 auto;
-  min-width: 30px;
-  max-width: 84px;
-  display: flex;
-}
-.bar-menu .tool {
-  max-width: none;
-}
-.list-bar .add-list {
-  left: 6px;
-  right: auto;
-  top: calc(100% + 4px);
-  width: min(340px, calc(100% - 12px));
-}
-.menu-item.pictured {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-}
-.menu-item.pictured > svg {
-  flex: none;
-  color: var(--accent);
-}
-.menu-item.pictured:disabled > svg {
-  color: inherit;
-}
-.menu-words {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.list-bar .tool {
-  flex: 1 1 auto;
-  min-width: 30px;
-  max-width: 84px;
-  height: 46px;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  padding: 0 2px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  font-size: 10.5px;
-  line-height: 1;
-  color: var(--text);
-}
-.list-bar .tool span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-}
-.list-bar .tool.on {
-  background: var(--accent-weak);
-  color: var(--accent);
-}
-.list-bar .tool.on span {
-  color: var(--accent);
-}
-.list-bar .tool.danger:not(:disabled) {
-  color: var(--danger);
-}
-@media (hover: hover) {
-  .list-bar .tool:hover:not(:disabled) {
-    background: rgba(16, 24, 40, 0.06);
-  }
-}
-.bar-sep {
-  flex: none;
-  width: 1px;
-  margin: 8px 3px;
-  background: var(--border);
-}
-@container (max-width: 370px) {
-  .list-bar .tool span {
-    display: none;
-  }
-  .list-bar .tool {
-    height: 40px;
-  }
-}
-.list-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--accent-weak);
-  border-bottom: 1px solid var(--border);
-  color: #173a8f;
-  flex: none;
-}
-.list-banner span {
-  flex: 1;
-}
+/* At the top of Write: the look of a note box (its All settings on the chart), or of a joined line tapped there. */
 .look-panel {
   flex: none;
   max-height: 46%;
@@ -1623,6 +1507,19 @@ details.ai-part > summary {
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
+}
+/* Everything in it is a size for a finger. */
+.write .look-panel button,
+.write .look-panel select,
+.write .look-panel input {
+  min-height: 44px;
+}
+.write .look-panel button {
+  min-width: 44px;
+}
+.write .look-panel .color-field {
+  height: 44px;
+  padding: 0 10px 0 8px;
 }
 .look {
   display: flex;
@@ -1662,247 +1559,6 @@ details.ai-part > summary {
   background: var(--accent-weak);
   color: var(--accent);
   font-weight: 600;
-}
-
-.list-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 8px 45vh;
-  overscroll-behavior: contain;
-}
-.li {
-  --d: 0;
-  /* A level steps in 22px, less in a narrow pane, so that a deep item keeps half the width to type in. */
-  --step: min(22px, calc(48cqw / max(var(--d), 1)));
-  --indent: calc(var(--d) * var(--step));
-  padding-left: var(--indent);
-  border-radius: 10px;
-  /* A faint line down each level the item is under. */
-  background-image: repeating-linear-gradient(
-    to right,
-    transparent 0 calc(var(--step) - 7px),
-    var(--border) calc(var(--step) - 7px) calc(var(--step) - 6px),
-    transparent calc(var(--step) - 6px) var(--step)
-  );
-  background-size: var(--indent) 100%;
-  background-repeat: no-repeat;
-}
-.li-row {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 4px 6px;
-  padding: 3px 4px;
-  border-radius: 10px;
-}
-.li.sel > .li-row:not(.link),
-.li-row.link.open {
-  background: var(--accent-weak);
-}
-.li-arrow {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  margin-top: 2px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1.5px solid var(--c, var(--border-strong));
-  background: #fff;
-}
-/* Move out and Move in, at the start of the item being typed in. */
-.li-levels {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  margin: -6px 0;
-}
-.li-level {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-  border-radius: var(--radius);
-  background: var(--accent-weak);
-  color: var(--accent);
-  border: 1px solid transparent;
-}
-.li-level:disabled {
-  background: transparent;
-  color: var(--muted, #98a2b3);
-}
-.li-arrow.open {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 28%, transparent);
-}
-.li-row.no-arrow .li-arrow {
-  border-style: dashed;
-}
-.li-dot {
-  flex: none;
-  width: 32px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: 18px;
-}
-textarea.li-text {
-  flex: 1 1 42%;
-  min-width: 0;
-  min-height: 36px;
-  resize: none;
-  overflow: hidden;
-  padding: 6px 9px;
-  line-height: 1.3;
-  font-size: 15px;
-  border: 2px solid var(--border-strong);
-  border-radius: 8px;
-  background: #fff;
-}
-/* The item takes its arrow's colour and line, so the list reads like the chart. */
-.li-row.tint .li-text {
-  border-color: var(--c);
-  background: color-mix(in srgb, var(--c) 6%, #fff);
-}
-.li-row.dashed .li-text {
-  border-style: dashed;
-}
-.li-row.dotted .li-text {
-  border-style: dotted;
-}
-.li-row.thick .li-text {
-  border-width: 3px;
-  padding: 5px 8px;
-}
-.li-row.no-arrow .li-text {
-  border-style: dashed;
-  border-color: var(--border);
-}
-/* A label too long to sit beside its item goes on the line below it. */
-input.li-label {
-  flex: 0 1 auto;
-  min-width: 62px;
-  max-width: calc(100% - 44px);
-  margin-left: auto;
-  height: 30px;
-  margin-top: 3px;
-  padding: 0 10px;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: 15px;
-  background: #fff;
-  font-size: 13px;
-  color: var(--c, var(--text));
-}
-input.li-label.has {
-  border-style: solid;
-  border-color: var(--c, #8b95a1);
-  font-weight: 600;
-}
-input.li-label::placeholder {
-  color: #9aa3ad;
-  font-weight: 400;
-}
-.li-row.link {
-  margin-left: 22px;
-  align-items: center;
-}
-.li-row.link .li-arrow {
-  width: 28px;
-  height: 28px;
-  margin-top: 0;
-}
-.li-row.link .li-label {
-  margin-top: 0;
-}
-.li-link {
-  flex: 1 1 42%;
-  min-width: 0;
-  height: auto;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 1.5px dashed var(--c, var(--border-strong));
-  border-radius: 8px;
-  background: transparent;
-  justify-content: flex-start;
-  white-space: normal;
-  text-align: left;
-  color: var(--c, var(--text));
-}
-.li-link .hint {
-  flex: none;
-}
-.li-under {
-  margin: 2px 4px 6px 42px;
-}
-.li-under.link {
-  margin-left: 64px;
-}
-/* What opens under a deep item starts further left than the item, so that it has room. */
-.li > .arrow-card,
-.li > .li-under {
-  margin-left: calc(min(var(--indent) + 42px, 18cqw) - var(--indent));
-}
-/* Picking the box an arrow goes to: every item is one big button. */
-.list.picking .li-row.off {
-  opacity: 0.45;
-}
-.li-row.from {
-  background: var(--accent);
-}
-.li-row.from .li-dot {
-  color: #fff;
-}
-.li-pick {
-  position: absolute;
-  inset: 0;
-  height: auto;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  justify-content: flex-end;
-  padding: 0 10px;
-}
-.li-pick:not(:disabled) {
-  cursor: pointer;
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-@media (hover: hover) {
-  .li-pick:hover:not(:disabled) {
-    background: rgba(36, 89, 214, 0.1);
-  }
-}
-.li-pick:disabled {
-  opacity: 1;
-}
-.li-why {
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: #fff;
-  border: 1px solid var(--border-strong);
-  font-size: 12px;
-  color: var(--muted);
-}
-.add-item {
-  margin: 10px 4px 0 40px;
-  border-style: dashed;
-  color: var(--muted);
-}
-.list-tips {
-  margin: 18px 6px 0;
-  padding: 12px 14px 12px 30px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: #fafbfc;
-  color: var(--muted);
-  line-height: 1.45;
-}
-.list-tips li + li {
-  margin-top: 6px;
-}
-.list-tips svg {
-  vertical-align: -3px;
 }
 
 /* ---------- Write: the chart written as a list ---------- */
@@ -2597,30 +2253,7 @@ input.ar-label {
   font-weight: 600;
 }
 
-/* An arrow's settings, under its item. */
-.arrow-card {
-  margin: 2px 4px 8px 42px;
-  padding: 8px 10px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ac-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-.ac-head b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* The rows of an arrow's settings (arrowParts.tsx): its line, colour, note boxes and flow chart beside. */
 .ac-row {
   display: flex;
   flex-wrap: wrap;
@@ -2635,22 +2268,6 @@ input.ar-label {
   width: 62px;
   font-size: 12px;
   color: var(--muted);
-}
-.arrow-card .seg button {
-  gap: 4px;
-  padding: 0 8px;
-  font-size: 13px;
-}
-.arrow-card .seg button.on,
-.arrow-card .toggle.on {
-  background: var(--accent-weak);
-  color: var(--accent);
-  font-weight: 600;
-}
-.arrow-card .toggle {
-  height: 30px;
-  padding: 0 8px;
-  font-size: 13px;
 }
 .swatches {
   display: flex;
@@ -2686,41 +2303,12 @@ input.ar-label {
   flex: 1;
   min-width: 0;
 }
-.ac-hint {
-  margin: 0;
-}
 @container (max-width: 400px) {
-  .li > .arrow-card,
-  .li > .li-under {
-    margin-left: calc(8px - var(--indent));
-  }
   .ac-name {
     width: 100%;
   }
 }
 @media (pointer: coarse) {
-  textarea.li-text {
-    font-size: 16px;
-    min-height: 40px;
-    padding: 7px 10px;
-  }
-  .li-arrow,
-  .li-dot {
-    width: 36px;
-    height: 36px;
-  }
-  .li-row.link .li-arrow {
-    width: 32px;
-    height: 32px;
-  }
-  input.li-label {
-    height: 34px;
-    font-size: 15px;
-  }
-  .arrow-card .seg button,
-  .arrow-card .toggle {
-    height: 36px;
-  }
   .swatch {
     width: 34px;
     height: 34px;

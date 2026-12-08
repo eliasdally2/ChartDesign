@@ -113,11 +113,17 @@ const TIPS = [
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
+  // The List is gone: a List tab saved by an earlier version opens Write.
+  await startWithSample(page, { 'chartdesign.tab': 'list' });
+  check(
+    (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true' && (await page.locator('.write').isVisible()),
+    'a stored List tab opens Write',
+  );
   await startWithSample(page, WRITE_TAB);
   same(
     await page.getByRole('tab').evaluateAll((tabs) => tabs.map((t) => t.textContent.trim())),
-    ['Write', 'Terms', 'Style', 'List'],
-    'the tabs are Write, Terms, Style and List',
+    ['Write', 'Terms', 'Style'],
+    'the tabs are Write, Terms and Style',
   );
   check((await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true', 'a saved Write tab opens on Write');
 
@@ -158,6 +164,17 @@ const TIPS = [
   await page.keyboard.press('Alt+ArrowUp');
   same(await lines(page), ['Blood glucose rises', '  ↓Muscle uptake', '  ↓Insulin release'], 'Alt+↑ puts it before Insulin release');
   check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), 'with the cursor still in it');
+  // Muscle uptake has Insulin release under it: ↓ leaves it from the end of its text only.
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowDown');
+  check((await focusedLine(page)) === (await lineId(page, 'Insulin release')), '↓ at the end of a field goes to the line below');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowUp');
+  check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), '↑ at the start of a field goes to the line above');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), '↓ in the middle of the text stays in the field');
 
   /* ---- pasted lines and typed arrows ---- */
   const beforePaste = await lines(page);
@@ -369,15 +386,24 @@ const TIPS = [
   );
   const red = () => page.locator('.chart-svg [stroke="#d1242f"]').count();
   const redBefore = await red();
+  const drawnBefore = await page.locator('.chart-svg polyline.hit').count();
+  /** The lines without their signs: where each box is. */
+  const shape = () => page.evaluate(() => [...document.querySelectorAll('.write .wl')].map((l) => `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('textarea').value}`));
+  const shapeBefore = await shape();
   await typeFrom('High blood glucose').selectOption({ label: '⊖ Inhibits' });
   same(await signOf(INS), '⊖', '⊖ Inhibits on the arrow into the box turns its line’s sign to ⊖');
   await page.waitForTimeout(300);
   check((await kindOf('e1')).kind === 'negative' && (await red()) > redBefore, 'and the chart draws the arrow red');
   await typeFrom('High blood glucose').selectOption({ label: '· No arrow' });
   same(await signOf(INS), '·', '· No arrow gives ·');
+  await page.waitForTimeout(300);
+  check((await page.locator('.chart-svg polyline.hit').count()) === drawnBefore - 1, 'and the chart draws no line');
+  same(await shape(), shapeBefore, 'the box keeps its place');
   check((await panel.getByRole('switch').count()) === 2, 'an arrow not drawn has no Label switch');
   await typeFrom('High blood glucose').selectOption({ label: '↓ Plain' });
   same(await signOf(INS), '↓', '↓ Plain draws it again');
+  await page.waitForTimeout(300);
+  check((await page.locator('.chart-svg polyline.hit').count()) === drawnBefore, 'on the chart too');
 
   /* ---- its label ---- */
   const rowFrom = (name) => panel.getByRole('group', { name: `Arrow from “${name}”` });
@@ -421,6 +447,15 @@ const TIPS = [
   await panel.getByRole('radio', { name: 'Dashed line' }).tap();
   await page.waitForTimeout(300);
   check((await kindOf('e1')).line?.dash === 'dashed' && (await dashes()) > dashBefore, '⋯ → Dashed makes the chart’s line dashed');
+  await panel.getByRole('radio', { name: 'Blue' }).tap();
+  await panel.getByRole('button', { name: 'Thick' }).tap();
+  const e1 = await kindOf('e1');
+  same([e1.color, e1.line], ['#1f6feb', { dash: 'dashed', width: 2.6 }], 'colour, dashes and thickness are the arrow’s own');
+  check((await page.locator('.chart-svg [stroke="#1f6feb"]').count()) > 0, 'the chart draws the arrow in blue');
+  check(
+    (await line(page, INS).locator('.wl-row > .wl-sign').evaluate((el) => getComputedStyle(el).color)) === 'rgb(31, 111, 235)',
+    'and the line’s sign takes its colour',
+  );
   const tooSmall = await page.evaluate(() =>
     [...document.querySelectorAll('.write .ip button, .write .ip select, .write .ip input')]
       .filter((b) => b.offsetParent !== null)
@@ -606,6 +641,23 @@ const TIPS = [
   await panel.getByRole('button', { name: '+ Arrow from another box' }).tap();
   await panel.getByRole('button', { name: 'Pick on the chart' }).tap();
   check(/should come from/.test(await page.locator('.write-banner').textContent()), 'Pick on the chart asks for the box the arrow comes from');
+  check(await page.getByRole('button', { name: 'No arrow can come from “Hepatic glucose output”' }).isDisabled(), 'a box on the same level cannot be picked in the list');
+  await page.locator('.chart-svg [data-box="n4"]').tap();
+  same(
+    [await page.locator('.toast .toast-text').textContent(), await page.locator('.write-banner').count()],
+    ['Those two boxes are on the same level, so no arrow can run between them.', 1],
+    'nor tapped on the chart: it is refused, with a note, and the picking goes on',
+  );
+  await page.keyboard.press('Escape');
+  check((await page.locator('.write-banner').count()) === 0, 'Escape stops drawing the arrow');
+  const pickFrom = async () => {
+    await panel.getByRole('button', { name: '+ Arrow from another box' }).tap();
+    await panel.getByRole('button', { name: 'Pick on the chart' }).tap();
+  };
+  await pickFrom();
+  await page.locator('.write-banner').getByRole('button', { name: 'Cancel' }).tap();
+  check((await page.locator('.write-banner').count()) === 0, 'and so does Cancel in its banner');
+  await pickFrom();
   await page.locator('.chart-svg [data-box="n1"]').tap();
   same(await ends('into'), ['← Pancreatic β-cells release insulin', '← High blood glucose'], 'tapping a box on the chart adds a row in Arrows into');
   check((await page.locator('.write-banner').count()) === 0, 'and the picking ends');
@@ -667,6 +719,39 @@ const TIPS = [
   const leftOf = panel.getByRole('radio', { name: /^Left of/ });
   check(await leftOf.isDisabled(), 'another item cannot go left of a box that has one on its left');
   same(await leftOf.getAttribute('title'), `“${PAN}” has a box on its left already`, 'and says why');
+  check(await panel.getByRole('radio', { name: /^Right of/ }).isEnabled(), 'but it can go on its right, where there is room');
+  // The arrow of the box now beside its parent.
+  const hits = () => page.locator('.chart-svg polyline.hit').count();
+  const sideArrow = async () => (await kindOf('e2')) ?? {};
+  const GLU = 'Glucose uptake into muscle an…';
+  await opener('Glucose uptake').tap();
+  same(
+    await ends('into'),
+    ['← Pancreatic β-cells release insulin', '← High blood glucose'],
+    'a box beside another has its arrow from it in its panel, with its other arrows',
+  );
+  await panel.getByRole('button', { name: 'More for the arrow from “Pancreatic β-cells release insulin”' }).tap();
+  check(
+    (await panel.getByRole('button', { name: /Note box/ }).count()) === 0 && (await panel.getByRole('button', { name: /Flow chart beside/ }).count()) === 0,
+    'its ⋯ offers no note boxes and no flow chart beside: there is no room for them between the two',
+  );
+  const sideType = panel.getByRole('combobox', { name: 'Type of the arrow from “Pancreatic β-cells release insulin”' });
+  const hitsBefore = await hits();
+  await sideType.selectOption({ label: '· No arrow' });
+  check((await sideArrow()).hidden === true && (await hits()) === hitsBefore - 1, '· No arrow draws no line');
+  same((await stored(page)).rows[1].boxes.map((b) => b.id), ['n3', 'n2'], 'and the box stays beside it');
+  await sideType.selectOption({ label: '⊕ Stimulates' });
+  const back = await sideArrow();
+  same(
+    [back.side, !!back.hidden, back.kind, await signOf(GLU), await line(page, GLU).locator('.wl-row > .wl-sign').evaluate((el) => getComputedStyle(el).color)],
+    ['left', false, 'positive', '←', 'rgb(26, 127, 55)'],
+    '⊕ Stimulates brings back a green arrow to it',
+  );
+  await panel.getByRole('radio', { name: /^Away from/ }).tap();
+  check((await sideArrow()).up === true && (await signOf(GLU)) === '→', 'Away from turns the arrow round: it points from the box to its parent, →');
+  await panel.getByRole('radio', { name: /^Toward/ }).tap();
+  check(!(await sideArrow()).up && (await signOf(GLU)) === '←', 'and Toward back');
+  await panel.getByRole('button', { name: 'Done' }).tap();
   await opener('Glucose uptake').tap();
   await panel.getByRole('button', { name: 'Place, or delete' }).tap();
   await panel.getByRole('radio', { name: /^Under/ }).tap();
@@ -776,6 +861,272 @@ const TIPS = [
   check((await opener('Hepatic').getAttribute('aria-expanded')) === 'true', 'and opens that box’s panel');
   check((await panel.getByRole('button', { name: 'Box look' }).getAttribute('aria-expanded')) === 'true', 'at Box look');
   check(await inView(panel.locator('.look')), 'in view');
+
+  /* ---- All settings on a note box, and a joined line tapped on the chart: their look at the top of Write ---- */
+  const lookPanel = page.locator('.write .look-panel');
+  /** The buttons, pickers and fields of the look at the top of Write smaller than 44 × 44. */
+  const lookSmall = () =>
+    lookPanel.evaluate((el) =>
+      [...el.querySelectorAll('button, select, input')]
+        .filter((b) => b.offsetParent !== null)
+        .map((b) => ({ name: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect() }))
+        .filter(({ r }) => r.width < 44 - 0.5 || r.height < 44 - 0.5)
+        .map(({ name, r }) => `${name} ${Math.round(r.width)}×${Math.round(r.height)}`),
+    );
+  const NOTED = { ...SAMPLE, sideBoxes: [{ id: 's1', text: 'Drug X', style: {}, arrowId: 'e2', kind: 'default' }] };
+  await startWithSample(page, WRITE_TAB, NOTED);
+  await page.locator('.chart-svg [data-box="s1"]').tap();
+  await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+  await page.waitForTimeout(300);
+  const noteLook = (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true' && (await lookPanel.isVisible());
+  check(noteLook, 'All settings on a note box stays on Write, and opens the note box’s look at the top of it');
+  if (noteLook) {
+    same(await lookPanel.locator('.look-head b').textContent(), 'Look of the note box', 'named for the note box');
+    same(await lookSmall(), [], 'every button, picker and field of it is at least 44 × 44');
+    await page.screenshot({ path: path.join(OUT, 'write-note-look.png') });
+    await lookPanel.locator('.color-field', { hasText: 'Fill' }).locator('input').fill('#fde68a');
+    await page.waitForTimeout(300);
+    check(
+      (await page.locator('.chart-svg [data-box="s1"] [fill="#fde68a"]').count()) > 0,
+      'a fill colour picked there fills the note box on the chart',
+    );
+    await lookPanel.getByRole('button', { name: 'Done' }).tap();
+    check((await lookPanel.count()) === 0, 'Done closes it');
+    // A box of the list: All settings opens its panel, not this look.
+    await page.locator('.canvas-scroll').tap({ position: { x: 8, y: 8 } });
+    await page.locator('.chart-svg [data-box="n4"]').tap();
+    await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+    await page.waitForTimeout(300);
+    check(
+      (await lookPanel.count()) === 0 && (await opener('Hepatic').getAttribute('aria-expanded')) === 'true',
+      'an item’s All settings still opens its own panel',
+    );
+    // From another tab: Write opens, with the look asked for.
+    const allSettingsOn = async (id) => {
+      await page.locator('.canvas-scroll').tap({ position: { x: 8, y: 8 } });
+      await page.locator(`.chart-svg [data-box="${id}"]`).tap();
+      await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+      await page.waitForTimeout(300);
+    };
+    const onWrite = async () => (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true';
+    await page.getByRole('tab', { name: 'Style' }).tap();
+    await allSettingsOn('s1');
+    check((await onWrite()) && (await lookPanel.isVisible()), 'from the Style tab, All settings on a note box opens Write with its look');
+    await page.getByRole('tab', { name: 'Terms' }).tap();
+    await page.getByRole('tab', { name: 'Write' }).tap();
+    check((await lookPanel.count()) === 0, 'which does not open again on coming back to Write');
+    await page.getByRole('tab', { name: 'Terms' }).tap();
+    await allSettingsOn('n4');
+    check(
+      (await onWrite()) &&
+        (await opener('Hepatic').getAttribute('aria-expanded')) === 'true' &&
+        (await panel.getByRole('button', { name: 'Box look' }).getAttribute('aria-expanded')) === 'true',
+      'from the Terms tab, All settings on an item opens Write with its panel at Box look',
+    );
+  }
+
+  await startWithSample(page, WRITE_TAB, JOINED);
+  const joinAt = await page.evaluate(() => {
+    const pl = document.querySelector('.chart-svg polyline.hit-join[data-join="n5"]');
+    if (!pl) return null;
+    const ps = [...pl.points];
+    let [best, len] = [[ps[0], ps[0]], -1];
+    for (let i = 1; i < ps.length; i++) {
+      const l = Math.hypot(ps[i].x - ps[i - 1].x, ps[i].y - ps[i - 1].y);
+      if (l > len) [len, best] = [l, [ps[i - 1], ps[i]]];
+    }
+    const p = new DOMPoint((best[0].x + best[1].x) / 2, (best[0].y + best[1].y) / 2).matrixTransform(pl.getScreenCTM());
+    return { x: p.x, y: p.y };
+  });
+  check(!!joinAt, '(the chart has a joined line into Blood glucose falls)');
+  if (joinAt) await page.touchscreen.tap(joinAt.x, joinAt.y);
+  await page.waitForTimeout(300);
+  const joinLook = await lookPanel.isVisible();
+  check(joinLook, 'a joined line tapped on the chart opens its label and type at the top of Write');
+  if (joinLook) {
+    same(await lookPanel.locator('.look-head b').textContent(), 'Joined line', 'named Joined line');
+    same(await lookSmall(), [], 'every button and field of it is at least 44 × 44');
+    await lookPanel.getByRole('textbox', { name: 'Joined line label' }).fill('Both lower it');
+    await page.waitForTimeout(300);
+    check(
+      (await page.locator('.chart-svg text', { hasText: 'Both lower it' }).count()) > 0,
+      'a label typed there labels the joined line on the chart',
+    );
+    await lookPanel.getByRole('button', { name: 'Done' }).tap();
+    check((await lookPanel.count()) === 0, 'Done closes it');
+  }
+
+  /* ---- a label typed in brackets, and → with what is under it ---- */
+  await startWithSample(page, WRITE_TAB, ABCD);
+  await field(page, 'C').tap();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('+ (Via SNS) E');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  same(
+    [await lines(page), await line(page, 'E').locator('.wl-label').textContent()],
+    [['A', '  ↓B', '    ↓D', '  ↓C', '  ⊕E'], 'Via SNS'],
+    '“+ (label) text” sets the arrow’s type and label',
+  );
+  await field(page, 'B').tap();
+  await page.getByRole('button', { name: 'One level out' }).tap();
+  same(await lines(page), ['A', '  ↓C', '  ⊕E', 'B', '  ↓D'], '← takes B out with D under it');
+  await page.getByRole('button', { name: 'One level in' }).tap();
+  same(await lines(page), ['A', '  ↓C', '  ⊕E', '  ↓B', '    ↓D'], '→ takes it back in with what is under it');
+
+  /* ---- text that was not typed is not read again ---- */
+  const chain = (texts) => ({
+    ...SAMPLE,
+    name: 'A chain',
+    rows: texts.map((text, i) => ({ id: `r${i + 1}`, boxes: [{ id: `n${i + 1}`, text, style: {} }] })),
+    arrows: texts.slice(1).map((_, i) => ({ id: `e${i + 1}`, from: `n${i + 1}`, to: `n${i + 2}`, kind: 'default', label: '' })),
+  });
+  await startWithSample(page, WRITE_TAB, chain(['Thyroid', 'T4 → T3 conversion', '(1) Check airway']));
+  const drug = ['Thyroid', '  ↓T4 → T3 conversion', '    ↓(1) Check airway'];
+  same(await lines(page), drug, 'a chart whose texts hold an arrow and brackets');
+  await field(page, 'T4 → T3 conversion').tap();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  let l = await lines(page);
+  check(l.length === 4 && drug.every((x) => l.includes(x)), `Enter in a text that was not typed leaves it whole (${l.join(' | ')})`);
+  await topUndo();
+  await field(page, '(1) Check airway').tap();
+  await page.getByRole('button', { name: 'Add an item' }).tap();
+  l = await lines(page);
+  check(l.length === 4 && drug.every((x) => l.includes(x)), `so does leaving it for Add an item (${l.join(' | ')})`);
+  await topUndo();
+  await field(page, '(1) Check airway').tap();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' -> Open it');
+  await page.keyboard.press('Enter');
+  l = await lines(page);
+  check(l.includes('      ↓Open it') && !l.some((x) => x.includes('->')), `what is typed is still read (${l.join(' | ')})`);
+
+  /* ---- a held key ---- */
+  await startWithSample(page, WRITE_TAB, chain(['Alpha', 'Beta']));
+  await field(page, 'Beta').tap();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('xy');
+  for (let k = 0; k < 6; k++) await page.keyboard.down('Backspace');
+  await page.keyboard.up('Backspace');
+  same(await lines(page), ['Alpha', '  ↓Beta', '  ↓'], 'Backspace held down empties the item and stops there');
+  await page.keyboard.press('Backspace');
+  same(await lines(page), ['Alpha', '  ↓Beta'], 'pressed again, it takes the empty item away');
+  check((await focusedLine(page)) === 'n2', 'and the cursor goes to the item above');
+
+  /* ---- keys on a button ---- */
+  await opener('Beta').tap();
+  await panel.getByRole('button', { name: 'Box look' }).tap();
+  const larger = panel.getByRole('button', { name: 'Larger text', exact: true });
+  await larger.tap();
+  const size = async () => {
+    await page.waitForTimeout(450);
+    return (await stored(page)).rows[1].boxes[0].style.fontSize;
+  };
+  const sizeBefore = await size();
+  await larger.focus();
+  await page.keyboard.press('Backspace');
+  same(await lines(page), ['Alpha', '  ↓Beta'], 'Backspace on a button does not delete the selected item');
+  await page.keyboard.press('Enter');
+  check((await size()) > sizeBefore, 'and Enter presses the button');
+
+  /* ---- arrows into one box, apart or joined ---- */
+  const MEET = {
+    ...SAMPLE,
+    name: 'Two into one',
+    rows: [
+      { id: 'r1', boxes: [{ id: 'a', text: 'Glucagon', style: {} }, { id: 'b', text: 'Adrenaline', style: {} }] },
+      { id: 'r2', boxes: [{ id: 'c', text: 'Glycogenolysis', style: {} }] },
+    ],
+    arrows: [
+      { id: 'e1', from: 'a', to: 'c', kind: 'default', label: '' },
+      { id: 'e2', from: 'b', to: 'c', kind: 'default', label: '' },
+    ],
+  };
+  await startWithSample(page, WRITE_TAB, MEET);
+  /** Where each arrow ends, left to right, and the middle of the box they point at. */
+  const tips = () =>
+    page.evaluate(() => {
+      const ends = [...document.querySelectorAll('.chart-svg polyline.hit')].map((p) => p.getAttribute('points').trim().split(' ').at(-1).split(',').map(Number));
+      const box = document.querySelector('.chart-svg [data-box="c"] rect').getBBox();
+      return { xs: ends.map(([x]) => x).sort((p, q) => p - q), ys: ends.map(([, y]) => y), mid: box.x + box.width / 2, joined: !!document.querySelector('[data-join="c"]') };
+    });
+  let e = await tips();
+  check(!e.joined && Math.abs(e.xs[1] - e.xs[0] - 24) < 0.01 && e.ys[0] === e.ys[1], `two arrows into one box come in on their own, 24px apart (${e.xs.join(', ')})`);
+  check(Math.abs((e.xs[0] + e.xs[1]) / 2 - e.mid) < 0.01, 'evenly either side of the middle of the box');
+  await opener('Glycogenolysis').tap();
+  await panel.getByRole('button', { name: 'Box look' }).tap();
+  check(await panel.getByText('2 arrows in').isVisible(), 'its Box look sees the two arrows pointing at it');
+  check((await panel.getByRole('button', { name: 'Apart' }).getAttribute('aria-pressed')) === 'true', 'and shows them apart');
+  await panel.getByRole('slider', { name: 'Gap between the arrows into the box' }).fill('40');
+  await page.waitForTimeout(200);
+  e = await tips();
+  check(Math.abs(e.xs[1] - e.xs[0] - 40) < 0.01 && Math.abs((e.xs[0] + e.xs[1]) / 2 - e.mid) < 0.01, `the Gap slider sets how far apart (${e.xs.join(', ')})`);
+  check(await panel.getByText('40px').isVisible(), 'and shows the gap');
+  await page.waitForTimeout(450);
+  check((await stored(page)).rows[1].boxes[0].apart === 40, 'the chart keeps it');
+  await panel.getByRole('button', { name: 'Joined' }).tap();
+  await page.waitForTimeout(200);
+  e = await tips();
+  check(e.joined && e.xs[0] === e.xs[1], 'Joined runs them together into one line');
+  check((await panel.getByRole('slider').count()) === 0, 'with no gap to set');
+  await panel.getByRole('button', { name: 'Apart' }).tap();
+  await page.waitForTimeout(200);
+  e = await tips();
+  check(!e.joined && Math.abs(e.xs[1] - e.xs[0] - 40) < 0.01, `Apart brings them back at the gap they had (${e.xs.join(', ')})`);
+  await opener('Glucagon').tap();
+  await panel.getByRole('button', { name: 'Box look' }).tap();
+  check((await panel.getByText(/arrows in/).count()) === 0, 'a box no two arrows point at has no such choice');
+
+  /* ---- a preset's sample text ---- */
+  await panel.getByRole('button', { name: 'Done' }).tap();
+  await menu(page, 'New chart');
+  await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Feedback loop/ }).tap();
+  /** The field with the cursor: its text, and whether all of it is selected. */
+  const focusedField = () =>
+    page.evaluate(() => {
+      const t = document.activeElement;
+      return t && 'selectionStart' in t ? { text: t.value, all: t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value.length > 0 } : null;
+    });
+  same(await focusedField(), { text: 'Hypothalamus', all: true }, 'a preset opens with the cursor in its first box, the sample text selected to type over');
+  await field(page, 'Pituitary').tap();
+  await page.waitForTimeout(80);
+  same(await focusedField(), { text: 'Pituitary', all: true }, 'a tap on another box selects its sample text too');
+
+  /* ---- a deep list at 820 wide ---- */
+  await startWithSample(page, WRITE_TAB, chain(Array.from({ length: 9 }, (_, i) => `Level ${i + 1} of the chain`)));
+  await opener('Level 9 of the chain').tap();
+  await panel.getByRole('button', { name: 'More for the arrow from “Level 8 of the chain”' }).tap();
+  await panel.getByRole('button', { name: 'Box look' }).tap();
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  const fit = await page.evaluate(() => {
+    const scroller = document.querySelector('.write-scroll');
+    const pane = scroller.getBoundingClientRect();
+    const inside = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.left >= pane.left - 1 && r.right <= pane.right + 1;
+    };
+    const ip = document.querySelector('.write .ip');
+    const out = [...ip.querySelectorAll('button, input, select')]
+      .filter((c) => c.offsetParent !== null && !inside(c))
+      .map((c) => c.getAttribute('aria-label') || c.textContent.trim());
+    return {
+      pane: Math.round(pane.width),
+      card: Math.round(ip.getBoundingClientRect().width),
+      text: Math.round(document.querySelectorAll('.write .wl')[8].querySelector('.wl-text').getBoundingClientRect().width),
+      out,
+      sideways: scroller.scrollWidth > scroller.clientWidth + 1,
+    };
+  });
+  await page.screenshot({ path: path.join(OUT, 'write-deep-820.png') });
+  check(
+    fit.out.length === 0 && !fit.sideways,
+    `at 820 wide, the panel of a level 9 item is all within reach (pane ${fit.pane}, panel ${fit.card}; cut off: ${fit.out.join(', ') || 'none'})`,
+  );
+  check(fit.card >= Math.min(300, fit.pane - 40), `and the panel has room (${fit.card} of ${fit.pane})`);
+  check(fit.text >= 150, `the item itself keeps a text field to type in (${fit.text} wide)`);
 
   same(errors, [], 'no errors in the console');
   await browser.close();

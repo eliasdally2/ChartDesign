@@ -2,9 +2,9 @@
 
 A web app for building simple medical flowcharts without writing Mermaid by hand.
 
-Write the chart as a **multi-level list** on the left: an item one level down gets an arrow from the item it sits under, and the arrow's label goes in the field next to it. Or paste your notes in the **Ask AI** box and tap **Ask**: the **AI** (OpenAI's GPT-6.2 Sol) makes the chart, its name and its terms from them, and later makes it again from the chart and your added notes, or makes a change you ask for in a sentence. On the right, the chart is **drawn live**. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
+Write the chart as a **multi-level list** in the **Write** tab on the left: a line one level in gets an arrow from the line above it, and **⌄** at the end of a line opens its arrows, their labels, its look and its place. Or paste your notes in the **Ask AI** box and tap **Ask**: the **AI** (OpenAI's GPT-6.2 Sol) makes the chart, its name and its terms from them, and later makes it again from the chart and your added notes, or makes a change you ask for in a sentence. On the right, the chart is **drawn live**. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
 
-![The List tab: the chart as a multi-level list with an arrow button and a label beside each item, the arrow settings of a box placed to the right of another, and the live chart on the right](media/screenshot.png)
+![The Write tab: the chart as a multi-level list, each level with its own bullet, colour and size, the sign of each line's arrow before its text, an item's panel open at its arrows, and the live chart on the right](media/screenshot.png)
 
 ## Open it in a browser
 
@@ -28,7 +28,7 @@ After changing the code, rebuild the site with `npm run build:pages` and commit 
 
 ### On iPad
 
-- In the list, tap an item to select it; the bar above the list then works on it, and the keyboard stays up while you use the bar.
+- In Write, tap a line to type in it. **←** and **→** on that line move it a level out or in, and the keyboard stays up while you use them. **Hold ⠿ and drag** to move an item with everything under it; **⌄** opens its arrows, look and place.
 - On the chart, **tap** a box or an arrow to select it, and **tap it again** to type its text right on the chart. The big **+** buttons round a selected box add a box below, beside or above it; the **+** on a selected arrow puts a box on it; the toolbar by the selection changes it. **Pinch** to zoom. Nothing on the chart is dragged.
 - Drag the line between the two halves to give either side more room. In a narrow Split View window the halves stack, with the editor above the chart. **Full width** (bottom right of the chart) hides the editor; **Show editor** brings it back.
 - **Save** saves to the *Downloads* folder in the Files app. Safari asks first. From Files, open the `.md` in your Markdown-to-PDF app.
@@ -70,58 +70,48 @@ The first time you open the app (or whenever nothing has been written in the sav
 
 Below them are the **presets**, shapes to type over (see below). Starting a chart from any of them puts it in place of the one you have, and **Undo** brings that one back, with its terms. On the first visit there is nothing to go back to, so the screen has no Close: closing it is Blank.
 
-The top bar has the chart's **name** (also the file name), **Undo** and **Redo**, **Save** and **⋯** (More). The editor on the left has three tabs, **List**, **Terms** and **Style**; the chart is on the right. Everything you change shows up in both halves at once.
+The top bar has the chart's **name** (also the file name), **Undo** and **Redo**, **Save** and **⋯** (More). The editor on the left has three tabs, **Write**, **Terms** and **Style**; the chart is on the right. Everything you change shows up in both halves at once.
 
-### List: the chart as a multi-level list
+### Write: the chart as a multi-level list
 
-Each item is a box. An item **one level down** sits under the item above it: its box goes in the next row, with an arrow from that box. Items at the same level under one item are side by side in one row.
+Each line is a box. A line **one level in** sits under the line above it: its box goes in the next row, with an arrow from that box. Lines at the same level under one item are side by side in one row. Each level has its own look, so the levels are easy to tell apart: its own bullet (● ○ ▪ ▫), colour (blue, purple, amber, grey) and text size, larger and bolder at the top.
 
-- Type a box and press **Enter** for the next one at the same level.
-- The **round button** beside an item is its arrow, and shows it: which way it points, and its type and colour. The item's field takes a border in the arrow's colour (green for an arrow that stimulates, red for one that inhibits, or the colour you picked), so the list reads like the chart. Tap the button for the arrow's settings:
-  - **Direction**: *Down* (from the box above to this one), *Up* (the way back), or *No arrow* (no line; the box keeps its place).
-  - **Type**: *Plain*, *Stimulates* (green ⊕) or *Inhibits* (red ⊖, ending in a flat bar instead of an arrowhead).
-  - **Line**: solid, dashed or dotted, and *Thick*.
-  - **Colour**: black, green, red, blue, orange, purple or grey, for any type of arrow.
-  - **Notes**: *Note box beside the label* adds a small box with a short arrow pointing at the label (for a drug, a receptor, a remark…).
-  - **Beside**: *Flow chart beside this arrow* starts a small flow chart of its own next to the arrow (see below).
-- The **label** field on the right of an item is the label of its arrow.
-- The bar above the list works on the selected item:
-
-  | Button | What it does |
-  | --- | --- |
-  | **Move out** / **Move in** | One level out (after the box it was under), or one level in (under the item above it, with an arrow from it). Everything under the item moves with it. |
-  | **Up** / **Down** | Moves the item among the items of its level. |
-  | **Add** | *Below*: the next item at the same level. *Under*: a box one level down. *To the left* / *To the right*: a box in the **same row**, beside this one, with an arrow to it. |
-  | **Link** | Another arrow from this box to any box in another row: tap Link, then the box, in the list or on the chart. It is listed under the item as *also to …*, with its own arrow button and label. |
-  | **Look** | Text size, bold, italic, colours, border, corners and category of this box. *Use for all boxes* makes that look the default. |
-  | **Delete** | Deletes the item; the items under it move up a level. With an *also to* arrow selected, removes that arrow. |
-
-- A box **beside** another (Add → To the left / To the right) is listed under the box it is beside, before the boxes under that one. Its arrow points *Left* or *Right*, or is *No arrow*. A box has one box on each side at most; a box beside a box can have one beside it in turn, so a line of boxes grows outwards.
-- While an item is typed in, **Move out** (⇤) and **Move in** (⇥) sit at the start of its row: they do what Shift+Tab and Tab do, and the iPad keeps its keyboard up. **Enter** then **Move in** (or Tab) on the new empty item puts it under the item above, as in a Word or SmartArt list.
+- Type a box and press **Enter** for the next one at the same level. **Enter** on an empty line under another takes it a level out, as in a Word list.
+- **→** and **←**, on the line you are working on, move it one level in (under the line above, with an arrow from it) or one level out (after the item it was under). Everything under it moves with it, and the iPad keeps its keyboard up.
+- The sign before a line's text is its arrow from the line above: **↓** plain, **⊕** stimulates, **⊖** inhibits; **↑**, **⊕↑** and **⊖↑** for one pointing back up; **·** for no arrow; **→** or **←** for a box beside another, in the same row. A level-1 line has none. The arrow's label follows the text: tap it to change it.
+- Other arrows out of a box are listed under its line, as *→ also to Blood glucose falls*, with their sign and label.
+- **Hold ⠿ and drag** to move an item with everything under it. A blue line shows where it will land, with a tag saying the level and what it will be under; moving the finger sideways changes the level. Near the top or bottom of the list it scrolls.
+- **▸** beside an item with sub-items hides them (*+3 hidden*) and shows them again. **Show: Level 1 · Level 2 · Level 3 · All** above the list folds every item at that level. Folding only tidies the list; the chart shows everything.
+- **⌄** at the end of a line opens its panel:
+  - **Arrows out of** and **Arrows into** its box, one row each: the box at the other end, the arrow's type (*Plain*, *Stimulates* ⊕, *Inhibits* ⊖ ending in a flat bar, *No arrow*, or *Remove* for an arrow that is not the item's own) and a **Label** switch with the label's field. **⋯** on a row has the rest: *Line* (solid, dashed or dotted, and *Thick*), *Colour* (black, green, red, blue, orange, purple or grey, for any type), *Points* (away from this box or toward it), *Put a box on this arrow*, *Note box beside the label* (a small box with a short arrow pointing at the label, for a drug, a receptor, a remark…), *Flow chart beside this arrow* (see below), and *Label the joined line…* where the arrow runs together with others into one box.
+  - **+ Arrow to another box** and **+ Arrow from another box**: type part of a box's name and pick it (boxes in its own row, or already joined to it, are greyed, with why), or **Pick on the chart** and tap the box, in the list or on the chart.
+  - **Box look ▸**: text size, bold, italic, colours, border, corners and category of the box. *Use for all boxes* makes that look the default.
+  - **Place, or delete ▸**: *Under*, *Left of* or *Right of* the item it hangs from. A box beside another is in the same row, with a sideways arrow; a box has one box on each side at most, and a box beside a box can have one beside it in turn. **Delete**: with sub-items it asks whether to delete only this one (they move up a level) or it with all of them. Undo brings it back either way.
+- When a change has to take arrows away (an arrow whose two boxes end up in one row, or an item's own arrow when it goes to level 1), it is still made, and a notice says which arrows went, with **Undo**.
 - **While typing** an item:
   - `+ ` or `- ` at the start makes its arrow stimulate or inhibit;
   - `(label)` at the start is the arrow's label, and `(inhibit: label)` or `(stimulate: label)` sets the type too;
   - `A → B → C` (or `->`) makes B under A and C under B. Right after an arrow, `(inhibit)`, `(stimulate: label)` and **arrow words** work too: `Insulin → inhibits → Glucose output` is one red ⊖ arrow, `ACTH → leads to Cortisol` one green ⊕ arrow labelled *leads to*;
   - a name after an arrow that is **already a box** in another row gets an arrow to that box (pointing up when it is higher) instead of a second box, and the chain goes on from there. The item's own text is never merged into another box.
 - **Pasting** several lines makes an item of each: a deeper indent is a level down, and bullets and numbers are dropped. A pasted line with arrows (`Stress → CRH`) is read as if typed: the boxes after the arrows hang under its first box, and so do the indented lines below it. This is how to bring in a list from Word or Notes.
-- With a keyboard: **Tab** and **Shift+Tab** move in and out, **Alt+↑** and **Alt+↓** move the item, **Backspace** in an empty item deletes it.
-- **Capital letters.** Every text that names something is written in **Title Case** (*Hepatic Glucose Output*), in every panel: boxes, note boxes, arrow and joined-line labels, terms and their other names, categories and the chart's name. Small joining words stay small unless they come first (*Uptake into Muscle and Fat*), and a small word typed with a capital is made small; in a hyphenated word only the first part gets a capital (*Self-limiting Infection*). What a term stands for is a meaning, not a name, so it keeps sentence case. **Style → Capital letters** switches every chart on this device to **Sentence case** (*Insulin resistance*): the other words are made small, while you type too. Charts made before open in Title Case. A word is judged once it is finished, so names that start small stay as typed (cAMP, pH, mRNA, p53, α-cells, iNOS…). Right after the app gives a text its capital, **Don't capitalize this** shows under the field: tap it to keep the text as you typed it, everywhere in the chart; the box's **Look** settings have *Keep as typed (don't capitalize)* for later. It is saved with the chart, in the `.md` and `.mmd` files too.
-- While you type a box or a label, matching **terms** show under the field: tap one to put it in. If what you type looks like a term already in the chart (what it stands for, another name for it, a likely typo), a hint asks *Same as Cortisol?*.
-- Where arrows run together into one box, their arrow settings have **Label the joined line…**: the shared stretch of line can have its own label and type.
-- Where two or more arrows point at one box, they come into it **apart**: each on its own, with the same gap between each two, spread evenly either side of the middle of the box. The box's **Look** settings say how many arrows there are, set the **Gap** (8–80 px, 24 to start), and offer **Joined** to run them together into one line instead, for that box only. A joined-line label is kept while they are apart and comes back with *Joined*.
+- With a keyboard: **Tab** and **Shift+Tab** move in and out, **Alt+↑** and **Alt+↓** move the item among those of its level, **↑** and **↓** at the start or end of a line go to the line above or below, **Backspace** in an empty item deletes it.
+- **Capital letters.** Every text that names something is written in **Title Case** (*Hepatic Glucose Output*), in every panel: boxes, note boxes, arrow and joined-line labels, terms and their other names, categories and the chart's name. Small joining words stay small unless they come first (*Uptake into Muscle and Fat*), and a small word typed with a capital is made small; in a hyphenated word only the first part gets a capital (*Self-limiting Infection*). What a term stands for is a meaning, not a name, so it keeps sentence case. **Style → Capital letters** switches every chart on this device to **Sentence case** (*Insulin resistance*): the other words are made small, while you type too. Charts made before open in Title Case. A word is judged once it is finished, so names that start small stay as typed (cAMP, pH, mRNA, p53, α-cells, iNOS…). Right after the app gives a text its capital, **Don't capitalize this** shows under the field: tap it to keep the text as you typed it, everywhere in the chart; the box's **Box look** has *Keep as typed (don't capitalize)* for later. It is saved with the chart, in the `.md` and `.mmd` files too.
+- While you type a box or a label, matching **terms** show under the field: tap one to put it in. If what you type looks like a term already in the chart (what it stands for, another name for it, a likely typo), a hint asks *Same as Cortisol?*. On a line under another, with nothing under it, a box already in the chart is offered too (*in the chart · draws an arrow to it*): picking it draws the arrow from the line above to that box instead of making a second one.
+- Where arrows run together into one box, the **⋯** of each has **Label the joined line…**: the shared stretch of line can have its own label and type. Tapping that stretch on the chart opens the same at the top of Write.
+- Where two or more arrows point at one box, they come into it **apart**: each on its own, with the same gap between each two, spread evenly either side of the middle of the box. The box's **Box look** says how many arrows there are, sets the **Gap** (8–80 px, 24 to start), and offers **Joined** to run them together into one line instead, for that box only. A joined-line label is kept while they are apart and comes back with *Joined*.
 
 ### A flow chart beside an arrow
 
 An arrow can have a small flow chart of its own beside it: how a drug acts on that step, what a receptor sets off, a side pathway. It is drawn in a dashed frame beyond the arrow's label, with a short arrow from the frame to the label, and the main chart makes room for it.
 
-- Open the arrow's settings and tap **Flow chart beside this arrow**. The list switches to the new flow chart, with the cursor in its first box: type it like the main list (Enter, Tab, Move in and out, Add, Link, Look, note boxes all work the same).
+- In the **⋯** of an arrow's row, tap **Flow chart beside this arrow**. Write switches to the new flow chart, with the cursor in its first box: type it like the main list (Enter, ← and →, dragging, **⌄**, note boxes all work the same).
 - **Arrows into the main chart**, above its list, let its boxes point at boxes **or arrows** of the main chart: pick the box, the type (*points at*, *stimulates* ⊕, *inhibits* ⊖) and what it points at, then **Add arrow**. They are drawn with right angles, the way that crosses the fewest boxes, labels and lines; one into an arrow ends just short of its line, away from its label.
 - **Main chart** goes back to the main list. Tapping a box of the flow chart on the chart opens it again, at that box; tapping a box of the main chart goes back to the main list.
-- In the arrow's settings, **Flow chart beside it** opens it and the bin removes it (Undo brings it back).
+- In the arrow's **⋯**, **Flow chart beside it** opens it and the bin removes it (Undo brings it back).
 
 ### Ask AI: the chart from your notes, or a change in a sentence
 
-The **Ask AI** box at the top of the list has three ways to ask:
+The **Ask AI** box at the top of Write has three ways to ask:
 
 - **Notes**: the text the chart is about (a paragraph from your notes, a page of a textbook, or a rough list). Tap **Ask** and the AI reads it and makes the chart: the key steps as boxes (short, one box per thing), each cause above its effect, with *stimulates* as a green ⊕ arrow, *inhibits* as a red ⊖ arrow, and a label where the text names how one leads to the other; the chart's **name**; and its **terms**, each with what it stands for and its other names. On a chart that already has boxes, Ask sends the chart too, written as lines, and the AI makes the **whole chart again from the chart and the notes**: it keeps every box and arrow the chart shows, in its words, unless the notes say otherwise, and adds what the notes add. Boxes may move. Your terms stay, with what they stand for; a box with the same text keeps its look and category, and the chart keeps its name. With no notes, Ask reads the list itself, tidies it and fills in its terms.
 - **Change the chart…**: a change in a sentence (*make cortisol inhibit CRH*, *add insulin under the pancreas*, *remove the immune response*), then **Change**. The AI answers with the smallest list of changes (add a box, rename, remove, set or draw an arrow, move a box under another), and the app makes them; a change naming a box the chart does not have is skipped and said so.
@@ -189,7 +179,7 @@ The **Terms** tab lists every word the chart uses (box texts, arrow labels, join
 - **Whole chart**: the size of box text and of labels, and the width at which box text wraps.
 - **Categories** group the chart into main parts, such as *Physiology* or *Treatment*. Name a category, pick its colour and tick its boxes: they take that background colour, and a **legend** under the chart names each category in use. A box is in one category at most.
 
-For one box, select it in the list and tap **Look**. For one arrow, tap its round button.
+For one box, open its **⌄** in Write and tap **Box look**; for one arrow, tap **⋯** on its row there.
 
 ### More (⋯)
 
@@ -207,13 +197,13 @@ It holds three things:
 
 ### Right half: the live chart
 
-- **Tap a box** to select it; it is selected in the list too, so the bar and **Look** work on it. Round it are four **+** buttons: **below** adds a box under it with an arrow, **left** and **right** add a box beside it with a sideways arrow, and **above** puts a new box between it and the box it hangs from. The new box opens for typing.
+- **Tap a box** to select it; its line in Write is selected too. Round it are four **+** buttons: **below** adds a box under it with an arrow, **left** and **right** add a box beside it with a sideways arrow, and **above** puts a new box between it and the box it hangs from. The new box opens for typing.
 - **Tap the selected box again** (or double-tap a box, or press Enter) to type its text on the chart. It is read as an item of the list is: `CRH → cortisol` draws an arrow to the *Cortisol* already there, `(via portal) CRH` puts a label on its arrow, and the first letter gets its capital. Ctrl/⌘+Enter, Esc, or a tap elsewhere finishes.
-- **The toolbar** by a selected box (above it, or below the top boxes): **Edit text**; its arrow **plain**, **⊕ stimulating** or **⊖ inhibiting**; its **category colour**; a **note box** on its arrow; **Move out** and **Move in**; **Keep as typed** (don't capitalize); **Delete**; **All settings** (⋯) opens its look in the list.
-- **Tap an arrow** to select it; its settings open in the list. A **+** on it puts a new box on the arrow, and its toolbar sets the type, the **label**, the **colour**, a **solid** or **dashed** line and which way it points, or deletes it. **Tap the label** of a selected arrow to type over it on the chart.
-- **Picking an item in the list** brings its box or arrow into view on the chart.
-- **Tap the stretch where arrows join** (or its label) to label that joined line.
-- **Tap a flow chart beside an arrow** to edit it in the list.
+- **The toolbar** by a selected box (above it, or below the top boxes): **Edit text**; its arrow **plain**, **⊕ stimulating** or **⊖ inhibiting**; its **category colour**; a **note box** on its arrow; **Move out** and **Move in**; **Keep as typed** (don't capitalize); **Delete**; **All settings** (⋯) opens its look in Write: in the item's panel, or for a note box at the top of Write.
+- **Tap an arrow** to select it; the line of the box it starts at is selected in Write. A **+** on it puts a new box on the arrow, and its toolbar sets the type, the **label**, the **colour**, a **solid** or **dashed** line and which way it points, or deletes it. **Tap the label** of a selected arrow to type over it on the chart.
+- **Picking a line in Write** brings its box into view on the chart.
+- **Tap the stretch where arrows join** (or its label) to label that joined line, at the top of Write.
+- **Tap a flow chart beside an arrow** to edit it in Write.
 - Zoom with the buttons in the corner, by pinching (iPad, trackpad), or with Ctrl+scroll. **Fit to width** fits the chart to its half. Boxes cannot be moved.
 - Undo and redo: Ctrl/⌘+Z and Ctrl/⌘+Shift+Z. Delete or Backspace removes the selected box or arrow.
 
@@ -276,7 +266,7 @@ src/
   render/     layout → drawing primitives → SVG; shared by preview and exports
   mermaid/    Mermaid writer and reader
   export/     SVG, PNG, PDF, Markdown files; font subsetter
-  ui/         React panels: the list (ListPanel.tsx), the Ask AI box (AskBox.tsx, useAsk.ts), terms, style, the chart (PreviewPanel.tsx)
+  ui/         React panels: Write (write/WritePanel.tsx and the files beside it), the Ask AI box (AskBox.tsx, useAsk.ts), terms, style, the chart (PreviewPanel.tsx)
 ```
 
 - **Layout.** Each box with parents gets one *primary* parent (the middle one), which turns the chart into a tree. A tidy-tree pass then places it bottom-up. Each subtree keeps its outline per row (boxes, plus arrow lines and labels in the gaps), and siblings are spaced evenly at the smallest distance that keeps every pair of outlines apart. A box with several parents is then slid to their midpoint, together with everything below it, as far as its neighbours allow. Each line then gets its point on its box's edge, in the order of the boxes at its other end, and its own horizontal "track": a run with another line's start inside it goes below that line's run, one with another line's end inside it goes above, so lines cross as little as they can and never overlap.
@@ -287,7 +277,7 @@ src/
 - **Gap zones.** Each gap between rows has zones above the arrows' horizontal runs, below them, and just above the next row. Lines run through the zones they really cross, and a label is only kept apart from what shares its zone, so labels above and below the runs never push boxes apart for nothing.
 - **Label sides.** The layout runs once with each label on the outer side of its branch, then moves every label to the side of its half of the chart and runs again (at most three times in all), since moving labels can move boxes.
 - **Arrows that skip rows** sit outside the chart in their own lanes: each gap between rows has room at the top for those leaving the row above and at the bottom for those entering the row below, so their lines never run through labels.
-- **The list** (`src/model/outline.ts`) is a view of the chart, not a second copy of it. An item is a box; it sits one level under the box in the row above whose arrow to it came first, and that arrow is the item's own arrow. Every other arrow is a link, listed under the box it starts at. A box with no arrow from the row above sits at the level of its row. Each list action (level up or down, move, add, delete, link) is a change to the rows and arrows, after which the list is read from the chart again, so the two cannot drift apart. What is typed into an item is read when it is left (`readTyped`): a sign or brackets at the start set its arrow, and `->` starts an item under it.
+- **The list** (`src/model/outline.ts`) is a view of the chart, not a second copy of it. An item is a box; it sits one level under the box in the row above whose arrow to it came first, and that arrow is the item's own arrow. Every other arrow is a link, listed under the box it starts at. A box with no arrow from the row above sits at the level of its row. Each change made in Write (a level in or out, a drag, a place, add, delete, a new arrow) is a change to the rows and arrows, after which the list is read from the chart again, so the two cannot drift apart. What is typed into an item is read when it is left (`readTyped`): a sign or brackets at the start set its arrow, and `->` starts an item under it.
 - **Presets** (`src/model/presets.ts`) are ordinary charts, written as rows of box texts and arrows the way they point, and drawn by the same layout: the small drawings in the chooser are those charts laid out without their words. A box still holding its preset's sample text is recognised by its id and text, so nothing extra is saved with the chart.
 - **A box beside a box** is a same-row arrow that says which side its box is on (`side` on the arrow). Row ordering (`graph.ts`) puts that box right next to its host; the layout places the pair as one unit and draws the short arrow between them.
 - **Lines** (`src/model/nl.ts`). There is no Lines view any more: this reading serves typed list items (arrow words) and the Ask AI box, which sends the chart written as lines. Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built. When the chart no longer matches that fingerprint (it was changed in the list or on the chart), the view writes the lines afresh from the chart, and typing starts from those lines. A sideways arrow is an ordinary line there, and stays sideways as long as its two boxes are still in one row. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
@@ -304,7 +294,8 @@ src/
 npm test             # unit tests, including randomized checks of the layout rules
 npm run build && npx vite preview --port 4173 &
 npm run e2e          # drives the real app in Chromium (needs Playwright installed)
-npm run e2e:list     # the list editor: levels, arrows, links, boxes beside a box
+npm run e2e:write    # Write: typing, levels, signs, folding, an item's panel, note boxes, a joined line, All settings
+npm run e2e:write-drag  # Write: dragging an item with what is under it, from its grip
 npm run e2e:ask      # the Ask AI box: notes, the chart made again, a change in a sentence, the marks, Keep and Undo (API played by the test)
 npm run e2e:prepare  # asking with notes in detail, and notation left as typed until Save, with the API played by the test (saved answers; no key needed)
 npm run e2e:start    # the Start screen, and the Mermaid code window under Save
@@ -312,7 +303,7 @@ npm run e2e:presets  # New chart: the presets
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 npm run e2e:picture  # Chart from a picture, with the API played by the test
 npm run e2e:beside   # a flow chart beside an arrow: making it, arrows into the main chart, the file
-npm run e2e:typing   # typing in the list by touch: Move in/out, arrow words, capitals, kept terms
+npm run e2e:typing   # typing in Write by touch: ← → (Tab, Shift+Tab), arrow words, capitals, kept terms
 npm run e2e:chart    # editing on the chart by touch: + buttons, a box on an arrow, the toolbar, no dragging
 npm run e2e:page       # the build for a Claude page (npm run build:page first): AI through Claude, saves through Claude's prompt
 npm run e2e:savecheck  # the check at Save: Accept, Skip, Accept all, Save, Back to editing, no key, a failed check (API played by the test)

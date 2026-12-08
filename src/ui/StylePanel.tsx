@@ -34,7 +34,7 @@ export function StylePanel({ chart, apply }: { chart: Chart; apply: Apply }) {
         </header>
         <ChartLook chart={chart} apply={apply} />
         <p className="hint">
-          For one box, select it in the list and tap <b>Look</b>. For one arrow, tap the round arrow button beside its item.
+          For one box, open its <b>⌄</b> in Write and tap <b>Box look</b>; for one arrow, tap <b>⋯</b> on its row there.
         </p>
       </section>
       <CategoriesPanel chart={chart} apply={apply} />

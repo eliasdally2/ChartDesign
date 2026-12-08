@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { indexChart, joinOf } from '../../model/graph';
 import { lostNotice } from '../../model/lost';
 import type { Marks } from '../../model/marks';
 import { boxKey } from '../../model/nl';
@@ -24,6 +25,7 @@ import type { Chart } from '../../model/types';
 import { SideChartOpener } from '../arrowParts';
 import { boxCaption, Icon, type Linking, type Selection } from '../controls';
 import type { Apply } from '../history';
+import { BoxLook, JoinLook } from '../Look';
 import type { DropTarget, ShownLine } from './drop';
 import { blockEnd, levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
 import { ItemPanel } from './ItemPanel';
@@ -46,8 +48,10 @@ export interface WriteProps {
   top?: ReactNode;
   /** Opens the flow chart beside an arrow, to edit it (with the box to type in first); absent where none can be made. */
   onSideChart?: (arrowId: string, boxId?: string) => void;
-  /** Goes up each time the chart's toolbar asks for the selected box's look (its All settings). */
-  lookRequest?: number;
+  /** The box whose look the chart's toolbar asked for (its All settings), until it is shown. */
+  lookRequest?: string | null;
+  /** The look asked for is shown. */
+  onLookShown?: () => void;
   /** What the AI's last answer changed: lines with those boxes or arrows are marked. */
   marks?: Marks;
   /** The items whose sub-items are hidden, by box id; kept while the app is open. */
@@ -77,6 +81,8 @@ export function WritePanel(p: WriteProps) {
   const under = useMemo(() => underCounts(items), [items]);
   const dups = useMemo(() => new Set(duplicateTexts(chart).map((d) => d.key)), [chart]);
   const [panel, setPanel] = useState<OpenPanel | null>(null);
+  /** The look of the selected note box is open at the top: a note box is not an item, so it has no panel. */
+  const [noteLook, setNoteLook] = useState(false);
   const [width, setWidth] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const lineRefs = useRef(new Map<string, HTMLElement>());
@@ -110,14 +116,22 @@ export function WritePanel(p: WriteProps) {
   useEffect(() => {
     if (panel && !at.has(panel.id)) setPanel(null);
   }, [panel, at]);
-  // The chart's toolbar asked for the selected box's look (All settings): its panel opens there.
-  const lookSeen = useRef(p.lookRequest);
+  // The chart's toolbar asked for a box's look (All settings), from this tab or another: an item's panel opens at it,
+  // a note box's look opens at the top.
   useEffect(() => {
-    if (!p.lookRequest || p.lookRequest === lookSeen.current) return;
-    lookSeen.current = p.lookRequest;
-    const id = selection?.type === 'box' ? selection.id : undefined;
-    if (id && at.has(id)) openPanel(id, { id, look: true });
+    const id = p.lookRequest;
+    if (!id) return;
+    p.onLookShown?.();
+    if (at.has(id)) openPanel(id, { id, look: true });
+    else if (id === note?.id) setNoteLook(true);
   }, [p.lookRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The note box's look goes with the selection: it shows a note box made from it, and closes when something else is selected.
+  const noteId = note?.id;
+  useEffect(() => {
+    if (!noteId) setNoteLook(false);
+  }, [noteId]);
+  /** A joined line selected on the chart: its label and type are at the top. */
+  const joinHead = selection?.type === 'join' && joinOf(indexChart(chart), selection.id) ? selection.id : undefined;
 
   // Keep the selected line in view when it was picked on the chart.
   useEffect(() => {
@@ -295,6 +309,32 @@ export function WritePanel(p: WriteProps) {
               Cancel
             </button>
           </div>
+        )}
+        {joinHead ? (
+          <div className="look-panel" role="group" aria-label="Joined line">
+            <div className="look-head">
+              <b>Joined line</b>
+              <span className="spacer" />
+              <button type="button" className="ghost small" onClick={() => select({ type: 'box', id: joinHead })}>
+                Done
+              </button>
+            </div>
+            <JoinLook chart={chart} apply={apply} boxId={joinHead} />
+          </div>
+        ) : (
+          noteLook &&
+          note && (
+            <div className="look-panel" role="group" aria-label="Look of the note box">
+              <div className="look-head">
+                <b>Look of the note box</b>
+                <span className="spacer" />
+                <button type="button" className="ghost small" onClick={() => setNoteLook(false)}>
+                  Done
+                </button>
+              </div>
+              <BoxLook chart={chart} apply={apply} boxId={note.id} select={select} />
+            </div>
+          )
         )}
         <div className="write-scroll" ref={scroller}>
           {p.top}
