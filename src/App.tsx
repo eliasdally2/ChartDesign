@@ -13,13 +13,14 @@ import { computeLayout } from './layout/layout';
 import { createCanvasMeasure, FONT_FAMILY } from './layout/text';
 import { fromMermaid } from './mermaid/mermaid';
 import { readNaturalText } from './model/nl';
-import { capitalizeChart } from './model/capitals';
+import { capitalizeChart, readKeepCase, setKeepCase } from './model/capitals';
 import { indexChart, joinOf, normalize } from './model/graph';
 import { emptyChart, findBox, isSideBox, removeArrow, removeBox, removeJoin, sampleChart, updateBoxText } from './model/ops';
 import { addLink, linkTargets, removeItem } from './model/outline';
 import { presetChart } from './model/presets';
 import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { AISettings } from './ui/AISettings';
+import { CapsHint, useCapsField } from './ui/CapsHint';
 import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
 import { useChartHistory } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
@@ -77,6 +78,7 @@ function loadSaved(): Chart {
           settings: { ...DEFAULT_SETTINGS, ...c.settings, boxStyle: { ...DEFAULT_SETTINGS.boxStyle, ...c.settings?.boxStyle } },
           nl: readNaturalText(c.nl),
           terms: readTerms(c.terms),
+          keepCase: readKeepCase(c.keepCase),
         });
       }
     }
@@ -159,6 +161,8 @@ export default function App() {
   const [namePref] = useStored(NAME_STORE);
   /** The chart's name is being typed: the AI does not name it meanwhile. */
   const [naming, setNaming] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const nameCaps = useCapsField(chart.name, nameRef);
   const [aiSettings, setAiSettings] = useState(false);
   /** The start of a new chart is being chosen: empty, or a preset. */
   const [choosing, setChoosing] = useState(false);
@@ -393,7 +397,7 @@ export default function App() {
       } else if (/\.json$/i.test(file.name)) {
         const c = JSON.parse(text) as Chart;
         if (c?.version !== 1 || !Array.isArray(c.rows)) throw new Error('This JSON file is not a ChartDesign chart.');
-        importChart(normalize({ ...c, nl: readNaturalText(c.nl), terms: readTerms(c.terms) }), [], `“${file.name}”`);
+        importChart(normalize({ ...c, nl: readNaturalText(c.nl), terms: readTerms(c.terms), keepCase: readKeepCase(c.keepCase) }), [], `“${file.name}”`);
         return;
       }
       const res = fromMermaid(code);
@@ -499,15 +503,38 @@ export default function App() {
           </svg>
           <span className="brand-text">ChartDesign</span>
         </div>
-        <input
-          className={`chart-name${autoName.fresh ? ' fresh' : ''}`}
-          value={chart.name}
-          aria-label="Chart name (used as the file name)"
-          title={autoName.fresh ? 'Named by the AI after what the chart shows. Tap to change it.' : 'Chart name (used as the file name)'}
-          onFocus={() => setNaming(true)}
-          onBlur={() => setNaming(false)}
-          onChange={(e) => apply((c) => ({ ...c, name: e.target.value }), 'name')}
-        />
+        <div className="chart-name-box">
+          <input
+            ref={nameRef}
+            className={`chart-name${autoName.fresh ? ' fresh' : ''}`}
+            value={chart.name}
+            aria-label="Chart name (used as the file name)"
+            title={autoName.fresh ? 'Named by the AI after what the chart shows. Tap to change it.' : 'Chart name (used as the file name)'}
+            onFocus={() => {
+              nameCaps.onFocus();
+              setNaming(true);
+            }}
+            onBlur={() => {
+              nameCaps.onBlur();
+              setNaming(false);
+              // Leaving the name finishes it: a single word gets its capital now.
+              apply((c) => c);
+            }}
+            onChange={(e) => {
+              nameCaps.onTyped(e.currentTarget);
+              apply((c) => ({ ...c, name: e.target.value }), 'name');
+            }}
+          />
+          <CapsHint
+            typed={nameCaps.typed}
+            shown={chart.name}
+            className="below"
+            onKeep={() => {
+              apply((c) => setKeepCase(c, c.name, true));
+              nameCaps.forget();
+            }}
+          />
+        </div>
         <div className="toolbar">
           <button type="button" className="ghost icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onClick={undo}>
             <Icon name="undo" />

@@ -224,9 +224,15 @@ select {
   font-size: 15px;
   letter-spacing: 0.2px;
 }
-.chart-name {
+.chart-name-box {
+  position: relative;
+  display: flex;
   flex: 0 1 320px;
   min-width: 120px;
+}
+.chart-name {
+  flex: 1 1 auto;
+  min-width: 0;
   border-color: transparent !important;
   font-weight: 600;
 }
@@ -274,7 +280,7 @@ select {
     gap: 6px;
     padding: 0 8px;
   }
-  .chart-name {
+  .chart-name-box {
     min-width: 80px;
   }
 }
@@ -2274,4 +2280,37 @@ input.li-label::placeholder {
 }
 .ac-row.beside .small {
   min-width: 0;
+}
+
+/* "Don't capitalize this", under a field whose text the app just gave a capital letter. */
+.caps-hint {
+  display: flex;
+  margin-top: 6px;
+}
+.caps-hint button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.caps-hint.below {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+/* Over the chart, centred above the box being edited. */
+.caps-hint.floating {
+  position: absolute;
+  z-index: 3;
+  margin: 0;
+  padding: 4px;
+  transform: translate(-50%, -100%);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }

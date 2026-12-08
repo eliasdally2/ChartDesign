@@ -1,9 +1,11 @@
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Layout } from '../layout/layout';
 import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
+import { setKeepCase } from '../model/capitals';
 import { findBox, updateBoxText } from '../model/ops';
 import type { BoxStyle, Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
+import { CapsHint, useCapsField } from './CapsHint';
 import { Icon, type Selection } from './controls';
 import type { Apply } from './history';
 import { TermSuggest } from './TermSuggest';
@@ -298,7 +300,12 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                 rect={editBox}
                 padTop={Math.max(0, editBox.textTop - editBox.y)}
                 onChange={(t) => apply((c) => updateBoxText(c, editBox.id, t), `text:${editBox.id}`)}
-                onDone={() => setEditing(null)}
+                onKeep={(t) => apply((c) => setKeepCase(c, t, true))}
+                onDone={() => {
+                  setEditing(null);
+                  // Leaving the text finishes it: a single word gets its capital now.
+                  apply((c) => c);
+                }}
               />
             )}
           </div>
@@ -356,9 +363,11 @@ function InlineEditor(props: {
   rect: { x: number; y: number; width: number; height: number };
   padTop: number;
   onChange: (t: string) => void;
+  onKeep: (t: string) => void;
   onDone: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const caps = useCapsField(props.text, ref);
   // Focus in a layout effect, still inside the tap that opened the editor:
   // iPad Safari only shows the keyboard for focus given during a user action.
   useLayoutEffect(() => {
@@ -370,6 +379,7 @@ function InlineEditor(props: {
   const closing = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(closing.current), []);
   const onBlur = () => {
+    caps.onBlur();
     window.clearTimeout(closing.current);
     closing.current = window.setTimeout(props.onDone, 250);
   };
@@ -405,8 +415,14 @@ function InlineEditor(props: {
           paddingRight: 10 * k,
           borderRadius: s.shape === 'rounded' ? 8 * k : 0,
         }}
-        onChange={(e) => props.onChange(e.target.value)}
-        onFocus={() => window.clearTimeout(closing.current)}
+        onChange={(e) => {
+          caps.onTyped(e.currentTarget);
+          props.onChange(e.target.value);
+        }}
+        onFocus={() => {
+          caps.onFocus();
+          window.clearTimeout(closing.current);
+        }}
         onBlur={onBlur}
         onKeyDown={(e) => {
           if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
@@ -414,6 +430,19 @@ function InlineEditor(props: {
             props.onDone();
           }
         }}
+      />
+      {/* Above the box, so it does not cover the terms under it. */}
+      <CapsHint
+        typed={caps.typed}
+        shown={props.text}
+        onKeep={() => {
+          window.clearTimeout(closing.current);
+          props.onKeep(props.text);
+          caps.forget();
+          ref.current?.focus();
+        }}
+        className="floating"
+        style={{ left: (rect.x + rect.width / 2) * k, top: rect.y * k - 6 }}
       />
       {/* Terms to tap under the box; a tap keeps the editor open and its focus. */}
       <TermSuggest

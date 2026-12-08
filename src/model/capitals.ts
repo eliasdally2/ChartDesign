@@ -114,6 +114,13 @@ export function capitalizeChart(chart: Chart, finished: boolean): Chart {
   return mapChartTexts(chart, (t) => sentenceCase(t, finished, keep));
 }
 
+/** A saved list of texts kept as typed, keeping only strings, each once by its key. */
+export function readKeepCase(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const keys = [...new Set(v.filter((k): k is string => typeof k === 'string').map(boxKey).filter(Boolean))];
+  return keys.length ? keys : undefined;
+}
+
 /** Whether the app capitalized what was typed: `shown` is `typed` with a capital first letter. */
 export function wasCapitalized(typed: string, shown: string): boolean {
   return shown !== typed && shown === sentenceCase(typed, true);

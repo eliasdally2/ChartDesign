@@ -19,6 +19,7 @@ import {
   updateCategory,
   updateSideBoxKind,
 } from '../model/ops';
+import { capitalizeChart } from '../model/capitals';
 import { normalize } from '../model/graph';
 import { buildFromNL, nlInSync, pairKey } from '../model/nl';
 import { addSideChart, addSideLink, sideChartView, withSideChartView } from '../model/sideChart';
@@ -526,5 +527,19 @@ describe('a flow chart beside an arrow in the file', () => {
     expect(besides(back.chart)).toEqual([]);
     expect(back.warnings).toHaveLength(1);
     expect(back.chart.rows.flatMap((r) => r.boxes)).toHaveLength(5);
+  });
+});
+
+describe('texts kept as typed in the file', () => {
+  it('keeps the list of texts kept as typed', () => {
+    const c: Chart = { ...normalize(fromMermaid('flowchart TD\n  a["insulin"] --> b["Glucose"]').chart), keepCase: ['insulin'] };
+    expect(fromMermaid(toMermaid(c)).chart.keepCase).toEqual(['insulin']);
+    expect(fromMermaid(toMermaid({ ...c, keepCase: undefined })).chart.keepCase).toBeUndefined();
+  });
+
+  it('fromMermaid then capitalizeChart keeps the kept texts', () => {
+    const code = 'flowchart TD\n%% cd:chart {"name":"Chart","keep":["a"]}\n  n1["a"] --> n2["b"]';
+    const c = capitalizeChart(fromMermaid(code).chart, true);
+    expect(c.rows.flatMap((r) => r.boxes.map((b) => b.text))).toEqual(['a', 'B']);
   });
 });

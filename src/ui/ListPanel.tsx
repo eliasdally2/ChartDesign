@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { setKeepCase } from '../model/capitals';
 import { indexChart, joinOf } from '../model/graph';
 import { boxKey } from '../model/nl';
 import { addSideBox, canMoveBox, removeArrow, removeBox, sideTree, updateArrow, updateBoxText } from '../model/ops';
@@ -27,6 +28,7 @@ import { isSampleText } from '../model/presets';
 import { addSideChart, removeSideChart } from '../model/sideChart';
 import { duplicateTexts, joinSameText } from '../model/terms';
 import { ARROW_COLORS, ARROW_PALETTE, arrowColor, LINE_WIDTH, type Arrow, type ArrowKind, type Box, type Chart, type LineDash } from '../model/types';
+import { CapsHint, useCapsField } from './CapsHint';
 import { ArrowMark, boxCaption, Icon, usePopup, type IconName, type Selection } from './controls';
 import type { Apply } from './history';
 import { BoxLook, JoinLook } from './Look';
@@ -492,8 +494,11 @@ function ItemRow(p: RowProps) {
   const a = it.arrow;
   const shown = !!a && !a.hidden;
   const ref = useRef<HTMLTextAreaElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
   const typing = useTyping();
   const labelTyping = useTyping();
+  const caps = useCapsField(it.box.text, ref);
+  const labelCaps = useCapsField(a?.label ?? '', labelRef);
 
   useLayoutEffect(() => {
     const t = ref.current;
@@ -574,6 +579,7 @@ function ItemRow(p: RowProps) {
           readOnly={picking}
           onFocus={(e) => {
             typing.onFocus();
+            caps.onFocus();
             selectMe();
             // A preset's sample text is there to be typed over: select it, once the tap has put its cursor down.
             const t = e.currentTarget;
@@ -581,10 +587,12 @@ function ItemRow(p: RowProps) {
           }}
           onBlur={() => {
             typing.onBlur();
+            caps.onBlur();
             if (p.typed.delete(id)) apply((c) => commitTyped(c, id).chart);
           }}
           onChange={(e) => {
             p.typed.add(id);
+            caps.onTyped(e.currentTarget);
             apply((c) => updateBoxText(c, id, e.target.value), `text:${id}`);
           }}
           onKeyDown={(e) => {
@@ -608,6 +616,7 @@ function ItemRow(p: RowProps) {
         />
         {shown && (
           <input
+            ref={labelRef}
             className={`li-label${a.label ? ' has' : ''}`}
             value={a.label}
             size={Math.max(5, Math.min(20, a.label.length + 1))}
@@ -620,10 +629,19 @@ function ItemRow(p: RowProps) {
             readOnly={picking}
             onFocus={() => {
               labelTyping.onFocus();
+              labelCaps.onFocus();
               selectMe();
             }}
-            onBlur={labelTyping.onBlur}
-            onChange={(e) => apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`)}
+            onBlur={() => {
+              labelTyping.onBlur();
+              labelCaps.onBlur();
+              // Leaving the field finishes the label: a one-word label gets its capital now.
+              apply((c) => c);
+            }}
+            onChange={(e) => {
+              labelCaps.onTyped(e.currentTarget);
+              apply((c) => updateArrow(c, a.id, { label: e.target.value }), `label:${a.id}`);
+            }}
             onKeyDown={keys}
           />
         )}
@@ -640,6 +658,28 @@ function ItemRow(p: RowProps) {
         )}
       </div>
       {typing.typing && !picking && <TermSuggest chart={chart} typed={it.box.text} onPick={(t) => apply((c) => updateBoxText(c, id, t))} className="li-under" />}
+      {!picking && (
+        <CapsHint
+          typed={caps.typed}
+          shown={it.box.text}
+          className="li-under"
+          onKeep={() => {
+            apply((c) => setKeepCase(c, it.box.text, true));
+            caps.forget();
+          }}
+        />
+      )}
+      {shown && !picking && (
+        <CapsHint
+          typed={labelCaps.typed}
+          shown={a.label}
+          className="li-under"
+          onKeep={() => {
+            apply((c) => setKeepCase(c, a.label, true));
+            labelCaps.forget();
+          }}
+        />
+      )}
       {labelTyping.typing && shown && !picking && (
         <TermSuggest chart={chart} typed={a.label} onPick={(t) => apply((c) => updateArrow(c, a.id, { label: t }))} className="li-under" />
       )}

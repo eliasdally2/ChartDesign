@@ -1,4 +1,6 @@
+import { setKeepCase } from '../model/capitals';
 import { indexChart, joinOf, meetingOf, otherEnd } from '../model/graph';
+import { boxKey } from '../model/nl';
 import {
   addSideBox,
   applyStyleToAll,
@@ -99,6 +101,7 @@ export function BoxLook({ chart, apply, boxId, select }: { chart: Chart; apply: 
   const cat = chart.categories?.find((k) => k.id === box.category);
   const set = (patch: Partial<BoxStyle>) => apply((c) => updateBoxStyle(c, box.id, patch));
   const custom = Object.keys(box.style).length > 0;
+  const kept = !!chart.keepCase?.includes(boxKey(box.text));
   return (
     <div className="look" aria-label="Box look">
       {sideBox && (
@@ -115,6 +118,16 @@ export function BoxLook({ chart, apply, boxId, select }: { chart: Chart; apply: 
           <i>I</i>
         </button>
       </div>
+      <button
+        type="button"
+        className={`small${kept ? ' on' : ''}`}
+        aria-pressed={kept}
+        disabled={!box.text.trim()}
+        title="Keep this text as you typed it: the app does not give it a capital letter, here or wherever it is used"
+        onClick={() => apply((c) => setKeepCase(c, box.text, !kept))}
+      >
+        Keep as typed (don't capitalize)
+      </button>
       <ColorField label="Text" value={s.textColor} onChange={(textColor) => set({ textColor })} />
       {cat ? (
         <span className="color-field" title={`The box takes the colour of its category, “${cat.name || 'Unnamed category'}”`}>

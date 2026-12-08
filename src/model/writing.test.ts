@@ -187,3 +187,20 @@ describe('writing check on a chart', () => {
     expect(again.rows.flatMap((r) => r.boxes.map((b) => b.text))).toEqual(['The hypothalamus', 'Pituitary', 'Adrenal']);
   });
 });
+
+describe('writing check and capitals', () => {
+  it('leaves a text kept as typed', () => {
+    const c = emptyChart('Chart');
+    const kept: Chart = { ...updateBoxText(c, c.rows[0].boxes[0].id, 'insulin resistance'), keepCase: ['insulin resistance'] };
+    expect(checkChart(kept).filter((i) => i.rule === 'capital')).toEqual([]);
+    const { keepCase: _k, ...plain } = kept;
+    expect(checkChart(plain).filter((i) => i.rule === 'capital').length).toBe(1);
+  });
+
+  it('never asks for a capital the app leaves off on purpose', () => {
+    const samples = ['cAMP rises', 'pH falls', 'mRNA', 'p53 gene', 'mTORC1', 'iNOS', 'eNOS', 'siRNA', 'kDa', 'α-cells', 'β-blockers'];
+    for (const t of [...samples, 'mg per dL', 'e.g. insulin', '5-HT', '+ insulin', '(stimulate) insulin']) {
+      expect(checkText(t, 'box').filter((f) => f.rule === 'capital')).toEqual([]);
+    }
+  });
+});

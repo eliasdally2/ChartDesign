@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type RefObject } from 'react';
+import { setKeepCase } from '../model/capitals';
 import { boxKey } from '../model/nl';
 import { addTerms, deleteTerm, renameTerm, setTermInfo, termList, type TermEntry } from '../model/terms';
 import { sameText } from '../model/textList';
 import type { Chart } from '../model/types';
+import { CapsHint, useCapsField } from './CapsHint';
 import { Icon } from './controls';
 import type { Apply } from './history';
 
@@ -117,6 +119,8 @@ function infoNow(c: Chart, key: string) {
 }
 
 function TermRow({ term, apply }: { term: TermEntry; apply: Apply }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const caps = useCapsField(term.text, ref);
   return (
     <li className={`term-row${term.used ? ' used' : ''}`}>
       <div className="term-head">
@@ -125,6 +129,8 @@ function TermRow({ term, apply }: { term: TermEntry; apply: Apply }) {
         </span>
         <DraftInput
           className="term-text"
+          inputRef={ref}
+          caps={caps}
           value={term.text}
           commitOn="blur"
           aria-label={`Rename the term “${term.text}”`}
@@ -145,6 +151,14 @@ function TermRow({ term, apply }: { term: TermEntry; apply: Apply }) {
           </button>
         )}
       </div>
+      <CapsHint
+        typed={caps.typed}
+        shown={term.text}
+        onKeep={() => {
+          apply((c) => setKeepCase(c, term.text, true));
+          caps.forget();
+        }}
+      />
       <div className="term-info">
         <label>
           <span>Stands for</span>
@@ -180,11 +194,16 @@ function DraftInput({
   value,
   onCommit,
   commitOn = 'change',
+  inputRef,
+  caps,
   ...rest
 }: {
   value: string;
   onCommit: (v: string) => void;
   commitOn?: 'change' | 'blur';
+  inputRef?: RefObject<HTMLInputElement | null>;
+  /** Tells "Don't capitalize this" what was typed. */
+  caps?: Pick<ReturnType<typeof useCapsField<HTMLInputElement>>, 'onTyped' | 'onFocus' | 'onBlur'>;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onFocus' | 'onBlur' | 'onKeyDown'>) {
   const [draft, setDraft] = useState<string | null>(null);
   const pending = useRef<string | null>(null);
@@ -205,15 +224,23 @@ function DraftInput({
   return (
     <input
       {...rest}
+      ref={inputRef}
       value={draft ?? value}
       enterKeyHint="done"
-      onFocus={() => setDraft(value)}
+      onFocus={() => {
+        caps?.onFocus();
+        setDraft(value);
+      }}
       onChange={(e) => {
+        caps?.onTyped(e.currentTarget);
         setDraft(e.target.value);
         if (commitOn === 'change') onCommit(e.target.value);
         else pending.current = e.target.value;
       }}
-      onBlur={finish}
+      onBlur={() => {
+        caps?.onBlur();
+        finish();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();

@@ -21,6 +21,7 @@
  */
 import { arrowKey, normalize } from '../model/graph';
 import { currentLines, readNaturalText } from '../model/nl';
+import { readKeepCase } from '../model/capitals';
 import { readTerms } from '../model/terms';
 import {
   APART_GAP,
@@ -93,6 +94,7 @@ export function toMermaid(chart: Chart): string {
     settings: { ...c.settings, boxStyle: undefined },
     texts: c.textList?.trim() ? c.textList : undefined,
     notes: c.notes?.trim() ? c.notes : undefined,
+    keep: c.keepCase?.length ? c.keepCase : undefined,
   };
   out.push(`%% cd:chart ${JSON.stringify(meta)}`);
   out.push(`%% cd:rows ${JSON.stringify(c.rows.map((r) => r.boxes.map((b) => b.id)))}`);
@@ -556,7 +558,7 @@ export function fromMermaid(src: string): ImportResult {
   // YAML front matter.
   text = text.replace(/^\s*---\n[\s\S]*?\n---\n/, '');
 
-  let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string; notes?: string } = {};
+  let meta: { name?: string; shape?: BoxStyle['shape']; settings?: Partial<ChartSettings>; texts?: string; notes?: string; keep?: unknown } = {};
   let metaRows: string[][] | undefined;
   let metaSide: Record<string, [string, string, ArrowKind?, (string | null)?, (number | null)?, number?]> = {};
   let metaJoin: Record<string, [string, ArrowKind?]> = {};
@@ -915,6 +917,7 @@ export function fromMermaid(src: string): ImportResult {
     ...(sideBoxes.length ? { sideBoxes } : {}),
     ...(typeof meta.texts === 'string' && meta.texts.trim() ? { textList: meta.texts } : {}),
     ...(typeof meta.notes === 'string' && meta.notes.trim() ? { notes: meta.notes } : {}),
+    ...(readKeepCase(meta.keep) ? { keepCase: readKeepCase(meta.keep) } : {}),
     ...(metaNL ? { nl: metaNL } : {}),
     ...(metaCat.length ? { categories: metaCat.map(([id, name, color]) => ({ id, name, color })) } : {}),
     ...(metaTerms ? { terms: metaTerms } : {}),

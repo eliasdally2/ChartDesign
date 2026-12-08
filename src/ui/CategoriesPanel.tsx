@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { setKeepCase } from '../model/capitals';
 import { addCategory, removeCategory, setBoxCategory, updateCategory } from '../model/ops';
 import { CATEGORY_COLORS, type Box, type Category, type Chart } from '../model/types';
+import { CapsHint, useCapsField } from './CapsHint';
 import { boxCaption, ColorField, Icon } from './controls';
 import type { Apply } from './history';
 
@@ -58,16 +60,28 @@ function CategoryCard({ chart, apply, cat }: { chart: Chart; apply: Apply; cat: 
   const groups: { title: string; boxes: Box[] }[] = chart.rows.map((r, i) => ({ title: `Row ${i + 1}`, boxes: r.boxes }));
   if (chart.sideBoxes?.length) groups.push({ title: 'Label boxes', boxes: chart.sideBoxes });
   const count = groups.reduce((n, g) => n + g.boxes.filter((b) => b.category === cat.id).length, 0);
+  const ref = useRef<HTMLInputElement>(null);
+  const caps = useCapsField(cat.name, ref);
   return (
     <section className="panel-section cat-card" aria-label={`Category ${title}`}>
       <div className="cat-head">
         <span className="cat-swatch" style={{ background: cat.color }} aria-hidden />
         <input
+          ref={ref}
           className="cat-name"
           value={cat.name}
           placeholder="Category name"
           aria-label={`Name of the category “${title}”`}
-          onChange={(e) => apply((c) => updateCategory(c, cat.id, { name: e.target.value }), `cat:${cat.id}`)}
+          onFocus={caps.onFocus}
+          onBlur={() => {
+            caps.onBlur();
+            // Leaving the name finishes it: a single word gets its capital now.
+            apply((c) => c);
+          }}
+          onChange={(e) => {
+            caps.onTyped(e.currentTarget);
+            apply((c) => updateCategory(c, cat.id, { name: e.target.value }), `cat:${cat.id}`);
+          }}
         />
         <span className="row-meta">
           {count} box{count === 1 ? '' : 'es'}
@@ -82,6 +96,14 @@ function CategoryCard({ chart, apply, cat }: { chart: Chart; apply: Apply; cat: 
           <Icon name="trash" />
         </button>
       </div>
+      <CapsHint
+        typed={caps.typed}
+        shown={cat.name}
+        onKeep={() => {
+          apply((c) => setKeepCase(c, cat.name, true));
+          caps.forget();
+        }}
+      />
       <div className="cat-colors" role="radiogroup" aria-label={`Colour of “${title}”`}>
         {CATEGORY_COLORS.map((p) => (
           <button
