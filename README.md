@@ -16,6 +16,16 @@ The site is served by GitHub Pages from the `docs/` folder. To turn it on once: 
 
 After changing the code, rebuild the site with `npm run build:pages` and commit `docs/`.
 
+### As a page in Claude
+
+`npm run build:page` builds the same app into `dist-page/`, to be published as a page in Claude (the files beside `index.html` are loaded from it by relative path). Such a page may not reach OpenAI or start a download by itself, so there:
+
+- the AI (Ask AI, a picture, chart names, the notation check at Save) runs on Claude, with your own Claude account: no key is needed, and Claude asks you to allow the page the first time. No cost is shown, as there is no OpenAI credit involved;
+- **Save** hands the file to Claude's own save prompt. Mermaid code is saved as `.mmd.txt`, which Claude takes and the app opens again;
+- the chart you are working on is kept in the browser's storage for the page, as on the site.
+
+`npm run e2e:page` tests that build, playing Claude's page runtime: nothing is sent to OpenAI and no download is started by the page.
+
 ### On iPad
 
 - In the list, tap an item to select it; the bar above the list then works on it, and the keyboard stays up while you use the bar.
@@ -304,6 +314,7 @@ npm run e2e:picture  # Chart from a picture, with the API played by the test
 npm run e2e:beside   # a flow chart beside an arrow: making it, arrows into the main chart, the file
 npm run e2e:typing   # typing in the list by touch: Move in/out, arrow words, capitals, kept terms
 npm run e2e:chart    # editing on the chart by touch: + buttons, a box on an arrow, the toolbar, no dragging
+npm run e2e:page       # the build for a Claude page (npm run build:page first): AI through Claude, saves through Claude's prompt
 npm run e2e:savecheck  # the check at Save: Accept, Skip, Accept all, Save, Back to editing, no key, a failed check (API played by the test)
 ```
 

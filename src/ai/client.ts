@@ -8,6 +8,9 @@
  * first words.
  */
 import OpenAI from 'openai';
+import { capability, inPage } from '../page';
+import { askClaude, type PageInput, type Sample } from './claudePage';
+import { AIError } from './errors';
 import { chartToNL } from '../model/nl';
 import { termList, type KnownTerm } from '../model/terms';
 import {
@@ -32,17 +35,7 @@ import { CHANGE_PROMPT, changeMessage, CHECK_PROMPT, checkMessage, DRAFT_PROMPT,
 
 export { AI_MODEL, AI_MODEL_NAME, AI_PROVIDER } from './model';
 
-export type AIErrorCode = 'key' | 'credit' | 'refusal' | 'network' | 'busy' | 'limit' | 'too-long' | 'bad-answer' | 'aborted' | 'other';
-
-export class AIError extends Error {
-  constructor(
-    message: string,
-    readonly code: AIErrorCode,
-  ) {
-    super(message);
-    this.name = 'AIError';
-  }
-}
+export { AIError, type AIErrorCode } from './errors';
 
 export interface Progress {
   /** Reading the paragraph (thinking), writing the draft, then checking it. */
@@ -112,14 +105,13 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   if (text.length > MAX_PARAGRAPH) {
     throw new AIError(`The text is ${text.length.toLocaleString()} characters long; split it into parts under ${MAX_PARAGRAPH.toLocaleString()}.`, 'too-long');
   }
-  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  needKey(opts);
 
-  const client = makeClient(opts, 5 * 60 * 1000);
-  const terms = opts.terms ?? [];
+    const terms = opts.terms ?? [];
 
   opts.onProgress?.({ phase: 'thinking', connections: 0 });
   const first = await streamJSON(
-    client,
+    5 * 60 * 1000,
     { name: 'flowchart_draft', schema: DRAFT_SCHEMA, instructions: DRAFT_PROMPT, input: draftMessage(text, terms, opts.current), maxTokens: 16000 },
     opts,
     (soFar) => opts.onProgress?.({ phase: 'writing', connections: (soFar.match(/"cause"/g) ?? []).length }),
@@ -141,7 +133,7 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   let second: Streamed;
   try {
     second = await streamJSON(
-      client,
+      5 * 60 * 1000,
       { name: 'flowchart_check', schema: CHECK_SCHEMA, instructions: CHECK_PROMPT, input: checkMessage(text, terms, draft, opts.current), maxTokens: 20000 },
       opts,
     );
@@ -180,9 +172,9 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
 export async function checkFormatting(texts: string[], opts: RequestOptions): Promise<{ fixes: FormatFix[]; inputTokens: number; outputTokens: number }> {
   const asked = texts.slice(0, MAX_FORMAT_TEXTS);
   if (!asked.length) return { fixes: [], inputTokens: 0, outputTokens: 0 };
-  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  needKey(opts);
   const res = await streamJSON(
-    makeClient(opts, 60 * 1000),
+    60 * 1000,
     { name: 'text_formatting', schema: FORMAT_SCHEMA, instructions: FORMAT_PROMPT, input: formatMessage(asked), maxTokens: 4000, effort: 'low' },
     opts,
   );
@@ -191,9 +183,9 @@ export async function checkFormatting(texts: string[], opts: RequestOptions): Pr
 
 /** Names the chart after what it shows. The name is empty when the chart gives nothing to name it by. */
 export async function nameChart(chart: Chart, opts: RequestOptions): Promise<{ name: string; inputTokens: number; outputTokens: number }> {
-  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  needKey(opts);
   const res = await streamJSON(
-    makeClient(opts, 60 * 1000),
+    60 * 1000,
     { name: 'chart_name', schema: NAME_SCHEMA, instructions: NAME_PROMPT, input: nameMessage(chart), maxTokens: 2000, effort: 'low' },
     opts,
   );
@@ -206,12 +198,12 @@ export async function changeChart(
   instruction: string,
   opts: RequestOptions,
 ): Promise<{ summary: string; changes: ChartChange[]; inputTokens: number; outputTokens: number }> {
-  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  needKey(opts);
   const asked = instruction.trim();
   if (!asked) throw new AIError('Say what to change first.', 'other');
   const terms = termList(chart).map(({ text, meaning, other }) => ({ text, meaning, other }));
   const res = await streamJSON(
-    makeClient(opts, 2 * 60 * 1000),
+    2 * 60 * 1000,
     { name: 'chart_change', schema: CHANGE_SCHEMA, instructions: CHANGE_PROMPT, input: changeMessage(chartToNL(chart).nl.text, asked, terms), maxTokens: 8000, effort: 'low' },
     opts,
   );
@@ -230,11 +222,11 @@ export async function chartFromImage(
   image: string,
   opts: RequestOptions & { onProgress?: (p: Progress) => void },
 ): Promise<{ read: PictureRead; model: string; inputTokens: number; outputTokens: number }> {
-  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  needKey(opts);
   if (!image) throw new AIError('Choose a picture of a chart first.', 'other');
   opts.onProgress?.({ phase: 'thinking', connections: 0 });
   const res = await streamJSON(
-    makeClient(opts, 5 * 60 * 1000),
+    5 * 60 * 1000,
     {
       name: 'flowchart_picture',
       schema: PICTURE_SCHEMA,
@@ -281,8 +273,15 @@ interface Streamed {
   outputTokens: number;
 }
 
+/** An OpenAI key is needed, except in the page built for Claude, where Claude answers. */
+function needKey(opts: RequestOptions) {
+  if (!inPage() && !opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+}
+
 /** One request for JSON in the given shape, streamed; `onText` gets the answer's text so far. */
-async function streamJSON(client: OpenAI, req: Request, opts: RequestOptions, onText?: (soFar: string) => void): Promise<Streamed> {
+async function streamJSON(timeout: number, req: Request, opts: RequestOptions, onText?: (soFar: string) => void): Promise<Streamed> {
+  if (inPage()) return askClaude(await capability<Sample>('sample'), { ...req, input: req.input as PageInput }, opts.signal, onText);
+  const client = makeClient(opts, timeout);
   let response: OpenAI.Responses.Response | undefined;
   let streamed = '';
   let refusal = '';

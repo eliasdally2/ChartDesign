@@ -40,6 +40,7 @@ import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
 import { SideChartEditor } from './ui/SideChartEditor';
+import { inPage, PAGE_KEY } from './page';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
@@ -179,7 +180,8 @@ export default function App() {
   fresh.current = !canUndo && isEmptyChart(chart);
 
   /* The AI: the Ask box makes the chart from the notes, or changes it; typed notation is checked as it is written. */
-  const [apiKey] = useStored(API_KEY_STORE);
+  const [storedKey] = useStored(API_KEY_STORE);
+  const apiKey = inPage() ? PAGE_KEY : storedKey;
   const [namePref] = useStored(NAME_STORE);
   /** The chart's name is being typed: the AI does not name it meanwhile. */
   const [naming, setNaming] = useState(false);
@@ -474,7 +476,7 @@ export default function App() {
       divider: true,
     },
     {
-      label: 'Mermaid code (.mmd)',
+      label: inPage() ? 'Mermaid code (.txt)' : 'Mermaid code (.mmd)',
       note: 'The chart’s source file.',
       action: (c) => downloadBlob(exportMermaid(c), `${fileBaseName(c)}.mmd`),
     },
@@ -877,7 +879,7 @@ function MoreMenu({
         <div className="menu-list" role="menu">
           {item('New chart…', 'Start empty, from notes, a picture, a file or pasted code, or from a preset. Undo brings this one back.', onNew)}
           {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
-          {item('AI settings…', 'Your OpenAI key for Ask AI, and the notation check.', onAI, { divided: true })}
+          {item('AI settings…', inPage() ? 'Claude for Ask AI, chart names and the notation check.' : 'Your OpenAI key for Ask AI, and the notation check.', onAI, { divided: true })}
         </div>
       )}
     </div>

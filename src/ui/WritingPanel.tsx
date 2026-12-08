@@ -5,6 +5,8 @@ import type { Selection } from './controls';
 import type { Apply } from './history';
 import { useNotation } from './useNotation';
 import { useWritingIgnore } from './writingIgnore';
+import { AI_PROVIDER } from '../ai/model';
+import { inPage } from '../page';
 
 interface Props {
   chart: Chart;
@@ -38,9 +40,9 @@ export function WritingPanel({ chart, apply, select, active, apiKey, enabled, on
         <p className="hint">
           Checks the text of boxes, labels, label boxes, categories, the title and the terms you added, and so the natural language
           lines and the Mermaid code too. It looks for capitals, spacing, repeated words, brackets, symbols typed with keys (→ ≥ ±
-          µ CO₂) and the spelling of common and medical words; this part is built in, and nothing is sent anywhere. With an OpenAI key,
-          notation is checked too: texts with numbers, charges or Greek letter names are sent to OpenAI, to be written as a textbook
-          prints them (H₁, Ca²⁺, TNF-α). The same changes are offered when you save.
+          µ CO₂) and the spelling of common and medical words; this part is built in, and nothing is sent anywhere. {inPage() ? 'Notation' : 'With an OpenAI key, notation'}{' '}
+          is checked too: texts with numbers, charges or Greek letter names are sent to {AI_PROVIDER}, to be written as a textbook prints
+          them (H₁, Ca²⁺, TNF-α). The same changes are offered when you save.
         </p>
         {ignored.size > 0 && (
           <div className="writing-actions">
