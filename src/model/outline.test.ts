@@ -959,6 +959,22 @@ describe('placeItem', () => {
     expect(rows(next)).toEqual([['A'], ['S'], ['D']]);
   });
 
+  it('keeps the boxes beside an item next to it', () => {
+    const x = mk([['A', 'W'], ['L', 'B']], [['A', 'W', 'right'], ['A', 'B'], ['B', 'L', 'left']]);
+    const next = placeItem(x, 'B', 'left');
+    expect(rows(next)[0]).toEqual(['L', 'B', 'A', 'W']);
+    expect(show(next)).toEqual(['A', '  ←B', '    ←L', '  →W']);
+    const y = mk([['A', 'W'], ['B', 'R']], [['A', 'W', 'right'], ['A', 'B'], ['B', 'R', 'right']]);
+    expect(canPlaceItem(y, 'B', 'left')).toBe(false);
+    expect(placeItem(y, 'B', 'left')).toBe(y);
+    expect(canPlaceItem(x, 'B', 'right')).toBe(false);
+  });
+
+  it('keeps boxes beside an item next to it when it moves a level', () => {
+    const x = mk([['A'], ['L', 'B', 'R'], ['D']], [['A', 'B'], ['B', 'L', 'left'], ['B', 'R', 'right'], ['B', 'D']]);
+    expect(rows(outdentItem(x, 'B'))[0]).toEqual(['A', 'L', 'B', 'R']);
+  });
+
   it('canPlaceItem says no where it cannot', () => {
     const c = tree();
     for (const p of ['under', 'left', 'right'] as const) expect(canPlaceItem(c, 'A', p)).toBe(false);

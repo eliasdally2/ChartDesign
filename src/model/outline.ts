@@ -186,6 +186,14 @@ function moveSubtree(
   const list = rows[target.row].boxes;
   const k = list.findIndex((b) => b.id === (target.after ?? target.before));
   list.splice(k < 0 ? list.length : target.after ? k + 1 : k, 0, idx.boxById.get(id)!);
+  // The boxes beside a moved box stay next to it, on their sides.
+  for (const b of moved) {
+    const side = b === id ? undefined : idx.placedBy.get(b);
+    if (!side || !set.has(side.from)) continue;
+    const row = rows[newRow(b)].boxes;
+    const [box] = row.splice(row.findIndex((x) => x.id === b), 1);
+    row.splice(row.findIndex((x) => x.id === side.from) + (side.side === 'right' ? 1 : 0), 0, box);
+  }
 
   const own = c.items[c.at.get(id)!].arrow;
   const joined = (from: string, to: string, up: boolean) => chart.arrows.some((a) => a.id !== own?.id && a.from === from && a.to === to && !!a.up === up);
@@ -425,6 +433,8 @@ export function canPlaceItem(chart: Chart, id: string, place: Place): boolean {
   if (!it?.parent) return false;
   if (place === 'under') return !!it.side;
   if (it.side === place || !canAddBeside(chart, it.parent, place)) return false;
+  // A box on its other side would come between it and its parent.
+  if (c.kids.get(id)!.some((k) => c.idx.placedBy.get(k)?.side === (place === 'left' ? 'right' : 'left'))) return false;
   const a = it.arrow;
   return !a || (!a.sideChart && !(chart.sideBoxes ?? []).some((s) => s.arrowId === a.id));
 }
