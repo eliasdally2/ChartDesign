@@ -2,7 +2,7 @@
 
 A web app for building simple medical flowcharts without writing Mermaid by hand.
 
-Write the chart as a **multi-level list** on the left: an item one level down gets an arrow from the item it sits under, and the arrow's label goes in the field next to it. Or paste your notes and tap **Prepare**: the **AI** (OpenAI's GPT-6.2 Sol) makes the list, the chart's name and its terms from them. On the right, the chart is **drawn live**. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
+Write the chart as a **multi-level list** on the left: an item one level down gets an arrow from the item it sits under, and the arrow's label goes in the field next to it. Or paste your notes in the **Ask AI** box and tap **Ask**: the **AI** (OpenAI's GPT-6.2 Sol) makes the chart, its name and its terms from them, and later makes it again from the chart and your added notes, or makes a change you ask for in a sentence. On the right, the chart is **drawn live**. The app always decides where everything goes, so you never drag boxes around. Mermaid is the file format, so every chart is also plain Mermaid code.
 
 ![The List tab: the chart as a multi-level list with an arrow button and a label beside each item, the arrow settings of a box placed to the right of another, and the live chart on the right](media/screenshot.png)
 
@@ -10,7 +10,7 @@ Write the chart as a **multi-level list** on the left: an item one level down ge
 
 **https://eliasdally2.github.io/ChartDesign/**
 
-It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device, except the text you send to OpenAI: the notes or list that **Prepare** reads and, with the notation check on, the short texts it checks.
+It works in Safari on iPad (and in any current browser). Nothing is installed, and your chart never leaves the device, except the text you send to OpenAI: the notes, the chart written as lines and the changes you ask for in the **Ask AI** box, a picture you choose and, with the notation check on, the short texts it checks.
 
 The site is served by GitHub Pages from the `docs/` folder. To turn it on once: on GitHub, open the repository's **Settings → Pages**. Under *Build and deployment*, set *Source* to **Deploy from a branch**, pick the branch that holds this code and the **/docs** folder, then **Save**. The address above is live a minute or two later.
 
@@ -48,7 +48,7 @@ Your chart is saved in the browser automatically (local storage) and comes back 
 
 ## Using it
 
-The top bar has the chart's **name** (also the file name), **Undo** and **Redo**, **Prepare**, **Save** and **⋯** (More). The editor on the left has three tabs, **List**, **Terms** and **Style**; the chart is on the right. Everything you change shows up in both halves at once.
+The top bar has the chart's **name** (also the file name), **Undo** and **Redo**, **Save** and **⋯** (More). The editor on the left has three tabs, **List**, **Terms** and **Style**; the chart is on the right. Everything you change shows up in both halves at once.
 
 ### List: the chart as a multi-level list
 
@@ -97,27 +97,27 @@ An arrow can have a small flow chart of its own beside it: how a drug acts on th
 - **Main chart** goes back to the main list. Tapping a box of the flow chart on the chart opens it again, at that box; tapping a box of the main chart goes back to the main list.
 - In the arrow's settings, **Flow chart beside it** opens it and the bin removes it (Undo brings it back).
 
-### Notes and Prepare: the list from your text
+### Ask AI: the chart from your notes, or a change in a sentence
 
-The **Notes** box above the list holds the text the chart is about: a paragraph from your notes, a page of a textbook, or a rough list. Tap **Prepare** and the AI reads it and sets the chart up:
+The **Ask AI** box at the top of the list has three ways to ask:
 
-- the **list**: the key steps as boxes (short, one box per thing), each cause above its effect, with *stimulates* as a green ⊕ arrow, *inhibits* as a red ⊖ arrow, and a label where the text names how one leads to the other;
-- the chart's **name**;
-- the **terms**, each with what it stands for and its other names. The terms are made afresh each time: the old chart's terms go, and the new ones take their place.
+- **Notes**: the text the chart is about (a paragraph from your notes, a page of a textbook, or a rough list). Tap **Ask** and the AI reads it and makes the chart: the key steps as boxes (short, one box per thing), each cause above its effect, with *stimulates* as a green ⊕ arrow, *inhibits* as a red ⊖ arrow, and a label where the text names how one leads to the other; the chart's **name**; and its **terms**, each with what it stands for and its other names. On a chart that already has boxes, Ask sends the chart too, written as lines, and the AI makes the **whole chart again from the chart and the notes**: it keeps every box and arrow the chart shows, in its words, unless the notes say otherwise, and adds what the notes add. Boxes may move. Your terms stay, with what they stand for; a box with the same text keeps its look and category, and the chart keeps its name. With no notes, Ask reads the list itself, tidies it and fills in its terms.
+- **Change the chart…**: a change in a sentence (*make cortisol inhibit CRH*, *add insulin under the pancreas*, *remove the immune response*), then **Change**. The AI answers with the smallest list of changes (add a box, rename, remove, set or draw an arrow, move a box under another), and the app makes them; a change naming a box the chart does not have is skipped and said so.
+- **Chart from a picture** (the picture button): see below.
 
-With no notes, Prepare reads the list itself, tidies it and fills in its terms. Undo brings the chart from before back.
+After each answer a bar says what changed (*Added 2 boxes and 4 arrows, changed 1 arrow*), and the new and changed boxes and arrows are **outlined in amber** on the chart and marked in the list. **Keep** puts the bar and the outlines away; **Undo** takes the whole answer back in one step. Any other change takes the outlines away too.
 
-Prepare is two requests. The first reads the text and writes the list. The second **checks the list against your text**: every arrow (which way it points, ⊕ or ⊖, its label), every box (missing, extra, or one thing in two boxes) and the notation, and puts right what was wrong. Only the checked list is used. Both keep to what the text says: no steps from outside it.
+Asking with notes is two requests. The first reads the text (and the chart) and writes the chart. The second **checks it against your text**: every arrow (which way it points, ⊕ or ⊖, its label), every box (missing, extra, or one thing in two boxes), the notation, and that the current chart's boxes and arrows are still there, and puts right what was wrong. Only the checked chart is used. Both keep to what the text and the chart say: no steps from outside them.
 
 While it works, the box shows what it is doing and **Stop** cancels. Then it shows:
 
-- **Made “name”: N boxes, N arrows, N terms**, with **Undo**;
+- what changed, with **Keep** and **Undo**, and *“name”: N boxes, N arrows, N terms*;
 - **What the AI understood**: the text in two or three sentences, and its steps in order;
 - **Put right by the check**: what the check changed, one line each;
 - **Medical notes**, where the text itself looks wrong, leaves out a step or is unclear. Each is marked *Looks wrong*, *Missing step* or *Unclear* and proposes a change; nothing changes unless you tap **Apply** (**Undo** takes it back, **Dismiss** hides the note);
 - the model, the time it took and what it cost.
 
-**Notation.** Prepare writes notation the way a textbook prints it (H₁ receptor, CO₂, Ca²⁺, TNF-α). What you type yourself is checked too: a moment after you stop typing, texts with numbers, charges or Greek letter names are sent to OpenAI, and a message says what was fixed (*Notation fixed: H1 receptor → H₁ receptor*), with **Undo**. Only the notation changes, never a word or a number, and numbers that are part of a name stay (*Type 2 diabetes*, *IL-6*, *GLUT4*). A text you put back by hand is left alone. **⋯ → AI settings… → Fix notation as I type** switches this off.
+**Notation.** The AI writes notation the way a textbook prints it (H₁ receptor, CO₂, Ca²⁺, TNF-α). What you type yourself is checked too: a moment after you stop typing, texts with numbers, charges or Greek letter names are sent to OpenAI, and a message says what was fixed (*Notation fixed: H1 receptor → H₁ receptor*), with **Undo**. Only the notation changes, never a word or a number, and numbers that are part of a name stay (*Type 2 diabetes*, *IL-6*, *GLUT4*). A text you put back by hand is left alone. **⋯ → AI settings… → Fix notation as I type** switches this off.
 
 **Your API key.** The AI uses your own OpenAI API key. Make one at [platform.openai.com](https://platform.openai.com/api-keys) (*API keys → Create new secret key*), add some credit to the account (*Settings → Billing*), then paste it in under **⋯ → AI settings…**. It is kept in this browser on this device only and sent only to OpenAI's API (`api.openai.com`), straight from the page: there is no server in between. **Forget key** removes it.
 
@@ -133,7 +133,7 @@ Once a chart has a few boxes, the AI gives it a short name from what it shows (*
 
 ### Chart from a picture
 
-**⋯ → Chart from a picture…** (or **From a picture** in New chart) reads a photo or screenshot of a flow chart, from a book, slides, a handwritten page or another app, and makes it a chart you can edit: the same boxes with the same words, the same rows, and the arrows with their direction, ⊕ or ⊖ and labels. The picture is made smaller and sent to OpenAI with your key, in one request; **Stop** cancels it. Arrows between boxes the picture has side by side become *beside* arrows where they can, else the box they point at goes into a row of its own just below. Check the result against the picture; Undo brings back the chart from before.
+The **picture button** in the Ask AI box (or **From a picture** in New chart) reads a photo or screenshot of a flow chart, from a book, slides, a handwritten page or another app, and makes it a chart you can edit: the same boxes with the same words, the same rows, and the arrows with their direction, ⊕ or ⊖ and labels. The picture is made smaller and sent to OpenAI with your key, in one request; **Stop** cancels it. Arrows between boxes the picture has side by side become *beside* arrows where they can, else the box they point at goes into a row of its own just below. Check the result against the picture; Undo brings back the chart from before.
 
 ### Presets: a shape to start from
 
@@ -141,7 +141,7 @@ Once a chart has a few boxes, the AI gives it a short name from what it shows (*
 
 | Preset | Its shape | Good for |
 | --- | --- | --- |
-| **Blank** | One empty box. | Typing the list yourself, or pasting notes for Prepare. |
+| **Blank** | One empty box. | Typing the list yourself, or pasting notes for the AI. |
 | **Flow chart** | One step leads to the next, branching on the way down. | A mechanism, a classification. |
 | **Split and rejoin** | Branches spread out from one start, away from the midline, then come back to one end in the middle. | Several mechanisms with one outcome. |
 | **Two pathways that meet** | One chart runs down from the top, one runs up from the bottom, and they meet in shared boxes halfway. | Two systems acting on the same steps. |
@@ -155,7 +155,7 @@ Once a chart has a few boxes, the AI gives it a short name from what it shows (*
 
 The **Terms** tab lists every word the chart uses (box texts, arrow labels, joined-line labels and note boxes), ticked as used, plus terms you add before using them (**Add term**, or **Paste a list**, one per line).
 
-- For each term you can say what it **stands for** (ACTH: *adrenocorticotropic hormone*) and give **other names** for it. Prepare fills these in, and you can change them.
+- For each term you can say what it **stands for** (ACTH: *adrenocorticotropic hormone*) and give **other names** for it. The AI fills these in, and you can change them.
 - **Renaming** a term renames it everywhere as you type: the list and the chart follow each keystroke. Renamed to another term, their boxes become one box once you leave the field; left empty, the old name comes back.
 - **Deleted texts stay as terms.** A box, label or note box you delete keeps its words in Terms, marked as not used, and typing still offers them. They go when you delete them here or start a new chart.
 - Names told apart by a number, a Roman numeral, a Greek letter or a one-letter word (Angiotensin I and II, H₁ and H₂, α- and β-cells), or by opposite beginnings (hyper-/hypo-), are never offered as the same term.
@@ -171,7 +171,6 @@ For one box, select it in the list and tap **Look**. For one arrow, tap its roun
 ### More (⋯)
 
 - **New chart…** offers an empty chart, a chart from a picture or a **preset** (see below). Undo brings the old chart back.
-- **Chart from a picture…** makes an editable chart from a photo or screenshot of one (see above).
 - **Open a file…** opens a `.md` made here, a Mermaid `.mmd` file or a `.json` chart.
 - **Check the writing** goes through all the chart's text and finds:
   - a box that starts with a small letter, a lone `i`, capitals in the middle of a known word (`HEart`);
@@ -244,13 +243,13 @@ The SVG and Markdown files carry only the letters the chart uses (a few KB), so 
 
 ```
 src/
-  ai/         the requests to OpenAI, checking the answers, Prepare (prepare.ts), the notation check (format.ts), test paragraphs and scoring
+  ai/         the requests to OpenAI, checking the answers, asking with notes (prepare.ts), a change in a sentence (change.ts), the notation check (format.ts), test paragraphs and scoring
   model/      chart data, edit operations, row ordering (graph.ts), the chart as a list (outline.ts), lines (nl.ts)
   layout/     the layout engine (layout.ts) and text wrapping (text.ts)
   render/     layout → drawing primitives → SVG; shared by preview and exports
   mermaid/    Mermaid writer and reader
   export/     SVG, PNG, PDF, Markdown files; font subsetter
-  ui/         React panels: the list (ListPanel.tsx), notes and Prepare (NotesBox.tsx), terms, style, the chart (PreviewPanel.tsx)
+  ui/         React panels: the list (ListPanel.tsx), the Ask AI box (AskBox.tsx, useAsk.ts), terms, style, the chart (PreviewPanel.tsx)
 ```
 
 - **Layout.** Each box with parents gets one *primary* parent (the middle one), which turns the chart into a tree. A tidy-tree pass then places it bottom-up. Each subtree keeps its outline per row (boxes, plus arrow lines and labels in the gaps), and siblings are spaced evenly at the smallest distance that keeps every pair of outlines apart. A box with several parents is then slid to their midpoint, together with everything below it, as far as its neighbours allow. Each line then gets its point on its box's edge, in the order of the boxes at its other end, and its own horizontal "track": a run with another line's start inside it goes below that line's run, one with another line's end inside it goes above, so lines cross as little as they can and never overlap.
@@ -264,8 +263,8 @@ src/
 - **The list** (`src/model/outline.ts`) is a view of the chart, not a second copy of it. An item is a box; it sits one level under the box in the row above whose arrow to it came first, and that arrow is the item's own arrow. Every other arrow is a link, listed under the box it starts at. A box with no arrow from the row above sits at the level of its row. Each list action (level up or down, move, add, delete, link) is a change to the rows and arrows, after which the list is read from the chart again, so the two cannot drift apart. What is typed into an item is read when it is left (`readTyped`): a sign or brackets at the start set its arrow, and `->` starts an item under it.
 - **Presets** (`src/model/presets.ts`) are ordinary charts, written as rows of box texts and arrows the way they point, and drawn by the same layout: the small drawings in the chooser are those charts laid out without their words. A box still holding its preset's sample text is recognised by its id and text, so nothing extra is saved with the chart.
 - **A box beside a box** is a same-row arrow that says which side its box is on (`side` on the arrow). Row ordering (`graph.ts`) puts that box right next to its host; the layout places the pair as one unit and draws the short arrow between them.
-- **Lines** (`src/model/nl.ts`). There is no Lines view any more: this reading serves typed list items (arrow words) and Prepare, which sends a list written as lines. Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built. When the chart no longer matches that fingerprint (it was changed in the list or on the chart), the view writes the lines afresh from the chart, and typing starts from those lines. A sideways arrow is an ordinary line there, and stays sideways as long as its two boxes are still in one row. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
-- **Prepare.** `src/ai/prepare.ts` picks what is sent (the notes, or with none the list written as lines) and what the answer leaves: the list and the name are the answer's, the terms are the answer's alone, and the notes, settings and categories stay. The page calls OpenAI's Responses API with the OpenAI TypeScript SDK, straight from the browser with the user's key, twice. Each request streams, which keeps Safari from dropping a long wait, uses medium reasoning effort, and asks for **structured output** in strict mode, so the answer always parses. The **draft** (`flowchart_draft`) is JSON in the order summary, terms (term, stands for, other names), progression, title, boxes (id, text) and connections (cause, effect, type, label), so the model reads and plans before it draws. The **check** (`flowchart_check`) is sent the paragraph, the chart's terms and the draft, and answers with its fixes, the corrected title, terms, boxes and connections, and medical notes (text, kind, and connections to add and remove by box text). Both carry the formatting rule for notation (`src/ai/prompt.ts`). The checked chart is read like any answer; a box or label written as what one of its terms stands for, or as one of its other names, becomes that term (`mapToTerms`), and so do the names in the notes. A note is applied (`applyNote`) by taking its arrows out of the chart's lines and adding its new ones as lines. Every answer is checked and tidied (`checkExtraction`): boxes with the same text are merged, connections to unknown boxes or to themselves and repeats are dropped, labels that only repeat the type are cleared. Its connections are written as lines, causes before effects and feedback last (a depth-first pass marks the arrows that close a loop), and built like typed lines, so the chart has causes above effects. The test paragraphs (`src/ai/fixtures.ts`) list the boxes, cause → effect paths with their sign, names and left-out steps each answer must have; `src/ai/score.ts` checks an answer against them.
+- **Lines** (`src/model/nl.ts`). There is no Lines view any more: this reading serves typed list items (arrow words) and the Ask AI box, which sends the chart written as lines. Lines are read into boxes (by text, ignoring case and spacing) and connections. Each connection, in line order, points down unless that would close a loop with the lines before it, or its target already sits higher up through earlier lines or a row set by hand; then it points up. Rows are the longest path down from the top, with boxes nothing points into pulled down next to the box they point at, and rows set by hand kept. The lines and the rows and directions set by hand are saved with the chart (a `%% cd:nl` line in Mermaid code), together with a fingerprint of the boxes and arrows they built. When the chart no longer matches that fingerprint (it was changed in the list or on the chart), the view writes the lines afresh from the chart, and typing starts from those lines. A sideways arrow is an ordinary line there, and stays sideways as long as its two boxes are still in one row. Writing lines from an existing chart sets directions, then rows, by hand only where the lines alone would give a different chart.
+- **Asking with notes.** `src/ai/prepare.ts` picks what is sent (the notes with the chart written as lines, or with no notes the list written as lines) and what the answer leaves: the boxes and arrows are the answer's; the terms, the typed list of terms, the texts kept as typed, the notes, settings, categories and a name of the chart's own stay, and a box with the same text keeps its look and category. Both prompts say to keep every box and arrow of the current chart (sent as `<current_chart>`) unless the notes say otherwise. The page calls OpenAI's Responses API with the OpenAI TypeScript SDK, straight from the browser with the user's key, twice. Each request streams, which keeps Safari from dropping a long wait, uses medium reasoning effort, and asks for **structured output** in strict mode, so the answer always parses. The **draft** (`flowchart_draft`) is JSON in the order summary, terms (term, stands for, other names), progression, title, boxes (id, text) and connections (cause, effect, type, label), so the model reads and plans before it draws. The **check** (`flowchart_check`) is sent the paragraph, the chart's terms, the current chart and the draft, and answers with its fixes, the corrected title, terms, boxes and connections, and medical notes (text, kind, and connections to add and remove by box text). Both carry the formatting rule for notation (`src/ai/prompt.ts`). The checked chart is read like any answer; a box or label written as what one of its terms stands for, or as one of its other names, becomes that term (`mapToTerms`), and so do the names in the notes. A note is applied (`applyNote`) by taking its arrows out of the chart's lines and adding its new ones as lines. Every answer is checked and tidied (`checkExtraction`): boxes with the same text are merged, connections to unknown boxes or to themselves and repeats are dropped, labels that only repeat the type are cleared. Its connections are written as lines, causes before effects and feedback last (a depth-first pass marks the arrows that close a loop), and built like typed lines, so the chart has causes above effects. The test paragraphs (`src/ai/fixtures.ts`) list the boxes, cause → effect paths with their sign, names and left-out steps each answer must have; `src/ai/score.ts` checks an answer against them.
 - **Notation check** (`src/ai/format.ts`, `src/ui/useFormatCheck.ts`). Texts that may hold notation (a number, a charge sign, a caret, a Greek letter written out) are sent in one small request 2.5 seconds after the last change; the field still being typed in waits 8 seconds, and its cursor stays by the same characters when its text changes. An answer is used only if it changed formatting and nothing else: with subscripts, superscripts and Greek letters written plainly again, it must be the same text, character for character, with every sign, digit, capital and line break where it was. Each text is looked at once where it stands, so one put back by hand is left alone, and the texts a chart holds when it is opened or prepared are taken as they are.
 - **Terms.** The term list is worked out from the chart each time: its texts in reading order, then the text list's lines, then terms that only have a meaning; texts that differ only in capitals and spacing are one term. Meanings and other names are stored by term (`%% cd:terms` in Mermaid code). Renaming swaps every text with the term's key, and joins boxes by writing the chart as lines and building it again.
 - **Writing check.** Rules run on each piece of text and return the stretch to change and its replacement, so a fix never touches anything else; a fix is skipped if the text changed since it was found. Word lists (`src/model/words.ts`) hold everyday words, a medical vocabulary, frequent misspellings and terms whose capitals are correct. A long word in neither list that is one edit (a wrong, missing, extra or swapped letter) from exactly one medical term, with the same first and last letter, is offered that term. When fixing a box or label that the lines name, the same text is changed in the lines, and kept only if the lines still build the same chart.
@@ -278,7 +277,8 @@ npm test             # unit tests, including randomized checks of the layout rul
 npm run build && npx vite preview --port 4173 &
 npm run e2e          # drives the real app in Chromium (needs Playwright installed)
 npm run e2e:list     # the list editor: levels, arrows, links, boxes beside a box
-npm run e2e:prepare  # Prepare and the notation check, with the API played by the test (saved answers; no key needed)
+npm run e2e:ask      # the Ask AI box: notes, the chart made again, a change in a sentence, the marks, Keep and Undo (API played by the test)
+npm run e2e:prepare  # asking with notes in detail, and the notation check, with the API played by the test (saved answers; no key needed)
 npm run e2e:presets  # New chart: the presets
 npm run e2e:ipad     # touch and layout checks at iPad sizes (Chromium standing in for Safari)
 npm run e2e:picture  # Chart from a picture, with the API played by the test
