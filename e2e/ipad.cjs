@@ -265,7 +265,7 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.getByRole('button', { name: 'More' }).tap();
       await page.getByRole('menuitem', { name: /New chart/ }).tap();
       await chooser.getByRole('button', { name: /^Blank/ }).tap();
-      const notes = page.getByLabel('Notes for Prepare to read');
+      const notes = page.getByLabel('Notes for the AI to read');
       check(await notes.isVisible(), 'narrow: a new chart opens its notes');
       check(await notes.evaluate((el) => el.getBoundingClientRect().right <= innerWidth && el.offsetWidth > 280), 'narrow: the notes fit across');
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-narrow.png') });

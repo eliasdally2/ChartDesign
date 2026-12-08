@@ -1,6 +1,6 @@
 /**
  * End-to-end smoke test: drives the real app in Chromium, through everything
- * around the list (which e2e/list.cjs covers) and Prepare (e2e/prepare.cjs):
+ * around the list (which e2e/list.cjs covers) and the Ask AI box (e2e/ask.cjs, e2e/prepare.cjs):
  * editing on the chart, saving and opening files, and the other views.
  *
  *   npm run build && npx vite preview --port 4173 &
@@ -232,7 +232,7 @@ const toList = async (page) => {
   /* ---- a new chart ---- */
   await newChart(page);
   same(await list(page), [''], 'New chart starts with one empty item');
-  check(await page.getByLabel('Notes for Prepare to read').isVisible(), 'and the notes open, for Prepare to read');
+  check(await page.getByLabel('Notes for the AI to read').isVisible(), 'and the notes open, for the AI to read');
   check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true', 'on the List tab');
   await page.getByRole('button', { name: 'Undo' }).click();
   check((await boxes(page)) === 4, 'Undo brings the old chart back');

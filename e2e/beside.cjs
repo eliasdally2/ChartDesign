@@ -175,20 +175,10 @@ const open = async (page, rows, arrows) => {
   check(fits, 'its editor fits an iPad held upright, with nothing running off the side');
   await page.screenshot({ path: path.join(OUT, 'beside-ipad.png') });
 
-  /* ---- Prepare, while it is open ---- */
-  await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: /AI settings/ }).click();
-  const settings = page.getByRole('dialog', { name: 'AI settings' });
-  await page.getByLabel('OpenAI API key').fill('sk-proj-e2e-test-key-0000');
-  await page.getByRole('button', { name: 'Save key' }).click();
-  if (await settings.count()) await settings.getByRole('button', { name: 'Close' }).click();
+  /* ---- asking is the main list's ---- */
   await ownBoxes(page).filter({ hasText: 'Antihistamine' }).click();
   await page.locator('.beside-top').waitFor();
-  await page.getByRole('button', { name: 'Prepare' }).click();
-  await page.getByRole('button', { name: 'Preparing…' }).waitFor();
-  check((await page.locator('.beside-top').count()) === 0, 'Prepare goes back to the main list, which it makes again');
-  same(await list(page), ['Histamine', '  H1 receptor', '    Itch'], 'the main list');
-  await page.getByRole('button', { name: 'Stop' }).first().click();
+  check((await page.getByRole('region', { name: 'Ask AI' }).count()) === 0, 'the Ask AI box is not shown while a flow chart beside an arrow is edited');
 
   check(errors.length === 0, errors.length ? `console errors: ${errors.join(' | ')}` : 'no errors in the console');
   await browser.close();

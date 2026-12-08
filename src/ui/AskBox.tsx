@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applyNote, type LinkType, type MedicalNote } from '../ai/extraction';
 import { AI_MODEL_NAME, AI_PROVIDER, formatCost, requestCost } from '../ai/model';
 import { prepareSource } from '../ai/prepare';
@@ -7,7 +7,7 @@ import { termList } from '../model/terms';
 import type { Chart } from '../model/types';
 import { Icon } from './controls';
 import type { Apply } from './history';
-import type { Prepare, PrepareRun } from './usePrepare';
+import type { Ask, AskRun } from './useAsk';
 
 /** The client refuses longer text with a message saying so. */
 const MAX_CHARS = 20000;
@@ -16,42 +16,36 @@ interface Props {
   chart: Chart;
   apply: Apply;
   undo: () => void;
-  prepare: Prepare;
+  ask: Ask;
   hasKey: boolean;
   onSettings: () => void;
-  /** The notes should open and take the cursor. */
-  wantFocus: boolean;
-  onFocused: () => void;
+  /** Opens the picture picker: a chart read from a photo or a screenshot. */
+  onPicture: () => void;
 }
 
 /**
- * The notes at the top of the list: the text Prepare reads. Open and large
- * while the list is empty, folded to one line once there is a list. Below it,
- * what Prepare is doing, and what it made.
+ * The Ask AI box at the top of the list. Its notes: the text the AI reads to
+ * make the chart, or to make it again from the chart and the notes (open and
+ * large while the list is empty, folded to one line once there is a list).
+ * A change in a sentence. A chart from a picture. Below it, what the AI is
+ * doing, and what its answer changed, with Keep and Undo.
  */
-export function NotesBox({ chart, apply, undo, prepare, hasKey, onSettings, wantFocus, onFocused }: Props) {
+export function AskBox({ chart, apply, undo, ask, hasKey, onSettings, onPicture }: Props) {
   const notes = chart.notes ?? '';
   const empty = chart.rows.every((r) => r.boxes.every((b) => !b.text.trim()));
   /** Opened or folded by hand; until then it is open while the list is empty. */
   const [byHand, setByHand] = useState<boolean | null>(null);
   const open = byHand ?? empty;
-  const area = useRef<HTMLTextAreaElement>(null);
+  const [change, setChange] = useState('');
   const status = useRef<HTMLDivElement>(null);
-  const { run } = prepare;
+  const { run } = ask;
   const running = run.state === 'running';
 
   // A new chart starts with its notes open again.
   useEffect(() => {
     if (empty) setByHand(null);
   }, [empty]);
-  // Asked to take the cursor: the notes open first, when they are folded.
-  useLayoutEffect(() => {
-    if (!wantFocus) return;
-    if (!open) return setByHand(true);
-    area.current?.focus();
-    onFocused();
-  }, [wantFocus, open]); // eslint-disable-line react-hooks/exhaustive-deps
-  // What Prepare is doing shows at the top of the list: bring it into view. Once the list is made, the notes fold away.
+  // What the AI is doing shows at the top of the list: bring it into view. Once the chart is made, the notes fold away.
   useEffect(() => {
     if (run.state !== 'idle') status.current?.scrollIntoView({ block: 'nearest' });
     if (run.state === 'done') setByHand(null);
@@ -59,79 +53,114 @@ export function NotesBox({ chart, apply, undo, prepare, hasKey, onSettings, want
 
   const source = prepareSource(chart);
   const first = notes.trim().split('\n')[0] ?? '';
+  const sendChange = () => {
+    if (change.trim() && !running) ask.askChange(change);
+  };
 
   return (
     <div className="notes-wrap">
-      {open ? (
-        <section className="notes-box" aria-label="Notes">
-          <header className="notes-head">
+      <section className="notes-box ask-box" aria-label="Ask AI">
+        <header className="notes-head">
+          <Icon name="sparkle" />
+          <b>Ask AI</b>
+          <span className="spacer" />
+          {open && !empty && (
+            <button type="button" className="ghost small" onClick={() => setByHand(false)}>
+              Hide notes
+            </button>
+          )}
+          <button
+            type="button"
+            className="ghost icon"
+            aria-label="Chart from a picture"
+            title="Chart from a picture: a photo or screenshot of a chart, read by the AI into one you can edit"
+            disabled={running}
+            onClick={onPicture}
+          >
+            <Icon name="picture" />
+          </button>
+        </header>
+        {open ? (
+          <>
+            <textarea
+              className="notes-input"
+              value={notes}
+              rows={empty ? 8 : 5}
+              spellCheck
+              disabled={running}
+              aria-label="Notes for the AI to read"
+              placeholder={
+                'Paste or write what the chart is about: a paragraph from your notes, a page of a textbook, or a rough list.\n\nThen tap Ask. The AI reads it and makes the chart, its name and its terms.'
+              }
+              onChange={(e) => apply((c) => withNotes(c, e.target.value), 'notes')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  ask.askNotes();
+                }
+              }}
+            />
+            {notes.length > MAX_CHARS * 0.8 && (
+              <p className={notes.length > MAX_CHARS ? 'error' : 'hint'}>
+                {notes.length.toLocaleString()} of {MAX_CHARS.toLocaleString()} characters
+                {notes.length > MAX_CHARS ? ': split the text into parts.' : '.'}
+              </p>
+            )}
+            <div className="notes-actions">
+              <button type="button" className="primary" disabled={running || !source} onClick={ask.askNotes}>
+                <Icon name="sparkle" /> Ask
+              </button>
+              <span className="hint">
+                {!hasKey ? (
+                  <>
+                    Uses the AI with your own {AI_PROVIDER} key.{' '}
+                    <button type="button" className="link" onClick={onSettings}>
+                      Add your key
+                    </button>
+                  </>
+                ) : source?.from === 'list' ? (
+                  'No notes: Ask reads the list itself, tidies it and fills in its terms.'
+                ) : !empty && source ? (
+                  'Ask makes the chart again from the chart and these notes; boxes may move. Undo brings it back.'
+                ) : (
+                  'Makes the chart, its name and its terms. Costs a few cents.'
+                )}
+              </span>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="notes-fold" aria-expanded={false} onClick={() => setByHand(true)} title="Open the notes: the text the AI reads">
             <Icon name="notes" />
             <b>Notes</b>
-            <span className="spacer" />
-            {!empty && (
-              <button type="button" className="ghost small" onClick={() => setByHand(false)}>
-                Hide
-              </button>
-            )}
-          </header>
-          <textarea
-            ref={area}
-            className="notes-input"
-            value={notes}
-            rows={empty ? 8 : 5}
-            spellCheck
-            disabled={running}
-            aria-label="Notes for Prepare to read"
-            placeholder={
-              'Paste or write what the chart is about: a paragraph from your notes, a page of a textbook, or a rough list.\n\nThen tap Prepare. The AI reads it and makes the list, the chart’s name and its terms.'
-            }
-            onChange={(e) => apply((c) => withNotes(c, e.target.value), 'notes')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                prepare.start();
-              }
+            <span className="notes-first">{first || 'Paste or write text here for the AI to read'}</span>
+            <Icon name="chevron" />
+          </button>
+        )}
+        {!empty && (
+          <form
+            className="ask-change"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendChange();
             }}
-          />
-          {notes.length > MAX_CHARS * 0.8 && (
-            <p className={notes.length > MAX_CHARS ? 'error' : 'hint'}>
-              {notes.length.toLocaleString()} of {MAX_CHARS.toLocaleString()} characters
-              {notes.length > MAX_CHARS ? ': split the text into parts.' : '.'}
-            </p>
-          )}
-          <div className="notes-actions">
-            <button type="button" className="primary" disabled={running || !source} onClick={prepare.start}>
-              <Icon name="sparkle" /> Prepare
+          >
+            <input
+              value={change}
+              aria-label="Change the chart"
+              placeholder="Change the chart… (make cortisol inhibit CRH)"
+              enterKeyHint="send"
+              disabled={running}
+              onChange={(e) => setChange(e.target.value)}
+            />
+            <button type="submit" disabled={running || !change.trim()}>
+              Change
             </button>
-            <span className="hint">
-              {!hasKey ? (
-                <>
-                  Uses the AI with your own {AI_PROVIDER} key.{' '}
-                  <button type="button" className="link" onClick={onSettings}>
-                    Add your key
-                  </button>
-                </>
-              ) : source?.from === 'list' ? (
-                'No notes: Prepare reads the list itself, tidies it and fills in its terms.'
-              ) : !empty && source ? (
-                'Prepare makes the list again from these notes, in place of the one below. Undo brings it back.'
-              ) : (
-                'Makes the list, the name and the terms. Costs a few cents.'
-              )}
-            </span>
-          </div>
-        </section>
-      ) : (
-        <button type="button" className="notes-fold" aria-expanded={false} onClick={() => setByHand(true)} title="Open the notes: the text Prepare reads">
-          <Icon name="notes" />
-          <b>Notes</b>
-          <span className="notes-first">{first || 'Paste or write text here for Prepare to read'}</span>
-          <Icon name="chevron" />
-        </button>
-      )}
+          </form>
+        )}
+      </section>
 
       <div ref={status}>
-        {run.state === 'running' && <Running run={run} onStop={prepare.stop} />}
+        {run.state === 'running' && <Running run={run} onStop={ask.stop} />}
         {run.state === 'failed' && (
           <div className="ai-status failed" role="alert">
             <span className="ai-status-text">{run.message}</span>
@@ -141,16 +170,29 @@ export function NotesBox({ chart, apply, undo, prepare, hasKey, onSettings, want
               </button>
             )}
             {run.code !== 'key' && run.code !== 'refusal' && (
-              <button type="button" className="small" onClick={prepare.start}>
+              <button type="button" className="small" onClick={() => (run.what === 'notes' ? ask.askNotes() : ask.askChange(run.text))}>
                 Try again
               </button>
             )}
-            <button type="button" className="ghost icon" aria-label="Dismiss" onClick={prepare.dismiss}>
+            <button type="button" className="ghost icon" aria-label="Dismiss" onClick={ask.dismiss}>
               <Icon name="x" />
             </button>
           </div>
         )}
-        {run.state === 'done' && <Result key={run.started} run={run} chart={chart} apply={apply} undo={undo} onClose={prepare.dismiss} />}
+        {run.state === 'done' && (
+          <Result
+            key={run.started}
+            run={run}
+            chart={chart}
+            apply={apply}
+            undo={undo}
+            onUndo={ask.dismiss}
+            onKeep={() => {
+              setChange('');
+              ask.keep();
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -162,7 +204,7 @@ function withNotes(chart: Chart, notes: string): Chart {
   return notes ? { ...rest, notes } : rest;
 }
 
-function Running({ run, onStop }: { run: Extract<PrepareRun, { state: 'running' }>; onStop: () => void }) {
+function Running({ run, onStop }: { run: Extract<AskRun, { state: 'running' }>; onStop: () => void }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
@@ -170,11 +212,19 @@ function Running({ run, onStop }: { run: Extract<PrepareRun, { state: 'running' 
   }, []);
   const what = run.from === 'notes' ? 'your notes' : 'the list';
   const n = run.progress.connections;
+  const text =
+    run.what === 'change'
+      ? 'Changing the chart…'
+      : run.progress.phase === 'thinking'
+        ? `Reading ${what}…`
+        : run.progress.phase === 'writing'
+          ? `Writing the chart: ${n} arrow${n === 1 ? '' : 's'} so far…`
+          : `Checking it against ${what}…`;
   return (
     <div className="ai-status" role="status">
       <span className="spinner" aria-hidden />
       <span className="ai-status-text">
-        {run.progress.phase === 'thinking' ? `Reading ${what}…` : run.progress.phase === 'writing' ? `Writing the list: ${n} arrow${n === 1 ? '' : 's'} so far…` : `Checking it against ${what}…`}
+        {text}
         <span className="hint"> {Math.round((Date.now() - run.started) / 1000)} s</span>
       </span>
       <button type="button" className="small" onClick={onStop}>
@@ -191,12 +241,24 @@ const count = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? on
 /** A note's state in this result: applied (with the chart it made), or dismissed. */
 type NoteState = { applied: Chart; skipped: string[]; nothing: boolean } | 'dismissed';
 
-/** What Prepare made, what its check put right, and its notes on the text itself. */
-function Result({ run, chart, apply, undo, onClose }: { run: Extract<PrepareRun, { state: 'done' }>; chart: Chart; apply: Apply; undo: () => void; onClose: () => void }) {
-  const { result, made } = run;
+/** What the answer changed, with Keep and Undo; for notes, what the AI understood, what its check put right, and its notes on the text. */
+function Result({
+  run,
+  chart,
+  apply,
+  undo,
+  onUndo,
+  onKeep,
+}: {
+  run: Extract<AskRun, { state: 'done' }>;
+  chart: Chart;
+  apply: Apply;
+  undo: () => void;
+  onUndo: () => void;
+  onKeep: () => void;
+}) {
+  const { after } = run;
   const [notes, setNotes] = useState<Record<number, NoteState>>({});
-  const boxes = made.rows.reduce((n, r) => n + r.boxes.length, 0);
-  const terms = termList(made).length;
   const applyOne = (i: number, n: MedicalNote) => {
     const res = applyNote(chart, n);
     // Finished as the history finishes it, so the note's Undo stays offered while this is the chart.
@@ -204,33 +266,40 @@ function Result({ run, chart, apply, undo, onClose }: { run: Extract<PrepareRun,
     if (next !== chart) apply(() => next);
     setNotes((s) => ({ ...s, [i]: { applied: next, skipped: res.skipped, nothing: next === chart } }));
   };
-  const shown = result.notes.map((n, i) => [n, i] as const).filter(([, i]) => notes[i] !== 'dismissed');
+  const result = run.result;
+  const shown = (result?.notes ?? []).map((n, i) => [n, i] as const).filter(([, i]) => notes[i] !== 'dismissed');
   return (
-    <div className="ai-result" role="status" aria-label="What Prepare made">
+    <div className="ai-result" role="status" aria-label="What the AI did">
       <div className="ai-result-head">
         <span className="ai-ok">
           <Icon name="check" />
         </span>
-        <b className="ai-made">
-          Made “{made.name}”: {count(boxes, 'box', 'boxes')}, {count(made.arrows.length, 'arrow')}, {count(terms, 'term')}.
-        </b>
-        {chart === made && (
+        <b className="ai-made">{run.describe}.</b>
+        {chart === after && after !== run.before && (
           <button
             type="button"
             className="small"
             onClick={() => {
               undo();
-              onClose();
+              onUndo();
             }}
           >
             <Icon name="undo" /> Undo
           </button>
         )}
-        <button type="button" className="ghost icon" aria-label="Close" onClick={onClose}>
-          <Icon name="x" />
+        <button type="button" className="small primary" onClick={onKeep}>
+          Keep
         </button>
       </div>
-      {(result.summary || result.progression.length > 0) && (
+      {run.summary && <p className="ai-summary">{run.summary}</p>}
+      {!!run.skipped?.length && <p className="hint">Not made: {run.skipped.join('; ')}.</p>}
+      {result && (
+        <p className="hint ai-total">
+          “{after.name}”: {count(after.rows.reduce((n, r) => n + r.boxes.length, 0), 'box', 'boxes')}, {count(after.arrows.length, 'arrow')},{' '}
+          {count(termList(after).length, 'term')}.
+        </p>
+      )}
+      {result && (result.summary || result.progression.length > 0) && (
         <details className="ai-part">
           <summary>
             <b>What the AI understood</b>
@@ -245,7 +314,7 @@ function Result({ run, chart, apply, undo, onClose }: { run: Extract<PrepareRun,
           )}
         </details>
       )}
-      {result.fixes.length > 0 && (
+      {result && result.fixes.length > 0 && (
         <details className="ai-part ai-fixes">
           <summary>
             <b>Put right by the check</b> <span className="hint">({result.fixes.length})</span>
@@ -334,7 +403,7 @@ function Result({ run, chart, apply, undo, onClose }: { run: Extract<PrepareRun,
         </div>
       )}
       <p className="hint ai-meta">
-        {AI_MODEL_NAME} · written and checked · {Math.round(run.seconds)} s · about {formatCost(requestCost(result.inputTokens, result.outputTokens))}
+        {AI_MODEL_NAME} · {result ? 'written and checked' : 'one request'} · {Math.round(run.seconds)} s · about {formatCost(requestCost(run.inputTokens, run.outputTokens))}
       </p>
     </div>
   );

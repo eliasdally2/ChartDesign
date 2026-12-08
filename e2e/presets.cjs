@@ -201,7 +201,7 @@ const NAMES = ['Blank', 'From a picture', 'Flow chart', 'Split and rejoin', 'Two
   await page.keyboard.press('Enter');
   await dialog(page).waitFor({ state: 'detached' });
   same(await list(page), [''], 'Blank: one empty item');
-  check(await page.getByLabel('Notes for Prepare to read').isVisible(), 'with the notes open');
+  check(await page.getByLabel('Notes for the AI to read').isVisible(), 'with the notes open');
 
   /* ---------- small screens ---------- */
   for (const [name, width, height] of [

@@ -1,5 +1,5 @@
 /**
- * End-to-end test of Prepare and of the notation check, with the OpenAI API
+ * End-to-end test of asking with notes (the Ask AI box) and of the notation check, with the OpenAI API
  * played by this script: requests to api.openai.com are answered with the
  * saved drafts and checks in src/ai/samples.ts (the draft, the check and the
  * notation request told apart by their answer format), streamed the way the
@@ -108,7 +108,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
     ...samples.DRAFTS.hpa,
     connections: samples.DRAFTS.hpa.connections.map((c) => (c.cause === 'b5' && c.effect === 'b7' ? { ...c, type: 'stimulates' } : c)),
   };
-  // A list typed by hand, read back by Prepare.
+  // A list typed by hand, read back by Ask.
   const small = {
     summary: 'Stress raises cortisol.',
     terms: [{ term: 'Stress', stands_for: '', other_names: [] }, { term: 'Cortisol', stands_for: 'the main stress hormone', other_names: ['hydrocortisone'] }],
@@ -174,8 +174,9 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
   const boxes = () => page.locator('.chart-svg [data-box]').count();
-  const prepareTop = page.locator('.topbar button.prepare');
-  const notes = page.getByLabel('Notes for Prepare to read');
+  const askBox = page.getByRole('region', { name: 'Ask AI' });
+  const askBtn = askBox.getByRole('button', { name: 'Ask', exact: true });
+  const notes = page.getByLabel('Notes for the AI to read');
   const dialog = page.getByRole('dialog', { name: 'AI settings' });
 
   /* ---- the notes, and the key ---- */
@@ -183,19 +184,13 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   check(await page.locator('.notes-fold').isVisible(), 'a chart with a list shows its notes folded to one line');
   await newChart(page);
   check(await notes.isVisible(), 'a new chart opens with its notes open');
-  check(await page.locator('.notes-box button.primary').isDisabled(), 'Prepare in the notes waits for something to read');
-  await prepareTop.click();
-  check((await page.locator('.toast').innerText()).includes('Write or paste your notes first'), 'Prepare with nothing to read says to write notes first');
-  check(await notes.evaluate((el) => el === document.activeElement), 'and puts the cursor in the notes');
-  await page.getByRole('tab', { name: 'Terms' }).click();
-  await prepareTop.click();
-  check(await notes.evaluate((el) => el === document.activeElement), 'from another tab too');
+  check(await askBtn.isDisabled(), 'Ask waits for something to read');
   check(sent.length === 0, 'nothing is sent');
 
   await notes.fill(HPA);
   check((await stored(page).then(() => wait(400)).then(() => stored(page))).notes === HPA, 'the notes are kept with the chart');
-  await prepareTop.click();
-  check(await dialog.isVisible(), 'Prepare without a key opens the AI settings');
+  await askBtn.click();
+  check(await dialog.isVisible(), 'Ask without a key opens the AI settings');
   check(await page.getByLabel('OpenAI API key').evaluate((el) => el === document.activeElement), 'with the cursor in the key field');
   await page.getByLabel('OpenAI API key').fill('sk-ant-api03-something');
   check((await dialog.locator('.error').innerText()).includes('This is an Anthropic (Claude) key'), 'an Anthropic key is pointed out');
@@ -206,16 +201,17 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   check((await page.evaluate(() => localStorage.getItem('chartdesign.openai.key'))) === KEY, 'the key is kept in this browser');
   check(sent.length === 0, 'still nothing is sent');
 
-  /* ---- Prepare makes the list, the name and the terms ---- */
-  await prepareTop.click();
-  check(await page.getByText('Reading your notes…').isVisible(), 'Prepare says it is reading the notes');
-  check(await prepareTop.isDisabled(), 'and cannot be started twice');
+  /* ---- Ask makes the list, the name and the terms ---- */
+  await askBtn.click();
+  check(await page.getByText('Reading your notes…').isVisible(), 'Ask says it is reading the notes');
+  check(await askBtn.isDisabled(), 'and cannot be started twice');
   await page.getByText('Checking it against your notes…').waitFor();
   check(true, 'then that it is checking the list against them');
-  const result = page.getByRole('status', { name: 'What Prepare made' });
+  const result = page.getByRole('status', { name: 'What the AI did' });
   await result.waitFor();
   const head = await result.locator('.ai-result-head').innerText();
-  check(/Made “Stress and cortisol”: 7 boxes, 8 arrows, 10 terms\./.test(head), `the result says what was made (${head.replace(/\n/g, ' ')})`);
+  check(head.includes('Added 7 boxes and 8 arrows'), `the result says what was added (${head.replace(/\n/g, ' ')})`);
+  check((await result.locator('.ai-total').innerText()).includes('“Stress and cortisol”: 7 boxes, 8 arrows, 10 terms.'), 'and what the chart now has');
   check((await boxes()) === 7, 'the chart shows 7 boxes');
   check((await page.locator('.chart-name').inputValue()) === 'Stress and cortisol', 'the chart has the answer’s name');
   const made = await list(page);
@@ -252,7 +248,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.press('Control+Shift+Z');
   check((await boxes()) === 7, 'Redo brings the list back');
 
-  /* ---- Prepare again: made from the chart and the notes, the old terms kept ---- */
+  /* ---- Ask again: made from the chart and the notes, the old terms kept ---- */
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
   check((await page.locator('.notes-first').innerText()).startsWith('Stress activates'), 'the notes are still there after a reload');
@@ -261,19 +257,20 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.press('Enter');
   const zebra = page.getByLabel('Rename the term “Zebra”');
   check((await zebra.count()) === 1, 'a term added by hand is in the Terms tab');
+  await page.getByRole('tab', { name: 'List' }).click();
+  await page.locator('.notes-fold').click();
   const again = sent.length;
-  await prepareTop.click();
-  check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true', 'Prepare shows the List tab');
+  await askBtn.click();
   await result.waitFor();
   await page.getByRole('tab', { name: 'Terms' }).click();
   check(/<current_chart>\n[^<]*Stress →/.test(String(sent[again].body.input)), 'the chart is sent with the notes, as lines');
   check(String(sent[again].body.input).includes('\n- Zebra\n'), 'and its terms are handed on');
-  check((await zebra.count()) === 1 && (await page.getByLabel('Rename the term “ACTH”').count()) === 1, 'after Prepare the old term stays, and the answer’s terms are there');
+  check((await zebra.count()) === 1 && (await page.getByLabel('Rename the term “ACTH”').count()) === 1, 'after Ask the old term stays, and the answer’s terms are there');
   await page.getByRole('tab', { name: 'List' }).click();
-  await result.getByRole('button', { name: 'Close' }).click();
-  check((await result.count()) === 0, 'the result can be put away');
+  await result.getByRole('button', { name: 'Keep' }).click();
+  check((await result.count()) === 0, 'Keep puts the result away');
 
-  /* ---- with no notes, Prepare reads the list ---- */
+  /* ---- with no notes, Ask reads the list ---- */
   await newChart(page);
   await page.locator('.li-text').first().click();
   await page.keyboard.type('Stress');
@@ -282,12 +279,13 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.press('Tab');
   same(await list(page), ['Stress', '  Cortisol'], 'a list typed by hand');
   const before = sent.length;
-  await prepareTop.click();
-  check(await page.getByText('Reading the list…').isVisible(), 'with no notes, Prepare reads the list');
+  await page.locator('.notes-fold').click();
+  await askBtn.click();
+  check(await page.getByText('Reading the list…').isVisible(), 'with no notes, Ask reads the list');
   await result.waitFor();
   check(String(sent[before].body.input).includes('Stress → Cortisol'), 'the list was sent, as lines');
-  check((await result.locator('.ai-result-head').innerText()).includes('Made “Stress and cortisol, short”: 2 boxes, 1 arrow, 2 terms.'), 'and the chart is set up from the answer');
-  await result.getByRole('button', { name: 'Close' }).click();
+  check((await result.locator('.ai-total').innerText()).includes('“Stress and cortisol, short”: 2 boxes, 1 arrow, 2 terms.'), 'and the chart is set up from the answer');
+  await result.getByRole('button', { name: 'Keep' }).click();
 
   /* ---- stopping, and a key that does not work ---- */
   await newChart(page);
@@ -296,17 +294,17 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.getByRole('button', { name: 'Stop' }).click();
   await page.locator('.ai-status').waitFor({ state: 'detached' });
   same(await list(page), [''], 'Stop leaves the chart as it was');
-  check(await prepareTop.isEnabled(), 'and Prepare can be used again');
+  check(await askBtn.isEnabled(), 'and Ask can be used again');
 
-  // A chart started while Prepare is still reading is not the one its answer is for.
+  // A chart started while Ask is still reading is not the one its answer is for.
   await notes.fill(`Take your time. ${HPA}`);
-  await prepareTop.click();
+  await askBtn.click();
   await page.getByText('Reading your notes…').waitFor();
   await menu(page, 'New chart');
   await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Cycle/ }).click();
-  same(await list(page), ['Step 1', '  Step 2', '    Step 3', '      Step 4'], 'a new chart can be started while Prepare is reading');
+  same(await list(page), ['Step 1', '  Step 2', '    Step 3', '      Step 4'], 'a new chart can be started while Ask is reading');
   await page.locator('.ai-status').waitFor({ state: 'detached' });
-  check(await prepareTop.isEnabled(), 'that stops Prepare');
+  check(await askBox.getByLabel('Change the chart').isEnabled(), 'that stops the request');
   await wait(4500);
   same(await list(page), ['Step 1', '  Step 2', '    Step 3', '      Step 4'], 'and its answer does not replace the new chart');
   check((await page.locator('.chart-name').inputValue()) === 'Untitled flowchart' && (await result.count()) === 0, 'which keeps its name, with no result shown');
@@ -319,7 +317,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.getByRole('button', { name: 'Save key' }).click();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await notes.fill(HPA);
-  await prepareTop.click();
+  await askBtn.click();
   const failed = page.locator('.ai-status.failed');
   await failed.waitFor({ timeout: 20000 });
   check((await failed.innerText()).includes('OpenAI'), `a request that fails says why (${(await failed.innerText()).slice(0, 70).replace(/\n/g, ' ')}…)`);
@@ -332,7 +330,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await failed.getByRole('button', { name: 'Try again' }).click();
   await result.waitFor();
   check((await boxes()) === 7, 'with the right key again, Try again makes the chart');
-  await result.getByRole('button', { name: 'Close' }).click();
+  await result.getByRole('button', { name: 'Keep' }).click();
 
   /* ---- notation typed by hand ---- */
   check(named('text_formatting').length === 0, 'the texts the AI wrote are not sent for a notation check');

@@ -25,7 +25,7 @@ import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
 import { useChartHistory } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidPanel } from './ui/MermaidPanel';
-import { NotesBox } from './ui/NotesBox';
+import { AskBox } from './ui/AskBox';
 import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
 import { useWritingIgnore } from './ui/writingIgnore';
@@ -37,7 +37,7 @@ import { readTerms } from './model/terms';
 import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useStored, writeStored } from './ui/stored';
 import { useFormatCheck } from './ui/useFormatCheck';
 import { useAutoName } from './ui/useAutoName';
-import { usePrepare } from './ui/usePrepare';
+import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
 import { SideChartEditor } from './ui/SideChartEditor';
 
@@ -156,7 +156,7 @@ export default function App() {
   const latest = useRef(chart);
   latest.current = chart;
 
-  /* The AI: Prepare makes the list and the terms from the notes; typed notation is checked as it is written. */
+  /* The AI: the Ask box makes the chart from the notes, or changes it; typed notation is checked as it is written. */
   const [apiKey] = useStored(API_KEY_STORE);
   const [formatPref] = useStored(FORMAT_CHECK_STORE);
   const [namePref] = useStored(NAME_STORE);
@@ -170,20 +170,12 @@ export default function App() {
   const closeChoosing = useCallback(() => setChoosing(false), []);
   // A key saved for the earlier AI provider is not sent anywhere else.
   useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
-  /** The notes should open and take the cursor. */
-  const [notesFocus, setNotesFocus] = useState(false);
   const baseline = useRef<(c: Chart) => void>(() => {});
-  const prepare = usePrepare({
+  const ask = useAsk({
     chart,
     apply,
     apiKey,
     onNoKey: () => setAiSettings(true),
-    onNothing: () => {
-      setEditorHidden(false);
-      setTab('list');
-      setNotesFocus(true);
-      setToast({ kind: 'info', text: 'Write or paste your notes first. Prepare reads them and makes the list and its terms.' });
-    },
     onStart: () => {
       setEditorHidden(false);
       setTab('list');
@@ -195,7 +187,9 @@ export default function App() {
     },
     onMade: (c) => baseline.current(c),
   });
-  const preparing = prepare.run.state === 'running';
+  const asking = ask.run.state === 'running';
+  /** What the AI's last answer changed, while the chart is still the one it made. */
+  const marks = shownMarks(ask.run, chart);
   const pictureInput = useRef<HTMLInputElement>(null);
   const picture = usePicture({
     chart,
@@ -222,13 +216,13 @@ export default function App() {
     setEditorHidden(false);
     pictureInput.current?.click();
   };
-  const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: preparing || naming });
+  const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: asking || naming });
   const formatCheck = useFormatCheck({
     chart,
     apply,
     apiKey,
     enabled: formatPref !== 'off',
-    paused: preparing || !!editing || tab === 'mermaid',
+    paused: asking || !!editing || tab === 'mermaid',
     onFixed: ({ changed, undo: back }) => {
       const line = (f: { from: string; to: string }) => `${f.from} → ${f.to}`;
       setToast({
@@ -368,13 +362,13 @@ export default function App() {
   const closeBeside = useCallback(() => setBeside(null), []);
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
-    prepare.stop();
+    ask.stop();
     picture.stop();
     setBeside(null);
     reset(next);
     autoName.reset();
     formatCheck.baseline(next);
-    prepare.dismiss();
+    ask.dismiss();
     setSelection(null);
     setEditing(null);
     setLinking(null);
@@ -472,12 +466,12 @@ export default function App() {
   /** Puts a new chart in place of this one (Undo brings this one back). */
   function startChart(next: Chart, focus?: string) {
     setChoosing(false);
-    prepare.stop();
+    ask.stop();
     setBeside(null);
     reset(next);
     autoName.reset();
     formatCheck.baseline(next);
-    prepare.dismiss();
+    ask.dismiss();
     setSelection(null);
     setEditing(null);
     setLinking(null);
@@ -567,22 +561,11 @@ export default function App() {
             }}
           />
           <span className="divider" />
-          <button
-            type="button"
-            className="prepare"
-            aria-label={preparing ? 'Preparing…' : 'Prepare'}
-            title="Prepare: the AI reads your notes and makes the list, the chart’s name and its terms"
-            disabled={preparing}
-            onClick={prepare.start}
-          >
-            {preparing ? <span className="spinner" aria-hidden /> : <Icon name="sparkle" />} <span className="btn-text">{preparing ? 'Preparing…' : 'Prepare'}</span>
-          </button>
           <DownloadMenu items={downloads} busy={busy} save={save} onOpen={() => void autoName.ready()} />
           <MoreMenu
             writingCount={writingCount}
             onNew={() => setChoosing(true)}
             onOpen={() => fileInput.current?.click()}
-            onPicture={choosePicture}
             onAI={() => setAiSettings(true)}
             onView={(t) => {
               setEditorHidden(false);
@@ -645,18 +628,8 @@ export default function App() {
               onLinkTo={linkTo}
               onSideChart={openBeside}
               lookRequest={lookAsk}
-              top={
-                <NotesBox
-                  chart={chart}
-                  apply={apply}
-                  undo={undo}
-                  prepare={prepare}
-                  hasKey={!!apiKey}
-                  onSettings={() => setAiSettings(true)}
-                  wantFocus={notesFocus}
-                  onFocused={() => setNotesFocus(false)}
-                />
-              }
+              marks={marks}
+              top={<AskBox chart={chart} apply={apply} undo={undo} ask={ask} hasKey={!!apiKey} onSettings={() => setAiSettings(true)} onPicture={choosePicture} />}
             />
           ) : (
             <div className="pane-body">
@@ -703,6 +676,7 @@ export default function App() {
             besideOpen={beside?.arrowId}
             onBeside={(arrowId, part) => openBeside(arrowId, part, false)}
             picking={!!linking}
+            marks={marks}
             onMore={(id) => {
               setSelection({ type: 'box', id });
               setTab('list');
@@ -775,14 +749,12 @@ function MoreMenu({
   writingCount,
   onNew,
   onOpen,
-  onPicture,
   onView,
   onAI,
 }: {
   writingCount: number;
   onNew: () => void;
   onOpen: () => void;
-  onPicture: () => void;
   onView: (t: Tab) => void;
   onAI: () => void;
 }) {
@@ -814,10 +786,9 @@ function MoreMenu({
       {open && (
         <div className="menu-list" role="menu">
           {item('New chart…', 'Start empty, from a picture or from a preset. Undo brings this one back.', onNew)}
-          {item('Chart from a picture…', 'A photo or screenshot of a chart: the AI reads it into one you can edit.', onPicture)}
           {item('Open a file…', 'A .md made here, a Mermaid .mmd file, or a .json chart.', onOpen)}
           {EXTRA_VIEWS.map((v, i) => item(v.label, v.note, () => onView(v.id), { divided: i === 0, count: v.id === 'writing' ? writingCount : 0 }))}
-          {item('AI settings…', 'Your OpenAI key for Prepare, and the notation check.', onAI, { divided: true })}
+          {item('AI settings…', 'Your OpenAI key for Ask AI, and the notation check.', onAI, { divided: true })}
         </div>
       )}
     </div>

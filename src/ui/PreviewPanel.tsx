@@ -258,12 +258,7 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
             >
               <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" onClick={deselect} />
               {frameGroups.map(besideGroup)}
-              {lines && <g>{lines.prims.map(renderPrim)}</g>}
-              {legend && (
-                <g className="legend" pointerEvents="none">
-                  {legend.prims.map(renderPrim)}
-                </g>
-              )}
+              {/* Under the lines and boxes: a glow round what the AI changed. */}
               {marks && (
                 <g className="ai-marks" pointerEvents="none">
                   {layout.arrows
@@ -276,6 +271,12 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
                     .map((b) => (
                       <rect key={b.id} className="ai-mark" data-mark-box={b.id} x={b.x - 5} y={b.y - 5} width={b.width + 10} height={b.height + 10} rx={11} fill="none" />
                     ))}
+                </g>
+              )}
+              {lines && <g>{lines.prims.map(renderPrim)}</g>}
+              {legend && (
+                <g className="legend" pointerEvents="none">
+                  {legend.prims.map(renderPrim)}
                 </g>
               )}
               {(selArrow ?? selJoin) && (

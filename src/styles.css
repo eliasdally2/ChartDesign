@@ -2024,19 +2024,8 @@ input.li-label::placeholder {
   }
 }
 
-/* ---------- notes and Prepare ---------- */
+/* ---------- the Ask AI box ---------- */
 
-.topbar button.prepare {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-weak);
-  font-weight: 600;
-  gap: 6px;
-}
-.topbar button.prepare .spinner {
-  width: 14px;
-  height: 14px;
-}
 .notes-wrap {
   display: flex;
   flex-direction: column;
@@ -2097,6 +2086,34 @@ input.li-label::placeholder {
 .notes-fold b {
   flex: none;
   color: var(--text);
+}
+/* Inside the Ask box the folded notes are a plain row. */
+.ask-box .notes-fold {
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+}
+.ask-box .notes-head .icon {
+  margin-left: 2px;
+}
+.ask-change {
+  display: flex;
+  gap: 8px;
+}
+.ask-change input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 15px;
+}
+.ask-change button {
+  min-height: 44px;
+}
+.ai-result .ai-total {
+  margin: 0;
+}
+.ai-result-head .ai-made {
+  flex: 1;
 }
 .notes-first {
   flex: 1;

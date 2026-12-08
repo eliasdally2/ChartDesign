@@ -27,7 +27,8 @@ interface ArrowFacts {
 function facts(c: Chart): { boxes: Map<string, Box>; arrows: ArrowFacts[] } {
   const byId = new Map(allBoxes(c).map((b) => [b.id, b]));
   const boxes = new Map<string, Box>();
-  for (const b of byId.values()) if (!boxes.has(boxKey(b.text))) boxes.set(boxKey(b.text), b);
+  // A box with no text (a new chart's first box) is nothing to mark or to count.
+  for (const b of byId.values()) if (boxKey(b.text) && !boxes.has(boxKey(b.text))) boxes.set(boxKey(b.text), b);
   const arrows: ArrowFacts[] = [];
   for (const a of c.arrows) {
     const [from, to] = ends(a).map((id) => byId.get(id));

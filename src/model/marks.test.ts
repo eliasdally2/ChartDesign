@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { describeMarks, diffMarks } from './marks';
 import { buildFromNL } from './nl';
-import { addCategory, emptyChart, findBox, setBoxCategory } from './ops';
+import { addCategory, emptyChart, findBox, setBoxCategory, updateBoxText } from './ops';
 import type { Chart } from './types';
 
 const chart = (lines: string): Chart => buildFromNL(lines, {}, emptyChart()).chart!;
@@ -57,6 +57,10 @@ describe('describeMarks', () => {
     expect(describeMarks(chart(HPA), after)).toBe('Added 2 boxes and 2 arrows, changed 1 arrow');
     expect(describeMarks(chart(`${HPA}\nNoise`), chart(HPA))).toBe('Removed 1 box');
     expect(describeMarks(chart(HPA), chart('Stress → Hypothalamus\nHypothalamus\nAnterior pituitary'))).toBe('Removed 1 arrow');
+  });
+
+  it('does not count the empty box of a new chart as taken out', () => {
+    expect(describeMarks(updateBoxText(emptyChart(), 'n1', ''), chart('Stress → Cortisol'))).toBe('Added 2 boxes and 1 arrow');
   });
 
   it('says when nothing changed', () => {
