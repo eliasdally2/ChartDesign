@@ -34,8 +34,8 @@ export function PlacePart({ chart, it, under, count, onPlace, onDelete }: PlaceP
   const here: Place = it.side ?? 'under';
   const caption = boxCaption(it.box, 30);
   // The chart keeps a box: an empty one has no line left to type in.
-  const last = count <= 1;
-  const everything = under + 1 >= count;
+  const lastWhy = count <= 1 ? 'It is the only box in the chart' : undefined;
+  const allWhy = under + 1 >= count ? 'That would leave the chart empty' : undefined;
 
   return (
     <div className="ip-body">
@@ -58,12 +58,7 @@ export function PlacePart({ chart, it, under, count, onPlace, onDelete }: PlaceP
                 <span>
                   {words} “{boxCaption(parent, 30)}”
                 </span>
-                {why && (
-                  <>
-                    {' '}
-                    <span className="ip-why">{why}</span>
-                  </>
-                )}
+                <Why why={why} />
               </button>
             );
           })}
@@ -73,25 +68,23 @@ export function PlacePart({ chart, it, under, count, onPlace, onDelete }: PlaceP
         type="button"
         className="danger ip-del"
         aria-expanded={under ? asking : undefined}
-        disabled={last}
-        title={last ? 'It is the only box in the chart' : undefined}
+        disabled={!!lastWhy}
+        title={lastWhy}
         onClick={() => (under ? setAsking(!asking) : onDelete(false))}
       >
-        Delete “{caption}”
+        <span>Delete “{caption}”</span>
+        <Why why={lastWhy} />
       </button>
       {asking && under > 0 && (
         <div className="ip-delete" role="group" aria-label={`Delete “${caption}” and the items under it?`}>
           <button type="button" onClick={() => onDelete(false)}>
             Delete only this one: its sub-items move up a level
           </button>
-          <button
-            type="button"
-            className="danger"
-            disabled={everything}
-            title={everything ? 'That would leave the chart empty' : undefined}
-            onClick={() => onDelete(true)}
-          >
-            Delete it with its {under} {under === 1 ? 'sub-item' : 'sub-items'}
+          <button type="button" className="danger" disabled={!!allWhy} title={allWhy} onClick={() => onDelete(true)}>
+            <span>
+              Delete it with its {under} {under === 1 ? 'sub-item' : 'sub-items'}
+            </span>
+            <Why why={allWhy} />
           </button>
           <button type="button" onClick={() => setAsking(false)}>
             Cancel
@@ -99,5 +92,16 @@ export function PlacePart({ chart, it, under, count, onPlace, onDelete }: PlaceP
         </div>
       )}
     </div>
+  );
+}
+
+/** Why a button is greyed, in grey words inside it: the iPad shows no title. */
+function Why({ why }: { why?: string }) {
+  if (!why) return null;
+  return (
+    <>
+      {' '}
+      <span className="ip-why">{why}</span>
+    </>
   );
 }

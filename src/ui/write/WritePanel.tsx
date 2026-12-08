@@ -184,7 +184,10 @@ export function WritePanel(p: WriteProps) {
     if (typing) setFocusBox(to.box.id);
     tell(chart, next);
   };
-  /** Deletes an item from its panel, with everything under it when `branch`: the line before it, among those shown, is selected. */
+  /**
+   * Deletes an item from its panel, with everything under it when `branch`: the line before it, among those shown, is
+   * selected. Sub-items that move up a level can land in the row of a box they had an arrow with: that arrow is told.
+   */
   const del = (id: string, branch: boolean) => {
     const next = branch ? removeBranch(chart, id) : removeItem(chart, id);
     if (next === chart) return;
@@ -193,6 +196,7 @@ export function WritePanel(p: WriteProps) {
     apply(() => next);
     setPanel(null);
     if (to) select({ type: 'box', id: to.box.id });
+    tell(chart, next);
   };
   const enter = (it: OutlineItem) => {
     const id = it.box.id;

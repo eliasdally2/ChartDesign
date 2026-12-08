@@ -2300,6 +2300,10 @@ button.ip-choice {
   font-size: 13px;
   font-style: italic;
 }
+/* A greyed choice says why in its own words: light, but still easy to read. */
+.ip button:disabled {
+  opacity: 0.6;
+}
 /* Box look ▸ and Place, or delete ▸: closed until tapped. */
 .ip-part[data-part='look'],
 .ip-part[data-part='place'] {
@@ -2360,6 +2364,7 @@ button.ip-fold {
   font-weight: 600;
 }
 button.ip-del {
+  flex-wrap: wrap;
   max-width: 100%;
   height: auto;
   padding: 6px 12px;
@@ -2378,6 +2383,7 @@ button.ip-del {
   background: #fdf3f3;
 }
 .ip-delete button {
+  flex-wrap: wrap;
   justify-content: flex-start;
   height: auto;
   padding: 6px 12px;

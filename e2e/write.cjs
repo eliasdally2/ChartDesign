@@ -728,6 +728,7 @@ const TIPS = [
   await panel.getByRole('button', { name: 'Delete only this one: its sub-items move up a level' }).tap();
   same(await lines(page), ['A', '  ↓C', '  ↓D', '  ↓E'], 'Delete only this one keeps its sub-items, a level up');
   same(await selLines(), ['a'], 'and selects the line before it');
+  check((await toast.count()) === 0, 'with no notice: no arrow had to go');
   await topUndo();
   same(await lines(page), all, 'Undo brings it back');
   await openDelete('B');
@@ -735,6 +736,31 @@ const TIPS = [
   same(await lines(page), ['A', '  ↓E'], 'Delete it with its 2 sub-items removes all three');
   await topUndo();
   same(await lines(page), all, 'Undo brings them back');
+
+  // With an arrow from E to C as well: C comes up into the row of E, so that arrow has to go.
+  await startWithSample(page, WRITE_TAB, { ...TWO, arrows: [...TWO.arrows, { id: 'e5', from: 'e', to: 'c', kind: 'default', label: '' }] });
+  same(await alsoTo(page), ['→ also to C'], 'with an arrow from E to C too');
+  await openDelete('B');
+  await panel.getByRole('button', { name: 'Delete only this one: its sub-items move up a level' }).tap();
+  same([await lines(page), await alsoTo(page)], [['A', '  ↓C', '  ↓D', '  ↓E'], []], 'Delete only this one brings C up beside E: the arrow from E to C goes');
+  same(await toast.locator('.toast-text').textContent(), '1 arrow went: E → C; they are now on the same level.', 'and a notice says so');
+  await toast.getByRole('button', { name: 'Undo' }).tap();
+  same([await lines(page), await alsoTo(page)], [all, ['→ also to C']], 'Undo in the notice gives back B and the arrow from E to C');
+
+  // A Delete that is greyed says why, in words: the iPad shows no title.
+  await openDelete('A');
+  const withAll = panel.getByRole('button', { name: /^Delete it with its 4 sub-items/ });
+  check(await withAll.isDisabled(), 'deleting A with everything under it would leave the chart empty: greyed');
+  same(await withAll.locator('.ip-why').textContent(), 'That would leave the chart empty', 'and says so in words');
+  check(await withAll.locator('.ip-why').isVisible(), 'shown');
+  const ONE = { ...SAMPLE, name: 'One box', rows: [{ id: 'r1', boxes: [{ id: 'a', text: 'A', style: {} }] }], arrows: [] };
+  await startWithSample(page, WRITE_TAB, ONE);
+  await opener('A').tap();
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  const delOnly = panel.getByRole('button', { name: /^Delete “A”/ });
+  check(await delOnly.isDisabled(), 'the chart’s only box cannot be deleted');
+  same(await delOnly.locator('.ip-why').textContent(), 'It is the only box in the chart', 'and says so in words');
+  check(await delOnly.locator('.ip-why').isVisible(), 'shown');
 
   /* ---- All settings on the chart's toolbar ---- */
   await startWithSample(page, WRITE_TAB);
