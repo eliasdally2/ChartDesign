@@ -58,6 +58,37 @@ const ABCD = {
   arrows: [arrow('e1', 'a', 'b'), arrow('e2', 'a', 'c'), arrow('e3', 'b', 'd'), arrow('e4', 'c', 'd', 'Feeds')],
 };
 
+/** A; B and C under it; D and E under B; F under C, with a second arrow from B to F. */
+const MERGE = {
+  ...SAMPLE,
+  name: 'A merge',
+  rows: [
+    { id: 'r1', boxes: [box('a', 'A')] },
+    { id: 'r2', boxes: [box('b', 'B'), box('c', 'C')] },
+    { id: 'r3', boxes: [box('d', 'D'), box('e', 'E'), box('f', 'F')] },
+  ],
+  arrows: [
+    arrow('e1', 'a', 'b'),
+    arrow('e2', 'a', 'c'),
+    arrow('e3', 'b', 'd'),
+    arrow('e4', 'b', 'e'),
+    arrow('e5', 'c', 'f'),
+    arrow('e6', 'b', 'f'),
+  ],
+};
+
+/** A with B and C under it, X under B; Z beside A in the top row, with an arrow to X that came before B's. */
+const CROSS = {
+  ...SAMPLE,
+  name: 'A cross-link',
+  rows: [
+    { id: 'r1', boxes: [box('a', 'A'), box('z', 'Z')] },
+    { id: 'r2', boxes: [box('b', 'B'), box('c', 'C')] },
+    { id: 'r3', boxes: [box('x', 'X')] },
+  ],
+  arrows: [arrow('e1', 'a', 'b'), arrow('e2', 'a', 'c'), arrow('e3', 'z', 'x'), arrow('e4', 'b', 'x')],
+};
+
 /** Forty items: eight at level 1, each with four under it. */
 const FORTY = (() => {
   const tops = [];
@@ -238,6 +269,37 @@ const FORTY = (() => {
   same(await lines(), SIX_LINES, 'and changes nothing');
   check(await undo.isDisabled(), 'with nothing to undo');
 
+  /* ---- typing in one line while another is dragged ---- */
+  await startWithSample(page, WRITE_TAB, SIX);
+  const fieldOf = (text) => line(text).locator('textarea');
+  await fieldOf('B').tap();
+  await fieldOf('B').evaluate((el) => {
+    el.typedIn = true;
+  });
+  from = await center(grip('D'));
+  to = [from[0], await between('A', 'B')];
+  await touch('touchStart', [from]);
+  await slide(from, to);
+  await touch('touchEnd', []);
+  const upB = ['A', '  ↓D', '    ↓E', '  ↓B', '  ↓C', '  ↓F'];
+  same(await linesNow(upB), upB, 'D, dragged while B is typed in, goes before B');
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => document.activeElement?.typedIn === true), 'B’s field keeps the focus: the cursor does not go to D');
+  same(await page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id)), ['b'], 'and B stays the line worked on');
+  await page.keyboard.type('x');
+  same(await lines(), ['A', '  ↓D', '    ↓E', '  ↓Bx', '  ↓C', '  ↓F'], 'typing goes on in B');
+  // Typing in the item dragged, or under it: the cursor goes with it, into its line.
+  await startWithSample(page, WRITE_TAB, SIX);
+  await fieldOf('E').tap();
+  from = await center(grip('D'));
+  to = [from[0], await between('A', 'B')];
+  await touch('touchStart', [from]);
+  await slide(from, to);
+  await touch('touchEnd', []);
+  same(await linesNow(upB), upB, 'D, dragged while E under it is typed in, goes before B');
+  await page.waitForTimeout(200);
+  same(await page.evaluate(() => document.activeElement?.closest('.wl')?.dataset.id), 'd', 'and the cursor is in D’s line');
+
   /* ---- one level in after a collapsed item ---- */
   await startWithSample(page, WRITE_TAB, SIX);
   await page.getByRole('button', { name: 'Hide what is under “D”' }).tap();
@@ -255,6 +317,12 @@ const FORTY = (() => {
   /* ---- a drop that takes an arrow away ---- */
   await startWithSample(page, WRITE_TAB, ABCD);
   same(await lines(), ['A', '  ↓B', '    ↓D', '  ↓C'], 'a chart with an arrow from C to D');
+  /** The chart's terms, as saved (a moment after a change). */
+  const terms = async () => {
+    await page.waitForTimeout(450);
+    return page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')).textList ?? null);
+  };
+  const termsBefore = await terms();
   from = await center(grip('D'));
   await touch('touchStart', [from]);
   await slide(from, [from[0] - 30, from[1]]);
@@ -263,12 +331,59 @@ const FORTY = (() => {
   same(await linesNow(['A', '  ↓B', '  ↓D', '  ↓C']), ['A', '  ↓B', '  ↓D', '  ↓C'], 'D is at level 2, in the row of C');
   check(await until(() => !!document.querySelector('.toast')), 'a notice comes');
   same(await toast.locator('.toast-text').textContent(), '1 arrow went: C → D; they are now on the same level.', 'and says which arrow went');
+  check(((await terms()) ?? '').includes('Feeds'), 'its label stays as a term');
   await toast.getByRole('button', { name: 'Undo' }).tap();
   same(await linesNow(['A', '  ↓B', '    ↓D', '  ↓C']), ['A', '  ↓B', '    ↓D', '  ↓C'], 'Undo in the notice gives back the lines');
   check(
     await until(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')).arrows.some((a) => a.from === 'c' && a.to === 'd' && a.label === 'Feeds')),
     'and the arrow from C to D with its label',
   );
+  same(await terms(), termsBefore, 'and the terms are as before the move');
+
+  /* ---- with merging arrows, the drop line and its tag say where the item really lands ---- */
+  /**
+   * Drags the item `text` by touch to `to`, and drops it: the tag, the line the drop line was drawn under, and then where
+   * the item landed: the line before it, its level and the item it is under.
+   */
+  const dropAt = async (text, to) => {
+    const from = await center(grip(text));
+    await touch('touchStart', [from]);
+    await slide(from, to);
+    await until(() => !!document.querySelector('.wl-drop'));
+    const tag = await page.locator('.wl-drop-tag').textContent();
+    const under = await page.evaluate(() => {
+      const r = document.querySelector('.wl-drop').getBoundingClientRect();
+      const y = r.top + r.height / 2;
+      const above = [...document.querySelectorAll('.write .wl')].filter((l) => l.getBoundingClientRect().bottom <= y + 2);
+      return above[above.length - 1]?.querySelector('textarea').value ?? null;
+    });
+    await touch('touchEnd', []);
+    await page.waitForTimeout(300);
+    const landed = await page.evaluate((text) => {
+      const ls = [...document.querySelectorAll('.write .wl')].map((l) => [Number(l.dataset.depth), l.querySelector('textarea').value]);
+      const k = ls.findIndex(([, t]) => t === text);
+      const parent = ls.slice(0, k).reverse().find(([d]) => d === ls[k][0] - 1);
+      return { after: ls[k - 1]?.[1] ?? null, tag: `Level ${ls[k][0] + 1} · ${parent ? `under “${parent[1]}”` : 'top level'}` };
+    }, text);
+    return { tag, under, landed };
+  };
+  await startWithSample(page, WRITE_TAB, MERGE);
+  same(await lines(), ['A', '  ↓B', '    ↓D', '    ↓E', '  ↓C', '    ↓F'], 'a chart where F has arrows from C and from B');
+  let drop = await dropAt('D', [(await center(grip('D')))[0], await between('C', 'F')]);
+  same(
+    await lines(),
+    ['A', '  ↓B', '    ↓E', '  ↓C', '    ↓F', '    ↓D'],
+    'D dragged to the first place under C lands after F: its row keeps F with B’s boxes',
+  );
+  same(drop.tag, drop.landed.tag, `the tag said where it went (${drop.tag})`);
+  same(drop.under, drop.landed.after, `and the drop line was drawn under the line it follows (${drop.landed.after})`);
+  await startWithSample(page, WRITE_TAB, CROSS);
+  same(await lines(), ['A', '  ↓B', '    ↓X', '  ↓C', 'Z'], 'a chart where Z has an arrow to X, under B');
+  from = await center(grip('X'));
+  drop = await dropAt('X', [from[0] - 30, from[1]]);
+  same(await lines(), ['A', '  ↓B', '  ↓C', 'Z', '  ↓X'], 'X dragged a level out goes under Z: its arrow from Z came first');
+  same(drop.tag, drop.landed.tag, `the tag said where it went (${drop.tag})`);
+  same(drop.under, drop.landed.after, `and the drop line was drawn under the line it follows (${drop.landed.after})`);
 
   /* ---- a long list ---- */
   await startWithSample(page, WRITE_TAB, FORTY);

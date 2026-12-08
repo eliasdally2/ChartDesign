@@ -26,7 +26,7 @@ import { SideChartOpener } from '../arrowParts';
 import { boxCaption, Icon, type Linking, type Selection } from '../controls';
 import type { Apply } from '../history';
 import { BoxLook, JoinLook } from '../Look';
-import type { DropTarget, ShownLine } from './drop';
+import { dropLine, type DropTarget, type ShownLine } from './drop';
 import { blockEnd, levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
 import { ItemPanel } from './ItemPanel';
 import { useDrag } from './useDrag';
@@ -36,6 +36,7 @@ export interface WriteProps {
   chart: Chart;
   apply: Apply;
   selection: Selection;
+  /** Selects something; never the other end of the arrow being drawn, which only `onLinkTo` is. */
   select: (s: Selection) => void;
   /** Box whose text field should take the focus (it was just made, or moved). */
   focusBox: string | null;
@@ -163,7 +164,28 @@ export function WritePanel(p: WriteProps) {
     }
   };
 
-  const typingHere = () => !!document.activeElement?.matches?.('.wl-text');
+  /** The text field of a line that has the focus, with that line's item. */
+  const typingIn = (): { el: HTMLTextAreaElement; id: string } | undefined => {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLTextAreaElement) || !el.matches('.wl-text')) return undefined;
+    const id = el.closest<HTMLElement>('.wl')?.dataset.id;
+    return id ? { el, id } : undefined;
+  };
+  /** Whether `other` is the item `id` or one of the items under it. */
+  const holds = (id: string, other: string) => {
+    const i = at.get(id) ?? -1;
+    const j = at.get(other) ?? -1;
+    return i >= 0 && j >= i && j <= i + (under.get(id) ?? 0);
+  };
+  /** A field to give the focus back to once a change is drawn, if moving the lines took it away: its cursor where it was. */
+  const back = useRef<{ el: HTMLTextAreaElement; from: number; to: number } | null>(null);
+  useLayoutEffect(() => {
+    const b = back.current;
+    back.current = null;
+    if (!b || !b.el.isConnected || document.activeElement === b.el) return;
+    b.el.focus({ preventScroll: true });
+    b.el.setSelectionRange(b.from, b.to);
+  });
   /** The items typed in since their text was last read: only what was typed is read for arrows, labels and new items. */
   const typed = useRef(new Set<string>());
   const commit = (c: Chart, id: string) => (typed.current.delete(id) ? commitTyped(c, id) : { chart: c, boxId: id });
@@ -179,15 +201,22 @@ export function WritePanel(p: WriteProps) {
     if (text) p.onNotice?.(text);
   };
   /**
-   * A change to an item that may move its line: the field being typed in keeps
-   * the focus, and arrows that went are told (unless `quiet`).
+   * A change to an item that may move its line, with the items under it. The items above it open in the same step, so
+   * its line never leaves the list. The field being typed in keeps the focus: one in the item's block gives it to the
+   * item's own line; one on another line keeps it. Arrows that went are told (unless `quiet`).
    */
   const act = (id: string, fn: (c: Chart) => Chart, quiet = false) => {
     const next = fn(chart);
     if (next === chart) return;
-    const typing = typingHere();
+    const typing = typingIn();
+    const open = openAbove(outline(next), p.folded, id);
+    if (open !== p.folded) {
+      p.setFolded(open);
+      p.setLevel(null);
+    }
     apply(() => next);
-    if (typing) setFocusBox(id);
+    if (typing && holds(id, typing.id)) setFocusBox(id);
+    else if (typing) back.current = { el: typing.el, from: typing.el.selectionStart, to: typing.el.selectionEnd };
     if (!quiet) tell(chart, next);
   };
   const level = (id: string, dir: -1 | 1) => act(id, (c) => (dir > 0 ? indentItem(c, id) : outdentItem(c, id)));
@@ -195,7 +224,7 @@ export function WritePanel(p: WriteProps) {
     const i = shown.indexOf(it);
     if (i < 0 || items.length <= 1) return;
     const to = shown[i - 1] ?? shown[i + 1];
-    const typing = typingHere();
+    const typing = !!typingIn();
     const next = removeItem(chart, it.box.id);
     apply(() => next);
     select({ type: 'box', id: to.box.id });
@@ -249,19 +278,16 @@ export function WritePanel(p: WriteProps) {
       return r ? [{ id, depth: it.depth, top: r.top - y0, bottom: r.bottom - y0, folded: p.folded.has(id), end: blockEnd(items, id) }] : [];
     });
   };
-  /** A dragged item let go: it moves there with everything under it, in one step, and its line is selected. */
+  /**
+   * A dragged item let go: it moves there with everything under it, in one step (a collapsed item it goes under opens),
+   * and its line is selected; unless another line is being typed in, which stays the one worked on.
+   */
   const drop = (id: string, t: DropTarget) => {
     const next = dropItem(chart, id, { after: t.after, depth: t.depth });
     if (next === chart) return;
-    // Its last sub-item now: a collapsed item opens to show it.
-    if (t.opens && p.folded.has(t.opens)) {
-      const open = new Set(p.folded);
-      open.delete(t.opens);
-      p.setFolded(open);
-      p.setLevel(null);
-    }
+    const typing = typingIn();
     act(id, () => next);
-    select({ type: 'box', id });
+    if (!typing || holds(id, typing.id)) select({ type: 'box', id });
   };
   const { start, drag } = useDrag({ lines: measure, scroller, onDrop: drop });
   /** The lines a drag of the grip at `j` moves: it and those shown under it. */
@@ -273,7 +299,12 @@ export function WritePanel(p: WriteProps) {
   const dragAt = drag ? shown.findIndex((it) => it.box.id === drag.id) : -1;
   const dragged = dragAt >= 0 ? blockAt(dragAt) : null;
   const dragUnder = drag ? (under.get(drag.id) ?? 0) : 0;
-  const dropParent = drag?.target.parent;
+  /** The drop line and its tag, from where the item will really land: worked out again only when the gap or level changes. */
+  const aim = drag?.target;
+  const landing = useMemo(
+    () => (drag && dragged ? dropLine(chart, drag.id, drag.target, measure(), dragged) : null),
+    [chart, drag?.id, aim?.gap, aim?.depth, aim?.after, aim?.still], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   /** While an arrow is drawn: whether each other box can be its other end. */
   const targets = useMemo(() => {
@@ -385,6 +416,8 @@ export function WritePanel(p: WriteProps) {
                         select={select}
                         it={it}
                         open={panel}
+                        // Its label's field takes the focus once: a row drawn anew (Points moves it) does not take it again.
+                        onLabelShown={() => setPanel((o) => (o?.label ? { id: o.id } : o))}
                         onClose={() => setPanel(null)}
                         change={(fn) => act(id, fn)}
                         onCreated={(res) => {
@@ -415,11 +448,11 @@ export function WritePanel(p: WriteProps) {
               );
             })}
           </div>
-          {drag && (
-            <div className="wl-drop" style={{ top: drag.target.y, '--d': drag.target.depth } as CSSProperties}>
+          {drag && landing && (
+            <div className="wl-drop" style={{ top: landing.y, '--d': landing.depth } as CSSProperties}>
               <span className="wl-drop-tag">
-                {`Level ${drag.target.depth + 1} · ${
-                  dropParent ? `under “${boxCaption(items[at.get(dropParent) ?? -1]?.box, 30)}”` : 'top level'
+                {`Level ${landing.depth + 1} · ${
+                  landing.parent ? `under “${boxCaption(items[at.get(landing.parent) ?? -1]?.box, 30)}”` : 'top level'
                 }`}
               </span>
             </div>

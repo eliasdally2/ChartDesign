@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { setKeepCase } from '../../model/capitals';
 import { updateBoxText } from '../../model/ops';
-import { canIndent, canOutdent, canPointToBox, commitTyped, pointToBox, type OutlineItem } from '../../model/outline';
+import { canIndent, canOutdent, commitTyped, pointToBox, type OutlineItem } from '../../model/outline';
 import { isSampleText } from '../../model/presets';
 import { joinSameText } from '../../model/terms';
 import { arrowColor, type Arrow, type Chart } from '../../model/types';
@@ -10,7 +10,7 @@ import { CapsHint, useCapsField } from '../CapsHint';
 import { boxCaption, Icon, type Selection } from '../controls';
 import type { Apply } from '../history';
 import { TermSuggest, useTyping } from '../TermSuggest';
-import { boxChoices } from './choices';
+import { pointChoices } from './choices';
 import { arrowSign, levelLook } from './fold';
 
 /** While an arrow is being drawn: the box it is drawn from (or to), or whether this box can be its other end. */
@@ -90,9 +90,7 @@ export function WriteLine(p: LineProps) {
   const boxes = useMemo(
     () =>
       it.parent && typing.typing
-        ? boxChoices(chart, it.box.text, it.parent, 'out')
-            .filter((b) => canPointToBox(chart, id, b.box.id))
-            .map((b) => ({ box: b.box, note: 'in the chart · draws an arrow to it' }))
+        ? pointChoices(chart, id, it.parent, it.box.text).map((box) => ({ box, note: 'in the chart · draws an arrow to it' }))
         : [],
     [chart, it.parent, it.box.text, id, typing.typing],
   );

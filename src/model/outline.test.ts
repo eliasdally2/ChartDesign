@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { parseNL } from './nl';
-import { addArrow, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxText } from './ops';
+import { addArrow, addSideBox, addUpArrow, emptyChart, sampleChart, updateArrow, updateBoxStyle, updateBoxText } from './ops';
 import { addSideChart } from './sideChart';
 import { randomFull, rng } from '../test/randomCharts';
 import {
@@ -1021,6 +1021,28 @@ describe('removeBranch and pointToBox', () => {
     const x = mk([['A', 'E'], ['B', 'C'], ['D']], [['A', 'B'], ['A', 'C'], ['B', 'D']]);
     const next = pointToBox(x, 'D', 'E');
     expect(next.arrows.some((a) => a.from === 'E' && a.to === 'B' && a.up === true)).toBe(true);
+  });
+
+  it('pointToBox is offered only where nothing but the line’s box and its own arrow would go', () => {
+    // A with B and C under it, D under B; X in D's row. C is the line being typed.
+    const x = mk([['A'], ['B', 'C'], ['D', 'X']], [['A', 'B'], ['A', 'C'], ['B', 'D']]);
+    expect(canPointToBox(x, 'C', 'X')).toBe(true);
+    const typed = addItemAfter(x, 'C', 'X');
+    expect(canPointToBox(typed.chart, typed.boxId, 'X')).toBe(true);
+    const lose: [string, Chart][] = [
+      ['another arrow out', addArrow(x, 'C', 'D')],
+      ['an arrow in from another box', addUpArrow(x, 'D', 'C')],
+      ['a note box on its arrow', addSideBox(x, 'A>C', 'Note').chart],
+      ['a flow chart beside its arrow', addSideChart(x, 'A>C').chart],
+      ['a look of its own', updateBoxStyle(x, 'C', { fill: '#fde68a' })],
+      ['a category', { ...x, rows: x.rows.map((r) => ({ ...r, boxes: r.boxes.map((b) => (b.id === 'C' ? { ...b, category: 'k1' } : b)) })) }],
+    ];
+    for (const [what, c] of lose) {
+      expect(canPointToBox(c, 'C', 'X'), what).toBe(false);
+      expect(pointToBox(c, 'C', 'X'), what).toBe(c);
+    }
+    // A look put back to the chart's is none.
+    expect(canPointToBox(updateBoxStyle(x, 'C', { fill: undefined }), 'C', 'X')).toBe(true);
   });
 
   it('pointToBox does nothing where it cannot', () => {

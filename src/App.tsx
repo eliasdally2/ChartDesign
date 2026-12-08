@@ -695,7 +695,8 @@ export default function App() {
               chart={chart}
               apply={apply}
               selection={selection}
-              select={select}
+              // Write's own selections are never the other end of an arrow being drawn: its pick buttons call linkTo.
+              select={setSelection}
               focusBox={focusBox}
               setFocusBox={setFocusBox}
               linking={linking}

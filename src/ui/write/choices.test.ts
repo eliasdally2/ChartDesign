@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalize } from '../../model/graph';
 import { emptyChart } from '../../model/ops';
 import type { Chart } from '../../model/types';
-import { boxChoices } from './choices';
+import { boxChoices, pointChoices } from './choices';
 
 function mk(rows: string[][], arrows: [string, string][] = []): Chart {
   return normalize({
@@ -30,5 +30,23 @@ describe('boxChoices', () => {
     expect(boxChoices(c, 'x', 'Y', 'out')).toHaveLength(6);
     expect(boxChoices(c, 'x', 'Y', 'out', 3)).toHaveLength(3);
     expect(boxChoices(c, '  ', 'Y', 'out')).toEqual([]);
+  });
+});
+
+describe('pointChoices', () => {
+  // P with Glu (the line being typed) and Glucose 1 to 6 under it; Glucose 7 a row lower, under Glucose 1.
+  const glu = ['Glucose 1', 'Glucose 2', 'Glucose 3', 'Glucose 4', 'Glucose 5', 'Glucose 6'];
+  const arrows: [string, string][] = [['P', 'Glu'], ...glu.map((g): [string, string] => ['P', g]), ['Glucose 1', 'Glucose 7']];
+  const c = mk([['P'], ['Glu', ...glu], ['Glucose 7']], arrows);
+
+  it('offers a box past six matching ones that cannot be chosen', () => {
+    expect(pointChoices(c, 'Glu', 'P', 'Glu').map((b) => b.id)).toEqual(['Glucose 7']);
+  });
+
+  it('never offers the line’s own box, and at most six', () => {
+    const more = Array.from({ length: 8 }, (_, i) => `Glucose ${i + 10}`);
+    const d = mk([['P'], ['Glu', 'X'], more], [['P', 'Glu'], ['P', 'X'], ...more.map((g): [string, string] => ['X', g])]);
+    const got = pointChoices(d, 'Glu', 'P', 'Glu').map((b) => b.id);
+    expect(got).toEqual(more.slice(0, 6));
   });
 });

@@ -240,12 +240,15 @@ const TIPS = [
   await startWithSample(page, WRITE_TAB, ABCD);
   same(await lines(page), ['A', '  ↓B', '    ↓D', '  ↓C'], 'a chart of four boxes');
   same(await alsoTo(page), ['→ also to D Feeds'], 'the other arrow out of C is shown under it, with its label');
+  await page.waitForTimeout(450);
+  const termsBefore = (await stored(page)).textList;
   await field(page, 'D').tap();
   await page.getByRole('button', { name: 'One level out' }).tap();
   same(await lines(page), ['A', '  ↓B', '  ↓D', '  ↓C'], '← takes D out to level 2');
   await page.waitForTimeout(450);
   let c = await stored(page);
   check(c.rows.findIndex((r) => r.boxes.some((b) => b.id === 'd')) === c.rows.findIndex((r) => r.boxes.some((b) => b.id === 'c')), 'in the row of C');
+  check((c.textList ?? '').includes('Feeds'), 'the label of the arrow that went stays as a term');
   const toast = page.locator('.toast');
   same(await toast.locator('.toast-text').textContent(), '1 arrow went: C → D; they are now on the same level.', 'a notice says which arrow went');
   await page.screenshot({ path: path.join(OUT, 'write-notice.png') });
@@ -256,6 +259,7 @@ const TIPS = [
   c = await stored(page);
   const feeds = c.arrows.find((a) => a.from === 'c' && a.to === 'd');
   check(!!feeds && feeds.label === 'Feeds', 'the chart has the arrow and its label again');
+  same(c.textList, termsBefore, 'and its terms are as before the move');
   check((await toast.count()) === 0, 'and the notice is gone');
   await field(page, 'D').tap();
   await page.getByRole('button', { name: 'One level out' }).tap();
@@ -300,10 +304,17 @@ const TIPS = [
   await hide('B').tap();
   same(await lines(page), ['A', '  ↓B', '  ↓C'], 'B hidden again');
   await field(page, 'C').tap();
+  await field(page, 'C').evaluate((el) => {
+    el.typedIn = true;
+  });
   await page.getByRole('button', { name: 'One level in' }).tap();
   await page.waitForTimeout(300);
   same(await lines(page), ['A', '  ↓B', '    ↓D', '    ↓C'], '→ under a collapsed item opens it, with the line shown under it');
   check((await hide('B').count()) === 1, 'and its triangle is open');
+  check(
+    await page.evaluate(() => document.activeElement?.typedIn === true),
+    'the field typed in keeps the focus: the same field, never taken off the page (the iPad keeps its keyboard)',
+  );
   await page.getByRole('tab', { name: 'Terms' }).tap();
   await page.getByRole('tab', { name: 'Write' }).tap();
   await hide('B').tap();
@@ -525,6 +536,32 @@ const TIPS = [
     await page.evaluate(() => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.value]),
     ['Label of the arrow from “Pancreatic β-cells release insulin”', 'GLUT4 translocation'],
     'with that label’s field ready to type in',
+  );
+  // On a touch screen a field is 16 px or more, so iOS does not zoom in on it as it takes the focus.
+  same(
+    await page.evaluate(() => {
+      const size = (el) => parseFloat(getComputedStyle(el).fontSize);
+      return {
+        touch: matchMedia('(pointer: coarse)').matches,
+        label: size(document.activeElement) >= 16,
+        level3: size(document.querySelector('.write textarea[aria-label^="Item Glucose uptake"]')) >= 16,
+        level1: size(document.querySelector('.write textarea[aria-label^="Item High blood glucose"]')),
+      };
+    }),
+    { touch: true, label: true, level3: true, level1: 17 },
+    'on a touch screen the label’s field and a level-3 line’s are 16 px or more; level 1 keeps 17',
+  );
+  // Points turns the arrow round: its row goes from Arrows into to Arrows out, drawn anew there.
+  await panel.getByRole('button', { name: 'More for the arrow from “Pancreatic β-cells release insulin”' }).tap();
+  await page.evaluate(() => document.activeElement?.blur());
+  await panel.getByRole('radio', { name: /^Away from/ }).tap();
+  check(
+    (await ends('out')).includes('→ Pancreatic β-cells release insulin'),
+    'Points → Away from moves the labelled arrow to Arrows out',
+  );
+  check(
+    !/^Label of the arrow/.test((await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) ?? ''),
+    'and its Label field does not take the focus again: it did once, when the label was tapped',
   );
   await panel.getByRole('button', { name: 'Done' }).tap();
   check((await panel.count()) === 0, 'Done closes the panel');
@@ -848,6 +885,38 @@ const TIPS = [
   check(await delOnly.isDisabled(), 'the chart’s only box cannot be deleted');
   same(await delOnly.locator('.ip-why').textContent(), 'It is the only box in the chart', 'and says so in words');
   check(await delOnly.locator('.ip-why').isVisible(), 'shown');
+
+  /* ---- while the other end of an arrow is picked, Write's own selections are not the pick ---- */
+  await startWithSample(page, WRITE_TAB);
+  await page.waitForTimeout(450);
+  const arrowsAtStart = (await stored(page)).arrows.map((a) => a.id);
+  const banner = page.locator('.write-banner');
+  const pickTo = async (text) => {
+    await opener(text).tap();
+    await panel.getByRole('button', { name: '+ Arrow to another box' }).tap();
+    await panel.getByRole('button', { name: 'Pick on the chart' }).tap();
+  };
+  await pickTo('Pancreatic');
+  check((await banner.count()) === 1, 'picking where an arrow from a level-2 item goes');
+  await level('Level 1').tap();
+  same(await lines(page), ['High blood glucose'], 'Show: Level 1 meanwhile hides its line, and selects the line above');
+  await page.waitForTimeout(450);
+  same((await stored(page)).arrows.map((a) => a.id), arrowsAtStart, 'that line is not taken as the pick: no arrow is drawn to it');
+  check((await banner.count()) === 1, 'and the picking goes on');
+  if (await banner.count()) await banner.getByRole('button', { name: 'Cancel' }).tap();
+  await startWithSample(page, WRITE_TAB);
+  await pickTo('Blood glucose falls');
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  await panel.getByRole('button', { name: 'Delete “Blood glucose falls”' }).tap();
+  await page.waitForTimeout(450);
+  c = await stored(page);
+  check(!c.rows.some((r) => r.boxes.some((b) => b.id === 'n5')), 'Delete in the panel left open while picking deletes the item');
+  same(
+    c.arrows.map((a) => a.id),
+    arrowsAtStart.filter((id) => id !== 'e4' && id !== 'e5'),
+    'and the line selected after it is not taken as the pick: no arrow is added',
+  );
+  check((await banner.count()) === 0, 'the picking ends with the item it was from');
 
   /* ---- All settings on the chart's toolbar ---- */
   await startWithSample(page, WRITE_TAB);

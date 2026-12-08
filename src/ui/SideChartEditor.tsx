@@ -3,7 +3,6 @@
  * bound to that flow chart, and the arrows from its boxes into the main chart.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isSideBox } from '../model/ops';
 import { addLink, canArrow } from '../model/outline';
 import { addSideLink, removeSideLink, setSideLinkKind, sideChartView, withSideChartView } from '../model/sideChart';
 import { arrowColor, type Arrow, type ArrowKind, type Box, type Chart } from '../model/types';
@@ -97,15 +96,6 @@ export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo, on
     }
   }, [tap, linking, linkTo]);
 
-  const select = useCallback(
-    (s: Selection) => {
-      const v = viewRef.current;
-      if (linking && s?.type === 'box' && v && !isSideBox(v, s.id)) linkTo(s.id);
-      else setSelection(s);
-    },
-    [linking, linkTo],
-  );
-
   if (!view) return null;
   const arrow = chart.arrows.find((a) => a.id === arrowId)!;
   return (
@@ -113,7 +103,8 @@ export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo, on
       chart={view}
       apply={subApply}
       selection={selection}
-      select={select}
+      // Its list's own selections are never the other end of an arrow being drawn: its pick buttons call linkTo.
+      select={setSelection}
       focusBox={focusBox}
       setFocusBox={setFocusBox}
       linking={linking}

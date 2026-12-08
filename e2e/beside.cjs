@@ -214,6 +214,17 @@ const open = async (page, rows, arrows) => {
   await toast.getByRole('button', { name: 'Undo' }).click();
   same(await list(page), ['Antihistamine', '  Sedation', 'Drowsiness'], 'and its Undo gives them back');
   check((await sideChartOf(page)).arrows.length === 2, 'with both arrows');
+  // While picking, a line its list selects for itself is not the pick: Show: Level 1 hides Sedation and selects Antihistamine.
+  const sedation = page.getByRole('button', { name: 'Arrows and settings of “Sedation”' });
+  if ((await sedation.getAttribute('aria-expanded')) !== 'true') await sedation.click();
+  await panel.getByRole('button', { name: '+ Arrow to another box' }).click();
+  await panel.getByRole('button', { name: 'Pick on the chart' }).click();
+  await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Level 1' }).click();
+  same(await list(page), ['Antihistamine', 'Drowsiness'], 'Show: Level 1 while picking hides Sedation');
+  check(
+    (await sideChartOf(page)).arrows.length === 2 && (await page.locator('.write-banner').count()) === 1,
+    'and draws no arrow to the line it selects instead: the picking goes on',
+  );
 
   check(errors.length === 0, errors.length ? `console errors: ${errors.join(' | ')}` : 'no errors in the console');
   await browser.close();
