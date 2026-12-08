@@ -230,7 +230,7 @@ Changes:
   - `addAboveItem(input: Chart, id: string, text?: string, via?: string): { chart: Chart; boxId: string }`
   - `canAddStep(chart: Chart, arrowId: string): boolean` (a shown, down, not sideways arrow between neighbouring rows)
   - `addStepOnArrow(input: Chart, arrowId: string, text?: string): { chart: Chart; boxId: string }` = `addAboveItem(input, arrow.to, text, arrowId)`
-  - `moveUnder(input: Chart, id: string, parentId: string): Chart` = `moveSubtree(c, id, { parent: parentId, row: parentRow + 1, link: true })` (Stage 3 uses it)
+  - `moveUnder(input: Chart, id: string, parentId: string): Chart` = `moveSubtree(c, id, { parent: parentId, row: parentRow + 1, link: true })` (Stage 3's change request uses it)
 
 **`addAboveItem` (the box X, in row r):**
 1. The arrow through the new box N: `via`, else X's own arrow when X hangs from its parent. N takes X's place in row r.
@@ -290,21 +290,20 @@ Placement: above the selection's rect (box, or the arrow's points' bounds), abov
 
 ## Stage 3: the Ask AI box
 
-### Task 14: Notes that add to a chart
+### Task 14: Notes rebuild the chart from the chart and the notes
 
 **Files:**
-- Create: `src/ai/merge.ts`, `src/ai/merge.test.ts`
-- Modify: `src/ai/prepare.ts` (`applyPrepared` keeps `terms` and `textList`; on a chart with boxes it calls `mergeExtraction`)
+- Modify: `src/ai/prompt.ts` (`DRAFT_PROMPT`, `CHECK_PROMPT`, `draftMessage`, `checkMessage`), `src/ai/client.ts` (`ExtractOptions.current?: string`), `src/ai/prepare.ts` (`prepareSource`, `applyPrepared`)
+- Test: `src/ai/prepare.test.ts`, `src/ai/ai.test.ts` (prompt and message tests live there)
 
 **Interfaces:**
-- Consumes: `addChildItem`, `addItemAfter`, `addLink`, `addAboveItem`, `addBoxToRow`, `addArrow`, `setOwnArrow`, `updateArrow`, `mergeTermInfo`, `boxKey`.
-- Produces: `mergeExtraction(chart: Chart, ex: Extraction, terms: ExtractedTerm[]): { chart: Chart; added: { boxes: number; arrows: number }; skipped: string[] }`.
+- Produces: `ExtractOptions.current?: string` (the current chart as its lines); `draftMessage(paragraph: string, terms: KnownTerm[], current?: string)` and the check's message take it too; `prepareSource(chart)` returns `{ from: 'notes', text, current }` with `current = chartToNL(chart).nl.text` when the chart has boxes; `applyPrepared(chart, answer)` keeps `textList`, `terms`, `keepCase`, `categories`, `notes` and settings.
 
-Merge, connection by connection in `orderedConnections(ex)` order, boxes found by `boxKey` among the chart's boxes (including ones added so far): both there → `addLink` unless an arrow joins them either way (same row: `skipped` gets `“A → B”: same row`); cause there, effect new → `addChildItem(cause)`; effect there, cause new → a new box in the row above the effect (`addBoxToRow(row − 1)` + `addArrow`), or `addAboveItem(chart, effectId, causeText)` when the effect is in the top row; neither → a new top item (`addItemAfter` the last top item) and its child. Then type and label on the new arrow. Boxes with no connection that are new → new top items. Meanings fill in with `mergeTermInfo`. Nothing already in the chart changes text, row or order. On a blank chart, `applyPrepared` uses `applyExtraction(…, 'replace', …)` as today but keeps `textList`, `terms` and `keepCase`.
+The user's ruling (2026-12-08): asking with notes recreates the whole chart from the current chart and the notes; boxes may move. Both prompts get one paragraph: when a current chart is given, the answer must keep every box and arrow it shows, in its words, unless the notes say otherwise, and add what the notes add. The answer replaces the chart through `applyExtraction(…, 'replace', terms)` as today; the old terms stay (only a new chart drops them), the answer's meanings fill in where the chart has none (`mergeTermInfo`), and a box with the same text as before keeps its look, category and kept-as-typed choice.
 
-- [ ] **Step 1: Write the failing tests:** a chart built with list ops plus an answer that shares two boxes: every old box keeps id, text, row and position; every old arrow is unchanged; new boxes and arrows are there; **applying the same answer twice adds nothing the second time**; a connection between two boxes in one row is in `skipped`; the old `textList` and term meanings stay; the effect-in-top-row case puts the cause above it; a blank chart still gets the answer's title as its name.
-- [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `npx vitest run` → PASS (update `prepare.test.ts` where it pinned the old replacing of terms; say so in the commit message).
-- [ ] **Step 5:** Commit `AI: notes add to a chart and keep its terms`.
+- [ ] **Step 1: Write the failing tests:** `prepareSource` on a chart with boxes and notes carries `current` with the chart's lines; on a blank chart `current` is undefined; `draftMessage(p, [], current)` contains the current lines marked off, and without `current` it is as today; `DRAFT_PROMPT` and `CHECK_PROMPT` say to keep the current chart's boxes and arrows; `applyPrepared` on a chart with a `textList`, term meanings, `keepCase` and a box in a category, given an answer that has that box's text: the `textList`, meanings and `keepCase` stay, the box keeps its category and look, and the chart takes the answer's boxes and arrows; a blank chart still gets the answer's title as its name.
+- [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `npx vitest run` → PASS (update `prepare.test.ts` where it pinned the old dropping of terms; say so in the commit message).
+- [ ] **Step 5:** Commit `AI: notes rebuild the chart from the chart and the notes, terms kept`.
 
 ### Task 15: A change request
 
@@ -333,10 +332,10 @@ Merge, connection by connection in `orderedConnections(ex)` order, boxes found b
 - Modify: `src/ui/PreviewPanel.tsx`, `src/ui/ListPanel.tsx`, `src/styles.css`
 
 **Interfaces:**
-- Produces: `interface Marks { boxes: string[]; arrows: string[] }`; `diffMarks(before: Chart, after: Chart): Marks` (boxes that are new or whose text or category changed; arrows that are new or whose ends, type, label or direction changed); `describeMarks(before: Chart, after: Chart): string` (`'Added 4 boxes, changed 1 arrow'`, `'No change'`).
+- Produces: `interface Marks { boxes: string[]; arrows: string[] }`; `diffMarks(before: Chart, after: Chart): Marks` (judged by text, since a rebuilt chart has new ids: the boxes of `after` whose `boxKey` `before` did not have, or whose category changed; the arrows of `after` whose pair of box texts `before` did not have, or whose type, label or direction changed); `describeMarks(before: Chart, after: Chart): string` (`'Added 4 boxes, changed 1 arrow'`, `'No change'`).
 - PreviewPanel and ListPanel take `marks?: Marks`: a coloured outline (class `ai-mark`) round each marked box and along each marked arrow; a marked list row gets class `marked`.
 
-- [ ] **Step 1: Write the failing tests** for `diffMarks` and `describeMarks` (added, changed, removed-only → `'Removed 1 box'`, nothing).
+- [ ] **Step 1: Write the failing tests** for `diffMarks` and `describeMarks` (added, changed, removed-only → `'Removed 1 box'`, nothing; a chart rebuilt with new ids but the same texts and arrows → no marks).
 - [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `npx vitest run` → PASS.
 - [ ] **Step 5:** Commit `AI: marks on what an answer changed`.
 
@@ -347,12 +346,12 @@ Merge, connection by connection in `orderedConnections(ex)` order, boxes found b
 - Modify: `src/App.tsx`, `src/ui/NotesBox.tsx` (its result details move into `AskBox`; then delete the file), `src/ui/usePrepare.ts` (folded into `useAsk`; delete), `e2e/prepare.cjs`, `e2e/picture.cjs`, `package.json` (`e2e:ask`)
 
 **Interfaces:**
-- Consumes: `applyPrepared`/`mergeExtraction`, `changeChart`/`applyChanges`, `diffMarks`/`describeMarks`, `usePicture`.
+- Consumes: `prepareSource`/`applyPrepared`, `changeChart`/`applyChanges`, `diffMarks`/`describeMarks`, `usePicture`.
 - Produces: `useAsk({ chart, apply, apiKey, onNoKey }): { run: AskRun; askNotes(): void; askChange(text: string): void; stop(): void; keep(): void; dismiss(): void }` where `AskRun` is idle / running (`what: 'notes' | 'change'`) / done (`what`, `before`, `after`, `marks`, the notes' extraction details when `what` is notes) / failed.
 
 The box at the top of the list: the notes field (`chart.notes`, as today), **Ask**; under it a one-line field *Change the chart…* with **Change**; a picture button (opens the picture picker as *Chart from a picture* does today). After an answer: the bar *Added …* with **Keep** and **Undo** (Undo = `undo()` once, then clears), the marks shown while `chart === run.after`; any other change clears them (Keep too). The change field empties on Keep. The top bar's *Prepare* button and the ⋯ menu's *Chart from a picture…* go.
 
-`e2e/ask.cjs` (mocked `api.openai.com` as `e2e/prepare.cjs` does): notes on a blank chart → the chart is built; edit a box, add a sentence to the notes, Ask → the edited box is unchanged and the new boxes are marked; Undo → the chart before the second Ask; a change *make cortisol inhibit CRH* → the arrow turns ⊖ and is marked; Keep → no marks; the picture button opens a file chooser.
+`e2e/ask.cjs` (mocked `api.openai.com` as `e2e/prepare.cjs` does): notes on a blank chart → the chart is built; edit a box, add a sentence to the notes, Ask → the request carries the chart's lines with the edited box, the chart is rebuilt from the answer and the new boxes are marked; Undo → the chart before the second Ask; a change *make cortisol inhibit CRH* → the arrow turns ⊖ and is marked; Keep → no marks; the picture button opens a file chooser.
 - [ ] **Step 1:** Write `e2e/ask.cjs` and update prepare/picture scripts. Run → FAIL.
 - [ ] **Step 2:** Implement. **Step 3:** tsc, suite, every e2e script → pass.
 - [ ] **Step 4:** Commit `Ask AI: one box for notes, a change, or a picture`.
