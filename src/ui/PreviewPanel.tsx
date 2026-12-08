@@ -4,6 +4,7 @@ import { FONT_STACK, LINE_HEIGHT } from '../layout/text';
 import { setKeepCase } from '../model/capitals';
 import { findBox, updateArrow, updateBoxText } from '../model/ops';
 import { addAboveItem, addBesideItem, addChildItem, addStepOnArrow, canAddStep, commitTyped } from '../model/outline';
+import type { Marks } from '../model/marks';
 import type { BoxStyle, Chart } from '../model/types';
 import { buildScene, type Prim } from '../render/scene';
 import { CapsHint, useCapsField } from './CapsHint';
@@ -31,6 +32,8 @@ interface Props {
   onMore: (boxId: string) => void;
   /** The list waits for a tap on the box an arrow goes to: the chart shows no tools, so none covers a box. */
   picking?: boolean;
+  /** What the AI's last answer changed: outlined on the chart. */
+  marks?: Marks;
 }
 
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -44,7 +47,7 @@ function renderPrim(p: Prim, key: number): ReactNode {
 /** Two taps (or clicks) on the same thing within this many ms count as a double tap. */
 const DOUBLE_TAP_MS = 450;
 
-export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside, onMore, picking }: Props) {
+export function PreviewPanel({ chart, layout, apply, selection, select, editing, setEditing, editorHidden, onToggleEditor, besideOpen, onBeside, onMore, picking, marks }: Props) {
   const scene = useMemo(() => buildScene(layout), [layout]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const holderRef = useRef<HTMLDivElement>(null);
@@ -259,6 +262,20 @@ export function PreviewPanel({ chart, layout, apply, selection, select, editing,
               {legend && (
                 <g className="legend" pointerEvents="none">
                   {legend.prims.map(renderPrim)}
+                </g>
+              )}
+              {marks && (
+                <g className="ai-marks" pointerEvents="none">
+                  {layout.arrows
+                    .filter((a) => marks.arrows.includes(a.id))
+                    .map((a) => (
+                      <polyline key={a.id} className="ai-mark" data-mark-arrow={a.id} points={a.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" />
+                    ))}
+                  {layout.boxes
+                    .filter((b) => marks.boxes.includes(b.id))
+                    .map((b) => (
+                      <rect key={b.id} className="ai-mark" data-mark-box={b.id} x={b.x - 5} y={b.y - 5} width={b.width + 10} height={b.height + 10} rx={11} fill="none" />
+                    ))}
                 </g>
               )}
               {(selArrow ?? selJoin) && (

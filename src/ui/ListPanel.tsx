@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { setKeepCase } from '../model/capitals';
 import { indexChart, joinOf } from '../model/graph';
+import type { Marks } from '../model/marks';
 import { boxKey } from '../model/nl';
 import { addSideBox, canMoveBox, removeArrow, removeBox, sideTree, updateArrow, updateBoxText } from '../model/ops';
 import {
@@ -50,8 +51,10 @@ interface Props {
   top?: ReactNode;
   /** Opens the flow chart beside an arrow, to edit it (with the box to type in first); absent where none can be made. */
   onSideChart?: (arrowId: string, boxId?: string) => void;
-  /** Goes up each time the chart's toolbar asks for the selected box's look (its More). */
+  /** Goes up each time the chart's toolbar asks for the selected box's look (its All settings). */
   lookRequest?: number;
+  /** What the AI's last answer changed: rows with those boxes or arrows are marked. */
+  marks?: Marks;
 }
 
 /** How an arrow card opens the flow chart beside its arrow. */
@@ -91,7 +94,8 @@ function rowLook(a: Arrow | undefined): { style?: CSSProperties; cls: string } {
  * settings, the field beside the text is its label, and the bar on top moves
  * the selected item between levels.
  */
-export function ListPanel({ chart, apply, selection, select, focusBox, setFocusBox, linking, setLinking, onLinkTo, top, onSideChart, lookRequest }: Props) {
+export function ListPanel({ chart, apply, selection, select, focusBox, setFocusBox, linking, setLinking, onLinkTo, top, onSideChart, lookRequest, marks }: Props) {
+  const marked = useMemo(() => new Set([...(marks?.boxes ?? []), ...(marks?.arrows ?? [])]), [marks]);
   const items = useMemo(() => outline(chart), [chart]);
   const dups = useMemo(() => new Set(duplicateTexts(chart).map((d) => d.key)), [chart]);
   const [look, setLook] = useState(false);
@@ -258,6 +262,7 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
                 linkSel={selected ? linkSel : undefined}
                 open={open}
                 dup={dups.has(boxKey(it.box.text))}
+                marked={marked}
                 focus={focusBox === id}
                 onFocused={() => setFocusBox(null)}
                 pick={targets ? (id === linking ? 'from' : (targets.get(id) ?? { ok: false })) : undefined}
@@ -477,6 +482,8 @@ interface RowProps {
   /** The arrow card of the item's own arrow is open. */
   open: boolean;
   dup: boolean;
+  /** Ids of the boxes and arrows the AI's last answer changed. */
+  marked: Set<string>;
   focus: boolean;
   /** The ids of the items typed in since their text was last read. */
   typed: Set<string>;
@@ -545,7 +552,9 @@ function ItemRow(p: RowProps) {
   return (
     <div className={`li${p.selected ? ' sel' : ''}`} role="listitem" ref={p.rowRef} style={{ '--d': it.depth } as CSSProperties}>
       <div
-        className={`li-row${look.cls}${p.pick === 'from' ? ' from' : ''}${picking && !canPick && p.pick !== 'from' ? ' off' : ''}`}
+        className={`li-row${look.cls}${p.pick === 'from' ? ' from' : ''}${picking && !canPick && p.pick !== 'from' ? ' off' : ''}${
+          p.marked.has(id) || (a && p.marked.has(a.id)) ? ' marked' : ''
+        }`}
         style={look.style}
         onClick={(e) => {
           if (e.target === e.currentTarget) selectMe();
@@ -729,7 +738,17 @@ function ItemRow(p: RowProps) {
       )}
       {p.open && <ArrowCard chart={chart} apply={apply} select={p.select} it={it} arrow={a} own onClose={p.onArrow} />}
       {it.links.map((l) => (
-        <LinkRow key={l.arrow.id} chart={chart} apply={apply} select={p.select} it={it} link={l} open={p.linkSel === l.arrow.id} picking={picking} />
+        <LinkRow
+          key={l.arrow.id}
+          chart={chart}
+          apply={apply}
+          select={p.select}
+          it={it}
+          link={l}
+          open={p.linkSel === l.arrow.id}
+          picking={picking}
+          marked={p.marked.has(l.arrow.id)}
+        />
       ))}
     </div>
   );
@@ -744,6 +763,7 @@ function LinkRow({
   link,
   open,
   picking,
+  marked,
 }: {
   chart: Chart;
   apply: Apply;
@@ -752,6 +772,7 @@ function LinkRow({
   link: OutlineLink;
   open: boolean;
   picking: boolean;
+  marked: boolean;
 }) {
   const a = link.arrow;
   const look = rowLook(a);
@@ -759,7 +780,7 @@ function LinkRow({
   const toggle = () => select(open ? { type: 'box', id: it.box.id } : { type: 'arrow', id: a.id });
   return (
     <>
-      <div className={`li-row link${look.cls}${open ? ' open' : ''}${picking ? ' off' : ''}`} style={look.style}>
+      <div className={`li-row link${look.cls}${open ? ' open' : ''}${picking ? ' off' : ''}${marked ? ' marked' : ''}`} style={look.style}>
         <button
           type="button"
           className={`li-arrow${open ? ' open' : ''}`}

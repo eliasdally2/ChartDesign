@@ -753,6 +753,18 @@ textarea.code {
   stroke-width: 2;
   stroke-dasharray: 5 3;
 }
+/* What the AI's last answer changed. */
+.ai-mark {
+  stroke: #f59e0b;
+  stroke-opacity: 0.55;
+  stroke-width: 6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.li-row.marked {
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+
 .sel-arrow {
   stroke: var(--accent);
   stroke-opacity: 0.35;
