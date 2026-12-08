@@ -78,6 +78,11 @@ describe('acceptAll', () => {
     expect(texts(acceptAll(c, new Set(), answers({ 'H1 receptor': 'H₁ receptor' })))).toEqual(['Glucagon release', 'H₁ receptor']);
   });
 
+  it('makes a notation change the list showed when the same text also has a writing change', () => {
+    const c = boxes('H1  receptor');
+    expect(texts(acceptAll(c, new Set(), answers({ 'H1  receptor': 'H₁  receptor' })))).toEqual(['H₁ receptor']);
+  });
+
   it('leaves what was skipped', () => {
     const c = boxes('H1 receptor', 'Glucagnon release');
     const skipped = new Set([notationSkipKey('H1 receptor')]);

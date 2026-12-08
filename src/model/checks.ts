@@ -113,12 +113,15 @@ export function acceptChanges(chart: Chart, changes: Change[]): Chart {
 /**
  * Makes every change offered, and then those offered for the texts as
  * changed (a second slip in a text a fix changed), a few rounds at most. The
+ * notation changes go first: their answers are for the texts as they are,
+ * while the writing check finds its slips again in the changed texts. The
  * chart itself when there is nothing to make.
  */
 export function acceptAll(chart: Chart, ignored: ReadonlySet<string>, notation: NotationAnswers): Chart {
   let next = chart;
   for (let round = 0; round < 8; round++) {
-    const made = acceptChanges(next, listChanges(next, ignored, notation));
+    const changes = listChanges(next, ignored, notation);
+    const made = acceptChanges(next, [...changes.filter((c) => c.source === 'notation'), ...changes.filter((c) => c.source !== 'notation')]);
     if (made === next) break;
     next = made;
   }

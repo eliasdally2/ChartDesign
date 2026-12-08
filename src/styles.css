@@ -1172,6 +1172,9 @@ code {
   align-items: center;
   margin-top: 8px;
 }
+.writing-actions button {
+  min-height: 44px;
+}
 button.link {
   border: none;
   background: none;

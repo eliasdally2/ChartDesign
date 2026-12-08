@@ -9,7 +9,7 @@
 import { boxKey } from './nl';
 import { LIST_LINE } from './textList';
 import type { Arrow, Box, Chart, Row, SideChart } from './types';
-import { ABBREVIATIONS, ELEMENTS, LOWER_START, MIXED_CASE, PROPER_NAMES, SMALL_WORDS } from './words';
+import { ABBREVIATIONS, DOSE_WORDS, ELEMENTS, LOWER_START, MIXED_CASE, PROPER_NAMES, SMALL_WORDS, UNITS } from './words';
 
 /** How chart texts are capitalized: every word but the small ones (Title Case), or only the first (sentence case). */
 export type CaseStyle = 'title' | 'sentence';
@@ -18,7 +18,30 @@ export type CaseStyle = 'title' | 'sentence';
 export function keepsSmallStart(word: string): boolean {
   const w = word.replace(/[.,;:]+$/, '');
   const after = [...w].slice(1).join('');
-  return /[\p{Lu}\p{N}]/u.test(after) || LOWER_START.has(w) || MIXED_CASE.has(w) || /^(?:e\.g|i\.e)$/.test(w);
+  return /[\p{Lu}\p{N}]/u.test(after) || LOWER_START.has(w) || MIXED_CASE.has(w) || /^\p{Ll}(?:\.\p{Ll})+$/u.test(w) || isRate(w);
+}
+
+/** A rate of units written small, such as "mg/kg" or "ml/kg/h". */
+const isRate = (w: string) => w.includes('/') && w.split('/').every((p) => UNITS.has(p));
+
+/** A word after the first that stays small as typed: a unit after a number, a rate of units or a dose word. */
+const keptSmall = (body: string, afterNumber: boolean) => (afterNumber && UNITS.has(body)) || DOSE_WORDS.has(body) || isRate(body);
+
+/**
+ * A unit, rate of units, dose word or dotted abbreviation (i.v.) that was
+ * given a capital (as Title Case did before it knew them), with its small
+ * letter back; null for any other word. One capital letter (2 L, 10 U/kg/h),
+ * capitals typed inside (IU) and element symbols after a number (Mg 0.8) stay.
+ */
+function smallAgain(body: string, afterNumber: boolean): string | null {
+  const was = body[0].toLowerCase() + body.slice(1);
+  if (was === body) return null;
+  if (/^\p{Lu}\.\p{Ll}/u.test(body)) return /^\p{Ll}(?:\.\p{Ll})+$/u.test(was) ? was : null;
+  if (!/^\p{Lu}\p{Ll}/u.test(body)) return null;
+  const lower = was.toLowerCase();
+  if (lower.includes('/')) return lower.split('/').every((p) => UNITS.has(p)) ? was : null;
+  if (ELEMENTS.has(body)) return null;
+  return DOSE_WORDS.has(was) || (afterNumber && UNITS.has(lower)) ? was : null;
 }
 
 /**
@@ -55,15 +78,25 @@ const upperFirst = (part: string) => (/^\p{Ll}/u.test(part) ? part[0].toUpperCas
 /** Whether a word ends a sentence: it ends in . ! or ? (before closing quotes or brackets) and is not an abbreviation. */
 function endsSentence(word: string): boolean {
   const m = /^(.*?)[.!?]+["'”’)\]]*$/su.exec(word);
-  return !!m && !!m[1] && !ABBREVIATIONS.has(m[1].replace(/^[^\p{L}\p{N}]+/u, '').toLowerCase());
+  const before = m?.[1].replace(/^[^\p{L}\p{N}]+/u, '');
+  // A short word with full stops inside (i.v., s.c., q.d.s.) is an abbreviation too.
+  return !!before && !ABBREVIATIONS.has(before.toLowerCase()) && !/^\p{L}(?:\.\p{L})+$/u.test(before);
 }
 
-/** One word in the style: `first` for the text's first word and a word after a sentence's end. */
-function styleWord(word: string, first: boolean, style: CaseStyle): string {
+/**
+ * One word in the style: `first` for the text's first word and a word after
+ * a sentence's end; `afterNumber` when the word before it is a number.
+ */
+function styleWord(word: string, first: boolean, style: CaseStyle, afterNumber = false): string {
   const [, lead, body, tail] = /^([^\p{L}\p{N}]*)([\s\S]*?)([^\p{L}\p{N}]*)$/u.exec(word)!;
   if (!body || !/^\p{Script=Latin}/u.test(body)) return word;
   const parts = body.split('-');
   if (/^\p{Lu}$/u.test(body) || keepsSmallStart(parts[0])) return word;
+  // One small letter and a hyphen before a name with capitals or digits: t-PA, c-Myc, n-3.
+  if (parts.length > 1 && /^\p{Ll}$/u.test(parts[0]) && keepsSmallStart(body)) return word;
+  if (!first && keptSmall(body, afterNumber)) return word;
+  const small = first ? null : smallAgain(body, afterNumber);
+  if (small) return lead + small + tail;
   let next: string;
   if (first) next = [upperFirst(parts[0]), ...(style === 'sentence' ? parts.slice(1).map(lowerFirst) : parts.slice(1))].join('-');
   else if (style === 'sentence') next = parts.map(lowerFirst).join('-');
@@ -80,14 +113,43 @@ function styleWord(word: string, first: boolean, style: CaseStyle): string {
  * are left as they are; so are names and element symbols the app knows when
  * sentence case makes the other words small.
  */
-export function styleText(text: string, finished: boolean, style: CaseStyle): string {
+export function styleText(text: string, finished: boolean, style: CaseStyle, typing?: [number, number]): string {
   let first = true;
+  let afterNumber = false;
   return text.replace(/\S+/g, (word: string, at: number) => {
     const isFirst = first;
+    const isAfterNumber = afterNumber;
+    const number = /\p{N}/u.test(word) && !/\p{L}/u.test(word);
     // A number before the first word, as in "(1) Check airway", leaves it the first.
-    first = /\p{N}/u.test(word) && !/\p{L}/u.test(word) ? isFirst || endsSentence(word) : endsSentence(word);
-    return finished || at + word.length < text.length ? styleWord(word, isFirst, style) : word;
+    first = number ? isFirst || endsSentence(word) : endsSentence(word);
+    afterNumber = number;
+    const end = at + word.length;
+    // The word the keys are going into (`typing`, the stretch just typed, or where letters were just deleted) waits too.
+    const inTyping = !!typing && (typing[0] === typing[1] ? at <= typing[0] && end >= typing[0] : at < typing[1] && end > typing[0]);
+    return (finished || end < text.length) && !inTyping ? styleWord(word, isFirst, style, isAfterNumber) : word;
   });
+}
+
+/**
+ * Where `text` was just typed in: the stretch that differs from the text it
+ * was a moment before (the one of `before` it shares the most with, at both
+ * ends). Undefined when no text comes close.
+ */
+function typingIn(text: string, before: Iterable<string>): [number, number] | undefined {
+  let best: [number, number] | undefined;
+  let bestSame = 0;
+  for (const was of before) {
+    const most = Math.min(was.length, text.length);
+    let head = 0;
+    while (head < most && was[head] === text[head]) head++;
+    let tail = 0;
+    while (tail < most - head && was[was.length - 1 - tail] === text[text.length - 1 - tail]) tail++;
+    if (head + tail > bestSame) {
+      bestSame = head + tail;
+      best = [head, text.length - tail];
+    }
+  }
+  return best;
 }
 
 /** The text with the capitals a style could have given it taken back: every plain capitalized word made small, names and element symbols left. */
@@ -173,6 +235,13 @@ export function mapChartTexts(chart: Chart, f: (text: string) => string, meaning
   return same ? chart : out;
 }
 
+/** Every text of the chart that names something. */
+function textsOf(chart: Chart): Set<string> {
+  const out = new Set<string>();
+  mapChartTexts(chart, (t) => (out.add(t), t));
+  return out;
+}
+
 /** The kept forms by key: the first of each key, as `readKeepCase` keeps them. */
 function keptForms(chart: Chart): Map<string, string> {
   const forms = new Map<string, string>();
@@ -244,9 +313,12 @@ export function capitalizeChart(chart: Chart, finished: boolean, before?: Chart,
     const form = forms.get(boxKey(t));
     return form === undefined ? style(t) : kept(t, form);
   };
+  // While typing, the text being typed is the one the chart before did not have: its word under the keys waits.
+  const had = before && !finished ? textsOf(before) : undefined;
+  const name = (x: string) => styleText(x, finished, style, had && !had.has(x) ? typingIn(x, had) : undefined);
   return mapChartTexts(
     c,
-    (t) => of(t, (x) => styleText(x, finished, style)),
+    (t) => of(t, name),
     // A meaning is prose: only its first letter, in either style, so names in it keep their capitals.
     (t) => of(t, (x) => sentenceCase(x, finished, keys)),
   );

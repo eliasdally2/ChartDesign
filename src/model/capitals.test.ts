@@ -318,3 +318,83 @@ describe('texts kept as typed', () => {
     expect(after.keepCase).toEqual(['uptake Into muscle']);
   });
 });
+
+describe('units, doses and abbreviations', () => {
+  const title = (t: string) => styleText(t, true, 'title');
+  const sentence = (t: string) => styleText(t, true, 'sentence');
+
+  it('leaves units after a number, rates of units, dose words and dotted abbreviations small, in both styles', () => {
+    const cases: [string, string][] = [
+      ['dose 5 mg/kg', 'Dose 5 mg/kg'],
+      ['lactate > 2 mmol/l', 'Lactate > 2 mmol/l'],
+      ['urine output < 0.5 ml/kg/h', 'Urine Output < 0.5 ml/kg/h'],
+      ['heart rate > 100 bpm', 'Heart Rate > 100 bpm'],
+      ['give 10 min rest', 'Give 10 min Rest'],
+      ['wavelength 500 nm', 'Wavelength 500 nm'],
+      ['insulin 0.1 u/kg/h', 'Insulin 0.1 u/kg/h'],
+      ['every 4 h', 'Every 4 h'],
+      ['give 1 g i.v. now', 'Give 1 g i.v. Now'],
+      ['insulin s.c. tds', 'Insulin s.c. tds'],
+      ['adrenaline stat', 'Adrenaline stat'],
+    ];
+    for (const [typed, want] of cases) expect(title(typed)).toBe(want);
+    expect(sentence('Urine Output < 0.5 ml/kg/h')).toBe('Urine output < 0.5 ml/kg/h');
+    expect(sentence('Insulin S.c. Tds')).toBe('Insulin s.c. tds');
+  });
+
+  it('puts back a unit, rate, dose word or abbreviation that was given a capital', () => {
+    expect(title('Urine Output < 0.5 Ml/kg/h')).toBe('Urine Output < 0.5 ml/kg/h');
+    expect(title('Lactate > 2 Mmol/l')).toBe('Lactate > 2 mmol/l');
+    expect(title('Dose 5 Mg/kg')).toBe('Dose 5 mg/kg');
+    expect(title('Give 1 g I.v. Now')).toBe('Give 1 g i.v. Now');
+    expect(title('Insulin S.c. Tds')).toBe('Insulin s.c. tds');
+    expect(title('Give 10 Min Rest')).toBe('Give 10 min Rest');
+    expect(title('Heart Rate > 100 Bpm')).toBe('Heart Rate > 100 bpm');
+    expect(sentence('Urine output < 0.5 Ml/kg/h')).toBe('Urine output < 0.5 ml/kg/h');
+  });
+
+  it('keeps an element symbol after a number, and units typed with capitals', () => {
+    expect(title('Ca 2.2 Mg 0.8 mmol/l')).toBe('Ca 2.2 Mg 0.8 mmol/l');
+    expect(title('insulin 0.1 U/kg/h')).toBe('Insulin 0.1 U/kg/h');
+    expect(title('give 10 IU')).toBe('Give 10 IU');
+    expect(title('fluid 2 L')).toBe('Fluid 2 L');
+    expect(title('map > 65 mmHg')).toBe('Map > 65 mmHg');
+  });
+
+  it('opens an old chart in Title Case without touching its units', () => {
+    const c: Chart = { ...emptyChart('Chart'), rows: [{ id: 'r1', boxes: [box('n1', 'Urine output < 0.5 ml/kg/h'), box('n2', 'Give 1 g i.v. stat')] }] };
+    expect(capitalizeChart(c, true).rows[0].boxes.map((b) => b.text)).toEqual(['Urine Output < 0.5 ml/kg/h', 'Give 1 g i.v. stat']);
+  });
+
+  it('leaves a name that starts with one small letter and a hyphen as typed (t-PA, c-Myc, n-3)', () => {
+    expect(title('t-PA given')).toBe('t-PA Given');
+    expect(sentence('Raised c-Myc expression')).toBe('Raised c-Myc expression');
+    expect(title('n-3 fatty acids')).toBe('n-3 Fatty Acids');
+    expect(title('b-cell lymphoma')).toBe('B-cell Lymphoma');
+  });
+});
+
+describe('a word typed inside a text', () => {
+  const at = (t: string): Chart => ({ ...emptyChart('Chart'), rows: [{ id: 'r1', boxes: [box('n1', t)] }] });
+  const text = (c: Chart) => c.rows[0].boxes[0].text;
+  const typed = (c: Chart, t: string) => ({ ...c, rows: [{ ...c.rows[0], boxes: [{ ...c.rows[0].boxes[0], text: t }] }] });
+
+  it('is left as typed until the edit is finished, in Title Case', () => {
+    let c = at('Uptake Muscle');
+    for (const t of ['Uptake  Muscle', 'Uptake i Muscle', 'Uptake in Muscle', 'Uptake int Muscle', 'Uptake into Muscle', 'Uptake int Muscle']) {
+      const next = capitalizeChart(typed(c, t), false, c, 'title');
+      expect(text(next)).toBe(t);
+      c = next;
+    }
+    expect(text(capitalizeChart(typed(c, 'Uptake into Muscle'), true, c, 'title'))).toBe('Uptake into Muscle');
+  });
+
+  it('is left as typed in sentence case too, while the rest keeps its style', () => {
+    let c = at('Raised levels');
+    for (const t of ['Raised B levels', 'Raised Bn levels', 'Raised BNP levels']) {
+      const next = capitalizeChart(typed(c, t), false, c, 'sentence');
+      expect(text(next)).toBe(t);
+      c = next;
+    }
+  });
+});

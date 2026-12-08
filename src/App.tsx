@@ -433,37 +433,39 @@ export default function App() {
       await autoName.ready();
       await action(latest.current);
     });
+  /** The drawing of the chart being saved: the chart as it is then, with what the check at Save changed. */
+  const layoutOf = (c: Chart) => (c === chart ? layout : computeLayout(c, measure));
   const downloads: SaveItem[] = [
     {
       label: 'Markdown (.md)',
       note: 'Exact drawing, embedded as an image. Works in most Markdown-to-PDF apps.',
-      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'image'), `${fileBaseName(c)}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layoutOf(c), c, 'image'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'Markdown (.md), inline SVG',
       note: 'Exact drawing as SVG markup, for apps that allow HTML but not data images.',
-      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'inline-svg'), `${fileBaseName(c)}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layoutOf(c), c, 'inline-svg'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'Markdown (.md), Mermaid code only',
       note: 'Your app draws it with Mermaid’s own layout, so placement will differ.',
-      action: async (c) => downloadBlob(await exportMarkdown(layout, c, 'mermaid'), `${fileBaseName(c)}.md`),
+      action: async (c) => downloadBlob(await exportMarkdown(layoutOf(c), c, 'mermaid'), `${fileBaseName(c)}.md`),
     },
     {
       label: 'SVG (vector)',
       note: 'Scales to any size without losing quality.',
-      action: async (c) => downloadBlob(await exportSvg(layout, c), `${fileBaseName(c)}.svg`),
+      action: async (c) => downloadBlob(await exportSvg(layoutOf(c), c), `${fileBaseName(c)}.svg`),
       divider: true,
     },
     {
       label: 'PNG (high resolution)',
       note: '3× resolution image.',
-      action: async (c) => downloadBlob(await exportPng(layout, c), `${fileBaseName(c)}.png`),
+      action: async (c) => downloadBlob(await exportPng(layoutOf(c), c), `${fileBaseName(c)}.png`),
     },
     {
       label: 'PDF (vector)',
       note: 'One page sized to the chart, text kept as text.',
-      action: async (c) => downloadBlob(await exportPdf(layout, c), `${fileBaseName(c)}.pdf`),
+      action: async (c) => downloadBlob(await exportPdf(layoutOf(c), c), `${fileBaseName(c)}.pdf`),
     },
     {
       label: 'Mermaid code…',
@@ -671,6 +673,7 @@ export default function App() {
                   chart={chart}
                   apply={apply}
                   select={select}
+                  active={!editing && !naming && !asking && !codeOpen}
                   apiKey={apiKey}
                   enabled={formatPref !== 'off'}
                   onSettings={() => setAiSettings(true)}

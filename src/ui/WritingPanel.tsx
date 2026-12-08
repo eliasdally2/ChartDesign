@@ -10,6 +10,8 @@ interface Props {
   chart: Chart;
   apply: Apply;
   select: (s: Selection) => void;
+  /** Nothing is being typed: the notation answers may be asked for. */
+  active: boolean;
   apiKey: string;
   /** The notation check is on in the AI settings. */
   enabled: boolean;
@@ -22,9 +24,9 @@ interface Props {
  * too) and offers the same changes as the check at Save: the writing check's
  * and, with a key, the AI's notation corrections.
  */
-export function WritingPanel({ chart, apply, select, apiKey, enabled, onSettings }: Props) {
+export function WritingPanel({ chart, apply, select, active, apiKey, enabled, onSettings }: Props) {
   const { ignored, clear } = useWritingIgnore();
-  const notation = useNotation({ chart, apiKey, enabled, active: true, ignored });
+  const notation = useNotation({ chart, apiKey, enabled, active, ignored });
   const count = listChanges(chart, ignored, notation.answers).length;
   return (
     <div className="writing-panel">

@@ -199,6 +199,23 @@ const big = async (loc) => {
   check(named('text_formatting').length === asked, `without a second request (${named('text_formatting').length})`);
   await page.screenshot({ path: path.join(OUT, 'savecheck-writing.png') });
 
+  // Typing on the chart while the writing view is open sends nothing until the edit is finished.
+  const ca = page.locator('.chart-svg [data-box="n7"]');
+  await ca.click();
+  await ca.click();
+  const editor = page.getByLabel('Box text');
+  await editor.waitFor();
+  await editor.press('End');
+  const typing = named('text_formatting').length;
+  await page.keyboard.type(' and CO2 retention', { delay: 40 });
+  await wait(1500);
+  check(named('text_formatting').length === typing, `typing on the chart with the writing view open sends no notation request (${named('text_formatting').length - typing})`);
+  await editor.press('Escape');
+  await wait(1500);
+  check(named('text_formatting').length === typing + 1, `once the edit is finished, one request asks about the new text (${named('text_formatting').length - typing})`);
+  await undo();
+  check((await boxText(page, 'n7')) === 'Ca2+ influx', 'Undo takes the typing back');
+
   /* ---- 4. Skip ---- */
   await openSave();
   await row('H₁ receptor').waitFor({ timeout: 5000 }).catch(() => {});
@@ -215,6 +232,7 @@ const big = async (loc) => {
   const writing = page.locator('.writing-panel');
   await writing.waitFor();
   check(!(await writing.innerText()).includes('Glucagnon'), 'nor does Check the writing');
+  check(await big(writing.getByRole('button', { name: /Check ignored again/ })), 'Check ignored again is at least 44 px for a finger');
   await writing.getByRole('button', { name: /Check ignored again/ }).click();
   check((await writing.innerText()).includes('Glucagnon'), 'until "Check ignored again" offers it again');
 
@@ -259,11 +277,17 @@ const big = async (loc) => {
     check((await panel.count()) === 0 && !(await got), `${how} closes the panel with no download`);
   }
 
-  /* ---- 8. nothing to change ---- */
-  await openSave();
-  await row('H₁ receptor').waitFor({ timeout: 5000 }).catch(() => {});
-  await panel.getByRole('button', { name: 'Accept all' }).click();
-  await back.click();
+  /* ---- 8. what was accepted is in the file; then nothing to change ---- */
+  await openSave(/^SVG/);
+  const svgPanel = page.getByRole('dialog', { name: 'Before saving as SVG' });
+  await svgPanel.locator('.change-row', { hasText: 'H₁ receptor' }).waitFor({ timeout: 5000 }).catch(() => {});
+  await svgPanel.getByRole('button', { name: 'Accept all' }).click();
+  const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), svgPanel.getByRole('button', { name: 'Save SVG' }).click()]);
+  const svg = fs.readFileSync(await svgDl.path(), 'utf8');
+  check(
+    svg.includes('H₁ receptor') && svg.includes('Glucagon release') && !svg.includes('Glucagnon') && !svg.includes('H1 receptor'),
+    'the saved SVG has the changes accepted in the panel',
+  );
   await openSave();
   await panel.waitFor();
   check((await panel.getByText('All good: nothing to change.').count()) === 1, 'with nothing to change, the panel says "All good: nothing to change."');

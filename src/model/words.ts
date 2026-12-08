@@ -194,7 +194,17 @@ export const ABBREVIATIONS = new Set(
 );
 
 /** Lower-case words fine at the start of a box: units and the like. */
-export const LOWER_START = new Set(words(`mg kg g ml l mmol µmol nmol µg ng iv im sc po x vs e.g i.e`));
+export const LOWER_START = new Set(
+  words(`mg kg g ml l mmol µmol nmol µg ng iv im sc po x vs e.g i.e mcg pg dl µl pmol mol meq mosm iu mm cm nm µm bpm mmhg kpa ms min sec`),
+);
+
+/** Units: kept small after a number ("4 h", "10 u") and in a rate of units ("ml/kg/h"), in either style. */
+export const UNITS = new Set(
+  words(`mg kg g µg mcg ng pg ml l dl µl mmol µmol nmol pmol mol meq mosm iu u min h hr hrs s sec ms mm cm nm µm m2 m² bpm mmhg kpa`),
+);
+
+/** How often and when a dose is given: kept small after the first word, in either style. */
+export const DOSE_WORDS = new Set(words(`od bd tds tid bid qds qid qd prn stat nocte mane`));
 
 /** Words Title Case leaves small unless they come first: articles, short joining words and prepositions. */
 export const SMALL_WORDS = new Set(words(`a an the and but or nor as at by for from in into of off on onto per to up via vs with`));
