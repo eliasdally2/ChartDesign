@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type RefObject } from 'react';
 import { setKeepCase } from '../model/capitals';
 import { boxKey } from '../model/nl';
-import { addTerms, deleteTerm, renameTerm, setTermInfo, termList, type TermEntry } from '../model/terms';
+import { addTerms, deleteTerm, finishRename, setTermInfo, setTermText, termList, termRefs, type TermEntry, type TermRef } from '../model/terms';
 import { sameText } from '../model/textList';
 import type { Chart } from '../model/types';
 import { CapsHint, useCapsField } from './CapsHint';
@@ -101,8 +101,9 @@ export function TermsPanel({ chart, apply }: { chart: Chart; apply: Apply }) {
       </section>
       {terms.length > 0 ? (
         <ul className="term-list" aria-label="Terms">
-          {terms.map((t) => (
-            <TermRow key={t.key} term={t} apply={apply} />
+          {terms.map((t, i) => (
+            // Keyed by place, so the name being typed keeps its field while its text changes.
+            <TermRow key={i} chart={chart} term={t} apply={apply} />
           ))}
         </ul>
       ) : (
@@ -118,9 +119,11 @@ function infoNow(c: Chart, key: string) {
   return { meaning: t?.meaning ?? '', other: t?.other ?? [] };
 }
 
-function TermRow({ term, apply }: { term: TermEntry; apply: Apply }) {
+function TermRow({ chart, term, apply }: { chart: Chart; term: TermEntry; apply: Apply }) {
   const ref = useRef<HTMLInputElement>(null);
   const caps = useCapsField(term.text, ref);
+  // The places the name stood when typing began: they follow it as it is typed.
+  const typing = useRef<{ from: string; key: string; refs: TermRef[]; value?: string } | null>(null);
   return (
     <li className={`term-row${term.used ? ' used' : ''}`}>
       <div className="term-head">
@@ -132,11 +135,24 @@ function TermRow({ term, apply }: { term: TermEntry; apply: Apply }) {
           inputRef={ref}
           caps={caps}
           value={term.text}
-          commitOn="blur"
           aria-label={`Rename the term “${term.text}”`}
           title="Rename this term everywhere it is used"
+          onStart={() => {
+            typing.current = { from: term.text, key: term.key, refs: termRefs(chart, term.text) };
+          }}
           onCommit={(v) => {
-            if (sameText(v) && sameText(v) !== term.text) apply((c) => renameTerm(c, term.text, v));
+            const t = typing.current;
+            if (!t) return;
+            t.value = v;
+            apply((c) => setTermText(c, t.refs, v), `term:${t.key}`);
+          }}
+          onEnd={() => {
+            const t = typing.current;
+            typing.current = null;
+            if (t?.value === undefined) return;
+            const v = t.value;
+            // Left empty, the name goes back to what it was.
+            apply((c) => (sameText(v) ? finishRename(c, t.from, v) : setTermText(c, t.refs, t.from)));
           }}
         />
         {!term.used && (
@@ -196,11 +212,16 @@ function DraftInput({
   commitOn = 'change',
   inputRef,
   caps,
+  onStart,
+  onEnd,
   ...rest
 }: {
   value: string;
   onCommit: (v: string) => void;
   commitOn?: 'change' | 'blur';
+  /** When the field is entered and left. */
+  onStart?: () => void;
+  onEnd?: () => void;
   inputRef?: RefObject<HTMLInputElement | null>;
   /** Tells "Don't capitalize this" what was typed. */
   caps?: Pick<ReturnType<typeof useCapsField<HTMLInputElement>>, 'onTyped' | 'onFocus' | 'onBlur'>;
@@ -230,6 +251,7 @@ function DraftInput({
       onFocus={() => {
         caps?.onFocus();
         setDraft(value);
+        onStart?.();
       }}
       onChange={(e) => {
         caps?.onTyped(e.currentTarget);
@@ -240,6 +262,7 @@ function DraftInput({
       onBlur={() => {
         caps?.onBlur();
         finish();
+        onEnd?.();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {

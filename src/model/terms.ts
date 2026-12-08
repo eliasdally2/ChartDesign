@@ -6,6 +6,7 @@
  * and list other names for the same thing; the AI is given them so it uses the
  * same words, and the app uses them to spot the same thing written differently.
  */
+import { mapChartTexts } from './capitals';
 import { chartTexts } from './kept';
 import { boxKey, buildFreeingRows, chartToNL } from './nl';
 import { LIST_LINE, sameText } from './textList';
@@ -156,35 +157,73 @@ export function joinSameText(chart: Chart): Chart {
   return buildFreeingRows(nl.text, { rows: nl.rows, dirs: nl.dirs, newBelow: nl.newBelow }, base, nl.text).chart ?? chart;
 }
 
+/** One place a term stands: a box, a joined line (by its box), an arrow's label, a label box or a text-list line. */
+export type TermRef = { box: string } | { join: string } | { arrow: string } | { side: string } | { line: number };
+
+/** Every place the term `text` stands now (the same words, ignoring capitals and spaces). */
+export function termRefs(chart: Chart, text: string): TermRef[] {
+  const key = boxKey(text);
+  if (!key) return [];
+  const is = (t: string) => boxKey(t) === key;
+  const out: TermRef[] = [];
+  for (const r of chart.rows) for (const b of r.boxes) if (is(b.text)) out.push({ box: b.id });
+  for (const r of chart.rows) for (const b of r.boxes) if (b.join && is(b.join.label)) out.push({ join: b.id });
+  for (const a of chart.arrows) if (is(a.label)) out.push({ arrow: a.id });
+  for (const sb of chart.sideBoxes ?? []) if (is(sb.text)) out.push({ side: sb.id });
+  (chart.textList ?? '').split('\n').forEach((line, i) => is(LIST_LINE.exec(line)![2]) && out.push({ line: i }));
+  return out;
+}
+
 /**
- * Renames a term everywhere: box texts, labels, label boxes and the text
- * list, and moves its meaning. Renamed onto another term, the boxes join.
+ * Sets the text at exactly these places, as typed: while a name is typed in
+ * Terms, the places it stood when typing began follow it, even when it passes
+ * through another term's name on the way.
  */
-export function renameTerm(chart: Chart, from: string, to: string): Chart {
-  const name = sameText(to);
-  const key = boxKey(from);
-  if (!name || !key) return chart;
-  const swap = (t: string) => (boxKey(t) === key ? name : t);
-  let out: Chart = {
+export function setTermText(chart: Chart, refs: TermRef[], text: string): Chart {
+  const ids = (k: 'box' | 'join' | 'arrow' | 'side') => new Set(refs.flatMap((r) => (k in r ? [(r as Record<string, string>)[k]] : [])));
+  const box = ids('box');
+  const join = ids('join');
+  const arrow = ids('arrow');
+  const side = ids('side');
+  const lines = new Set(refs.flatMap((r) => ('line' in r ? [r.line] : [])));
+  return {
     ...chart,
-    rows: chart.rows.map((r) => ({
-      ...r,
-      boxes: r.boxes.map((b) => ({ ...b, text: swap(b.text), ...(b.join ? { join: { ...b.join, label: swap(b.join.label) } } : {}) })),
-    })),
-    arrows: chart.arrows.map((a) => ({ ...a, label: swap(a.label) })),
-    ...(chart.sideBoxes ? { sideBoxes: chart.sideBoxes.map((s) => ({ ...s, text: swap(s.text) })) } : {}),
-    ...(chart.textList !== undefined
+    rows: chart.rows.map((r) =>
+      r.boxes.some((b) => box.has(b.id) || join.has(b.id))
+        ? {
+            ...r,
+            boxes: r.boxes.map((b) => ({
+              ...b,
+              ...(box.has(b.id) ? { text } : {}),
+              ...(b.join && join.has(b.id) ? { join: { ...b.join, label: text } } : {}),
+            })),
+          }
+        : r,
+    ),
+    arrows: chart.arrows.map((a) => (arrow.has(a.id) ? { ...a, label: text } : a)),
+    ...(chart.sideBoxes ? { sideBoxes: chart.sideBoxes.map((sb) => (side.has(sb.id) ? { ...sb, text } : sb)) } : {}),
+    ...(chart.textList !== undefined && lines.size
       ? {
           textList: chart.textList
             .split('\n')
-            .map((line) => {
-              const [, bullet = '', item] = LIST_LINE.exec(line)!;
-              return boxKey(item) === key ? bullet + name : line;
-            })
+            .map((line, i) => (lines.has(i) ? (LIST_LINE.exec(line)![1] ?? '') + text : line))
             .join('\n'),
         }
       : {}),
   };
+}
+
+/**
+ * Finishes renaming `from` to `to` once its places hold the new name: spaces
+ * tidied, its meaning and "keep as typed" moved to the new name, and boxes
+ * joined when it was renamed onto another term.
+ */
+export function finishRename(chart: Chart, from: string, to: string): Chart {
+  const name = sameText(to);
+  const key = boxKey(from);
+  if (!name || !key) return chart;
+  // Spaces typed around the name are tidied; nothing else changes, so a name that needs nothing keeps the chart as it is.
+  let out = mapChartTexts(chart, (t) => (t !== name && sameText(t) === name ? name : t));
   const moved = infoByKey(chart).get(key)?.info;
   if (moved) {
     // Onto another term with its own meaning: that meaning stays, the other names add up.
@@ -194,7 +233,19 @@ export function renameTerm(chart: Chart, from: string, to: string): Chart {
       other: [...(target?.other ?? []), ...(moved.other ?? [])],
     });
   }
+  if (out.keepCase?.includes(key) && boxKey(name) !== key) {
+    out = { ...out, keepCase: [...new Set(out.keepCase.map((k) => (k === key ? boxKey(name) : k)))] };
+  }
   return duplicateTexts(out).some((d) => d.key === boxKey(name)) ? joinSameText(out) : out;
+}
+
+/**
+ * Renames a term everywhere: box texts, labels, label boxes and the text
+ * list, and moves its meaning. Renamed onto another term, the boxes join.
+ */
+export function renameTerm(chart: Chart, from: string, to: string): Chart {
+  if (!sameText(to) || !boxKey(from)) return chart;
+  return finishRename(setTermText(chart, termRefs(chart, from), sameText(to)), from, to);
 }
 
 /**

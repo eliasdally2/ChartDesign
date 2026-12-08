@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { buildFromNL } from './nl';
 import { addSideBox, applyArrowLook, emptyChart, sampleChart, updateBoxText, updateTextList } from './ops';
-import { addTerms, deleteTerm, duplicateTexts, joinSameText, mergeTermInfo, nearTerm, readTerms, renameTerm, setTermInfo, suggestTerms, termList, termsBesides, type TermEntry } from './terms';
+import {
+  addTerms,
+  deleteTerm,
+  duplicateTexts,
+  joinSameText,
+  mergeTermInfo,
+  nearTerm,
+  readTerms,
+  renameTerm,
+  setTermInfo,
+  finishRename,
+  setTermText,
+  suggestTerms,
+  termList,
+  termRefs,
+  termsBesides,
+  type TermEntry,
+} from './terms';
 import type { Arrow, Chart } from './types';
 
 const texts = (c: Chart) => termList(c).map((t) => t.text);
@@ -80,7 +97,42 @@ describe('meanings', () => {
   });
 });
 
+describe('setTermText: a name typed in Terms writes through', () => {
+  it('changes only the places captured when typing began, even through another term', () => {
+    const c = fromLines('Stress → Cortiso\nStress → Cortisol');
+    const refs = termRefs(c, 'Cortiso');
+    expect(refs).toHaveLength(1);
+    const c1 = setTermText(c, refs, 'Cortisol');
+    expect(boxTexts(c1).filter((t) => t === 'Cortisol')).toHaveLength(2);
+    const c2 = setTermText(c1, refs, 'Cortisolx');
+    expect(boxTexts(c2)).toContain('Cortisolx');
+    expect(boxTexts(c2)).toContain('Cortisol');
+  });
+
+  it('finishing a typed name that needs nothing more leaves the chart as it is (no empty undo step)', () => {
+    const c = fromLines('Stress → Cortisol');
+    const typed = setTermText(c, termRefs(c, 'Cortisol'), 'Cortisol level');
+    expect(finishRename(typed, 'Cortisol', 'Cortisol level')).toBe(typed);
+  });
+
+  it('finds the term in boxes, labels, label boxes and the text list', () => {
+    let c = updateTextList(fromLines('A → (label: insulin) B\nB → insulin'), '- insulin');
+    const ab = c.arrows.find((a) => a.label === 'insulin')!;
+    c = addSideBox(c, ab.id, 'Insulin').chart;
+    const refs = termRefs(c, 'INSULIN');
+    expect(refs.map((r) => Object.keys(r)[0]).sort()).toEqual(['arrow', 'box', 'line', 'side']);
+    const out = setTermText(c, refs, 'insulin dose');
+    expect(termList(out).map((t) => t.text)).not.toContain('insulin');
+    expect(out.textList).toBe('- insulin dose');
+  });
+});
+
 describe('renameTerm', () => {
+  it('renameTerm carries keepCase to the new name', () => {
+    const c = { ...fromLines('Stress → insulin resistance'), keepCase: ['insulin resistance'] };
+    expect(renameTerm(c, 'insulin resistance', 'insulin sensitivity').keepCase).toEqual(['insulin sensitivity']);
+  });
+
   it('renames a box, its text-list line and its meaning; the lines are left to follow', () => {
     let c = updateTextList(sampleChart(), 'Hepatic glucose output\nGlucagon');
     c = setTermInfo(c, 'Hepatic glucose output', { meaning: 'glucose the liver releases' });
