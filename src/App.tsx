@@ -436,7 +436,7 @@ export default function App() {
         return;
       }
       setEditorHidden(false);
-      picture.read(clip.blob);
+      void picture.read(clip.blob);
     } else if (clip.kind === 'mermaid') {
       try {
         const res = fromMermaid(clip.code);
@@ -455,11 +455,11 @@ export default function App() {
       }
     } else if (clip.kind === 'empty') {
       setClipNote('The clipboard is empty. Copy some text or a picture, then tap From the clipboard again.');
+    } else if (clip.kind === 'unusable') {
+      setClipNote('Safari only passes pictures to a web page as PNG, like screenshots. For a photo, tap From a picture and choose it there.');
     } else {
       setClipNote(
-        inPage()
-          ? 'This page can’t read the clipboard. Tap From notes or Paste Mermaid code, and paste there.'
-          : 'The clipboard could not be read. Tap Paste when the iPad asks. Or tap From notes or Paste Mermaid code, and paste there.',
+        'The clipboard could not be read. If the iPad shows Paste, tap it. Or paste into From notes or Paste Mermaid code; for a picture, use From a picture.',
       );
     }
   };

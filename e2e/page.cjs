@@ -129,7 +129,7 @@ const CHART = {
   await clipTile.click();
   const clipNote = start.locator('.start-note');
   await clipNote.waitFor();
-  check(/This page can’t read the clipboard/.test(await clipNote.innerText()), `a refused read says the page can’t read it (${await clipNote.innerText()})`);
+  check(/The clipboard could not be read\. If the iPad shows Paste, tap it/.test(await clipNote.innerText()), `a refused read says what to do (${await clipNote.innerText()})`);
   check((await stored(page)).rows.length === CHART.rows.length, 'and the chart is unchanged');
   await start.getByRole('button', { name: 'Close' }).click();
 

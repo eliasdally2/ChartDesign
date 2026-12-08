@@ -83,15 +83,22 @@ const stored = async (page) => {
 const list = (page) =>
   page.evaluate(() => [...document.querySelectorAll('.write .wl')].map((l) => `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('.wl-text').value}`));
 
-/** A clipboard as the browser offers one, answering from window.__clip: { text }, { png: base64 }, { refuse: true } or {}. */
+/** A clipboard as the browser offers one, answering from window.__clip: { text }, { png: base64 }, { uri }, { refuse: true } or {}. */
 function clipStub() {
   window.__clip = {};
+  window.__readEvents = [];
   const read = async () => {
+    // The event being handled when read() starts: iPad Safari only reads inside the tap.
+    window.__readEvents.push(window.event && window.event.type);
     const c = window.__clip || {};
     if (c.refuse) throw new DOMException('Not allowed', 'NotAllowedError');
     if (c.png) {
       const blob = new Blob([Uint8Array.from(atob(c.png), (ch) => ch.charCodeAt(0))], { type: 'image/png' });
       return [{ types: ['image/png'], getType: async () => blob }];
+    }
+    if (c.uri) {
+      const blob = new Blob([c.uri], { type: 'text/uri-list' });
+      return [{ types: ['text/uri-list'], getType: async () => blob }];
     }
     if (c.text !== undefined) {
       const blob = new Blob([c.text], { type: 'text/plain' });
@@ -221,10 +228,22 @@ const NOTES = 'Stress raises cortisol. Cortisol suppresses the immune response.'
   await page.evaluate(() => (window.__clip = { refuse: true }));
   await tile().click();
   await page.waitForFunction(() => /could not be read/.test(document.querySelector('.start-note')?.textContent ?? ''));
-  check((await note().innerText()).includes('Tap Paste when the iPad asks'), `a refused read says what to do (${await note().innerText()})`);
+  check(
+    (await note().innerText()).includes('If the iPad shows Paste, tap it. Or paste into From notes or Paste Mermaid code; for a picture, use From a picture.'),
+    `a refused read says what to do (${await note().innerText()})`,
+  );
+  same(await page.evaluate(() => window.__readEvents), ['click', 'click', 'click'], 'each read started inside the tap itself');
   check(await dialog.isVisible(), 'the Start screen stays open');
   check(JSON.stringify(await stored(page)) === unchanged, 'the stored chart is unchanged');
   check(sent.length === 0, 'nothing was sent');
+  // Something the page can't use (a photo copied from a web page arrives as its address only).
+  await page.evaluate(() => (window.__clip = { uri: 'https://example.com/photo.jpg' }));
+  await tile().click();
+  await page.waitForFunction(() => /Safari only passes pictures/.test(document.querySelector('.start-note')?.textContent ?? ''));
+  check((await note().innerText()).includes('For a photo, tap From a picture and choose it there.'), `an address alone says what to do (${await note().innerText()})`);
+  check(await dialog.isVisible(), 'the Start screen stays open');
+  check(JSON.stringify(await stored(page)) === unchanged, 'the stored chart is unchanged');
+  check(sent.length === 0, 'and nothing was sent');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await openChooser();
   check((await note().count()) === 0, 'the message is gone when the Start screen opens again');
