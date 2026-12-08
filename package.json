@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "e2e": "node e2e/smoke.cjs",
     "e2e:ipad": "node e2e/ipad.cjs",
+    "e2e:clipboard": "node e2e/clipboard.cjs",
     "e2e:write": "node e2e/write.cjs",
     "e2e:write-drag": "node e2e/write-drag.cjs",
     "e2e:prepare": "node e2e/prepare.cjs",

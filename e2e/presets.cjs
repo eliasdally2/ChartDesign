@@ -64,7 +64,7 @@ const focused = (page) =>
     return t && 'selectionStart' in t ? { text: t.value, all: t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value.length > 0 } : null;
   });
 
-const NAMES = ['Blank', 'From notes', 'From a picture', 'Open a file', 'Paste Mermaid code', 'Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
+const NAMES = ['Blank', 'From notes', 'From a picture', 'From the clipboard', 'Open a file', 'Paste Mermaid code', 'Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
 
 (async () => {
   const browser = await chromium.launch();

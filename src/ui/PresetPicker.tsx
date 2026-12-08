@@ -37,6 +37,13 @@ const WAY_ART: Record<string, JSX.Element> = {
       <path d="M32 47l17-15 10 9 12-13 17 19" />
     </g>
   ),
+  clipboard: (
+    <g fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+      <rect x="36" y="9" width="48" height="45" rx="5" />
+      <rect x="49" y="4" width="22" height="10" rx="3" fill="#ffffff" />
+      <path d="M45 28h30M45 36h30M45 44h18" />
+    </g>
+  ),
   file: (
     <g fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round">
       <path d="M28 14h22l6 6h36v30H28z" />
@@ -72,7 +79,7 @@ function Tile({ art, name, use, onClick, btnRef }: { art: JSX.Element | string; 
 
 /**
  * The Start screen: every way to begin a chart (empty, from notes, from a
- * picture, from a file or from Mermaid code), then the presets, each shown
+ * picture, from the clipboard, from a file or from Mermaid code), then the presets, each shown
  * with a drawing of its shape and a line on what it is for. It opens on the
  * first visit (`first`: there is no chart to go back to, so it has no Close,
  * and closing it is Blank) and from ⋯ → New chart….
@@ -85,6 +92,8 @@ export function StartScreen({
   onNotes,
   onOpenFile,
   onPasteCode,
+  onClipboard,
+  clipNote,
   onClose,
   first,
 }: {
@@ -99,6 +108,10 @@ export function StartScreen({
   onOpenFile: () => void;
   /** Mermaid code pasted in. */
   onPasteCode: () => void;
+  /** A chart from what is on the clipboard: it is read from this tap. */
+  onClipboard: () => void;
+  /** What went wrong with the clipboard (empty, refused), under the ways in. */
+  clipNote?: string;
   onClose: () => void;
   first: boolean;
 }) {
@@ -146,9 +159,15 @@ export function StartScreen({
               use="A photo or screenshot of a chart, from a book, slides or your notes. The AI reads it into a chart you can edit."
               onClick={onPicture}
             />
+            <Tile art={WAY_ART.clipboard} name="From the clipboard" use="Copy text or a picture anywhere, then tap here." onClick={onClipboard} />
             <Tile art={WAY_ART.file} name="Open a file" use="A .md made here, a Mermaid .mmd file, or a .json chart." onClick={onOpenFile} />
             <Tile art={WAY_ART.code} name="Paste Mermaid code" use="A Mermaid flowchart from another app or a web page." onClick={onPasteCode} />
           </div>
+          {clipNote && (
+            <p className="start-note" role="status">
+              {clipNote}
+            </p>
+          )}
           <h3 className="start-head">Or a shape to type over</h3>
           <div className="preset-grid">
             {PRESETS.map((p, i) => (

@@ -284,7 +284,7 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.getByRole('button', { name: 'More' }).tap();
       await page.getByRole('menuitem', { name: /New chart/ }).tap();
       const cards = await chooser.locator('.preset').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, right: r.right })));
-      check(cards.length === 13 && cards.every((c) => c.w >= 120 && c.h >= 44 && c.right <= 375), 'narrow: the ways in and the presets are cards that fit across and can be tapped');
+      check(cards.length === 14 && cards.every((c) => c.w >= 120 && c.h >= 44 && c.right <= 375), 'narrow: the ways in and the presets are cards that fit across and can be tapped');
       await chooser.getByRole('button', { name: /^Feedback loop/ }).tap();
       check((await page.locator('.write .wl').count()) === 4, 'narrow: a preset is chosen by touch');
       await page.waitForTimeout(80);

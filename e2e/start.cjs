@@ -58,7 +58,7 @@ const undo = async (page) => {
 const withSample = (page, entries = {}) =>
   startWithSample(page, { ...WRITE_TAB, ...entries }, { ...SAMPLE, terms: { Insulin: { meaning: 'The hormone that lowers blood glucose' } }, keepCase: ['pH'] });
 
-const WAYS = ['Blank', 'From notes', 'From a picture', 'Open a file', 'Paste Mermaid code'];
+const WAYS = ['Blank', 'From notes', 'From a picture', 'From the clipboard', 'Open a file', 'Paste Mermaid code'];
 const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
 
 (async () => {
@@ -285,8 +285,8 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
       return r.left >= 0 && r.right <= window.innerWidth && cards.every((x) => x.left >= r.left && x.right <= r.right && x.height >= 44);
     });
     check(ok, `${name}: the Start screen and its tiles fit across, each at least 44 px high`);
-    const ways = await start(page).evaluate((el) => [...el.querySelectorAll('.preset')].slice(0, 5).every((x) => x.getBoundingClientRect().bottom <= window.innerHeight));
-    check(ways, `${name}: the five ways in show without scrolling`);
+    const ways = await start(page).evaluate((el) => [...el.querySelectorAll('.preset')].slice(0, 6).every((x) => x.getBoundingClientRect().bottom <= window.innerHeight));
+    check(ways, `${name}: the six ways in show without scrolling`);
     await page.screenshot({ path: path.join(OUT, `start-${width}.png`) });
     await start(page).getByRole('button', { name: 'Close' }).click();
     await closed(page);

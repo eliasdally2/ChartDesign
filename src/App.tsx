@@ -36,6 +36,7 @@ import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
 import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
 import { useAutoName } from './ui/useAutoName';
+import { readClipboard } from './ui/clipboard';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
 import { SideChartEditor } from './ui/SideChartEditor';
@@ -271,6 +272,10 @@ export default function App() {
     setEditorHidden(false);
     pictureInput.current?.click();
   };
+  /** What the Start screen says about the clipboard (empty, refused, Mermaid code that does not read). */
+  const [clipNote, setClipNote] = useState<string | undefined>();
+  /** Text from the clipboard was made the notes of a new chart: Ask runs once that chart has rendered. */
+  const [pendingAsk, setPendingAsk] = useState(false);
   const autoName = useAutoName({ chart, apply, apiKey, enabled: namePref !== 'off', paused: asking || naming });
 
   // Drop a selection that no longer exists (after undo, delete, …).
@@ -286,6 +291,13 @@ export default function App() {
           : chart.arrows.some((a) => a.id === selection.id);
     if (!exists) setSelection(null);
   }, [chart, selection, editing, linking]);
+
+  // Ask reads the chart as rendered, and waits for an Ask stopped just before (it clears itself when its answer arrives).
+  useEffect(() => {
+    if (!pendingAsk || ask.run.state === 'running') return;
+    setPendingAsk(false);
+    ask.askNotes();
+  }, [pendingAsk, ask]);
 
   // Autosave, also right away when the page is hidden (tab switch, app switch on iPad).
   useEffect(() => {
@@ -410,6 +422,47 @@ export default function App() {
     setEditorHidden(false);
   }, [setTab]);
   const closeBeside = useCallback(() => setBeside(null), []);
+
+  /** From the clipboard: a picture is read, Mermaid code is opened, text becomes the notes of a new chart. */
+  const fromClipboard = async () => {
+    setClipNote(undefined);
+    // Read in the tap itself: iPad Safari refuses it after any await.
+    const clip = await readClipboard(navigator.clipboard);
+    if (clip.kind === 'picture') {
+      closeStart();
+      if (!apiKey) {
+        setAiSettings(true);
+        setToast({ kind: 'info', text: 'Add your OpenAI API key first: the AI reads the picture. Then tap From the clipboard again.' });
+        return;
+      }
+      setEditorHidden(false);
+      picture.read(clip.blob);
+    } else if (clip.kind === 'mermaid') {
+      try {
+        const res = fromMermaid(clip.code);
+        closeStart();
+        importChart(res.chart, res.warnings, 'The Mermaid code from the clipboard');
+      } catch (e) {
+        setClipNote(`The Mermaid code on the clipboard could not be read: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    } else if (clip.kind === 'notes') {
+      picture.stop();
+      startChart({ ...blankChart(), notes: clip.text });
+      if (apiKey) setPendingAsk(true);
+      else {
+        setAiSettings(true);
+        setToast({ kind: 'info', text: 'The text is in the chart’s notes. Add your OpenAI API key, then tap Ask: the AI makes the chart from it.' });
+      }
+    } else if (clip.kind === 'empty') {
+      setClipNote('The clipboard is empty. Copy some text or a picture, then tap From the clipboard again.');
+    } else {
+      setClipNote(
+        inPage()
+          ? 'This page can’t read the clipboard. Tap From notes or Paste Mermaid code, and paste there.'
+          : 'The clipboard could not be read. Tap Paste when the iPad asks. Or tap From notes or Paste Mermaid code, and paste there.',
+      );
+    }
+  };
 
   const importChart = (next: Chart, warnings: string[], what: string) => {
     ask.stop();
@@ -639,7 +692,10 @@ export default function App() {
           <DownloadMenu items={downloads} busy={busy} onChoose={setSaveCheck} onOpen={() => void autoName.ready()} />
           <MoreMenu
             writingCount={writingCount}
-            onNew={() => setChoosing(true)}
+            onNew={() => {
+              setClipNote(undefined);
+              setChoosing(true);
+            }}
             onAI={() => setAiSettings(true)}
             onView={(t) => {
               setEditorHidden(false);
@@ -841,6 +897,8 @@ export default function App() {
           onBlank={() => newChart(null)}
           onPreset={newChart}
           onPicture={choosePicture}
+          onClipboard={() => void fromClipboard()}
+          clipNote={clipNote}
           onNotes={() => {
             picture.stop();
             startChart(blankChart());
