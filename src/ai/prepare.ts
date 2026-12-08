@@ -1,10 +1,11 @@
 /**
  * Prepare: the AI reads the chart's notes (or, when there are none, the list
- * itself) and sets the chart up from them: the list, the chart's name and its
- * terms. This file holds the two steps around the requests: what is sent, and
- * what the answer leaves in the chart.
+ * itself) and makes the whole chart again from the chart and the notes; boxes
+ * may move. This file holds the two steps around the requests: what is sent,
+ * and what the answer leaves in the chart.
  */
 import { chartToNL } from '../model/nl';
+import { emptyChart } from '../model/ops';
 import type { Chart } from '../model/types';
 import { applyExtraction, isBlankChart, type ExtractedTerm, type Extraction } from './extraction';
 
@@ -12,22 +13,29 @@ export interface PrepareSource {
   /** Where the text comes from: the notes box, or the list written as lines. */
   from: 'notes' | 'list';
   text: string;
+  /** With notes on a chart that has boxes: the chart as its lines, which the answer keeps and adds to. */
+  current?: string;
 }
 
 /** The text Prepare reads, or null when the chart has neither notes nor a list. */
 export function prepareSource(chart: Chart): PrepareSource | null {
   const notes = chart.notes?.trim();
-  if (notes) return { from: 'notes', text: notes };
-  if (isBlankChart(chart) || chart.rows.every((r) => r.boxes.every((b) => !b.text.trim()))) return null;
+  const empty = isBlankChart(chart) || chart.rows.every((r) => r.boxes.every((b) => !b.text.trim()));
+  if (notes) return empty ? { from: 'notes', text: notes } : { from: 'notes', text: notes, current: chartToNL(chart).nl.text };
+  if (empty) return null;
   return { from: 'list', text: chartToNL(chart).nl.text };
 }
 
 /**
- * The chart set up from the answer: its list and name are the answer's, and
- * its terms are the answer's alone (the old terms and the typed list of terms
- * go). The notes, the settings and the categories stay.
+ * The chart made again from the answer: its boxes and arrows are the
+ * answer's, and a box with the same text as before keeps its look and
+ * category. The terms stay (the typed list, the meanings, the texts kept as
+ * typed), the answer's meanings filling in where the chart has none; so do
+ * the notes, the settings, the categories, and a name the chart already has.
  */
 export function applyPrepared(chart: Chart, answer: { extraction: Extraction; terms: ExtractedTerm[] }): Chart {
-  const { terms: _terms, textList: _list, nl: _nl, ...rest } = chart;
-  return applyExtraction(rest, answer.extraction, 'replace', answer.terms).chart;
+  const { nl: _nl, ...rest } = chart;
+  const made = applyExtraction(rest, answer.extraction, 'replace', answer.terms).chart;
+  const named = !isBlankChart(chart) && chart.name.trim() && chart.name !== emptyChart().name;
+  return named ? { ...made, name: chart.name } : made;
 }

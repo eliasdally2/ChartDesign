@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { AIErrorCode, ExtractResult, Progress } from '../ai/client';
 import { applyPrepared, prepareSource, type PrepareSource } from '../ai/prepare';
 import { capitalizeChart } from '../model/capitals';
+import { termList } from '../model/terms';
 import type { Chart } from '../model/types';
 import type { Apply } from './history';
 
@@ -60,8 +61,9 @@ export function usePrepare(opts: Options): Prepare {
       const result = await extractChart(src.text, {
         apiKey: o.apiKey,
         signal: ctrl.signal,
-        // The terms are made anew from the text: the old ones are not handed on.
-        terms: [],
+        // The chart's own terms and lines: the answer reuses the terms and keeps what the chart shows.
+        terms: termList(o.chart).map(({ text, meaning, other }) => ({ text, meaning, other })),
+        current: src.current,
         onProgress: (progress) => setRun((r) => (r.state === 'running' && r.ctrl === ctrl ? { ...r, progress } : r)),
       });
       // Stopped meanwhile (another chart was started or opened): the answer is for a chart that is gone.

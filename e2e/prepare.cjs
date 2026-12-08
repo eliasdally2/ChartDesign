@@ -252,7 +252,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.press('Control+Shift+Z');
   check((await boxes()) === 7, 'Redo brings the list back');
 
-  /* ---- Prepare again: the old terms go ---- */
+  /* ---- Prepare again: made from the chart and the notes, the old terms kept ---- */
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
   check((await page.locator('.notes-first').innerText()).startsWith('Stress activates'), 'the notes are still there after a reload');
@@ -261,11 +261,14 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.press('Enter');
   const zebra = page.getByLabel('Rename the term “Zebra”');
   check((await zebra.count()) === 1, 'a term added by hand is in the Terms tab');
+  const again = sent.length;
   await prepareTop.click();
   check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true', 'Prepare shows the List tab');
   await result.waitFor();
   await page.getByRole('tab', { name: 'Terms' }).click();
-  check((await zebra.count()) === 0 && (await page.getByLabel('Rename the term “ACTH”').count()) === 1, 'after Prepare the old term is gone, and the answer’s terms are there');
+  check(/<current_chart>\n[^<]*Stress →/.test(String(sent[again].body.input)), 'the chart is sent with the notes, as lines');
+  check(String(sent[again].body.input).includes('\n- Zebra\n'), 'and its terms are handed on');
+  check((await zebra.count()) === 1 && (await page.getByLabel('Rename the term “ACTH”').count()) === 1, 'after Prepare the old term stays, and the answer’s terms are there');
   await page.getByRole('tab', { name: 'List' }).click();
   await result.getByRole('button', { name: 'Close' }).click();
   check((await result.count()) === 0, 'the result can be put away');

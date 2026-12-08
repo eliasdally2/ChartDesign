@@ -95,6 +95,23 @@ describe('extractChart: the request sent to the API', () => {
     expect(msg).toContain(`<draft>\n${JSON.stringify(DRAFTS.insulin)}\n</draft>`);
   });
 
+  it('marks off the current chart in both messages, and leaves it out when there is none', () => {
+    expect(draftMessage('Text.', [], ' Stress → Cortisol\n')).toBe(
+      '<paragraph>\nText.\n</paragraph>\n\n<existing_terms>\n(none yet)\n</existing_terms>\n\n<current_chart>\nStress → Cortisol\n</current_chart>\n\nMake the whole flowchart again: the current chart, with what this paragraph adds.',
+    );
+    expect(draftMessage('Text.', [], '  ')).toBe(draftMessage('Text.', []));
+    const msg = checkMessage('Text.', [], DRAFTS.insulin, 'Stress → Cortisol');
+    expect(msg).toContain('</existing_terms>\n\n<current_chart>\nStress → Cortisol\n</current_chart>\n\n<draft>');
+    expect(checkMessage('Text.', [], DRAFTS.insulin)).not.toContain('current_chart');
+  });
+
+  it('sends the current chart in both requests when it is given', async () => {
+    const api = twoStage(DRAFTS.hpa, CHECKS.hpa);
+    await extractChart(PARAGRAPH, { apiKey: 'sk-proj-test', fetch: api.fetch, current: 'Stress → Hypothalamus' });
+    expect(api.sent).toHaveLength(2);
+    for (const s of api.sent) expect(String(s.body.input)).toContain('<current_chart>\nStress → Hypothalamus\n</current_chart>');
+  });
+
   it('sends a schema that strict mode accepts: every field required, no others allowed', () => {
     const walk = (node: unknown): void => {
       if (!node || typeof node !== 'object') return;

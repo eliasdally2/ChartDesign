@@ -62,6 +62,8 @@ export interface ExtractOptions extends RequestOptions {
   onProgress?: (p: Progress) => void;
   /** The chart's terms: the model reuses them for the same things. */
   terms?: KnownTerm[];
+  /** The chart the paragraph adds to, written as its lines: the answer keeps what it shows. */
+  current?: string;
 }
 
 function makeClient(opts: RequestOptions, timeout: number): OpenAI {
@@ -116,7 +118,7 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   opts.onProgress?.({ phase: 'thinking', connections: 0 });
   const first = await streamJSON(
     client,
-    { name: 'flowchart_draft', schema: DRAFT_SCHEMA, instructions: DRAFT_PROMPT, input: draftMessage(text, terms), maxTokens: 16000 },
+    { name: 'flowchart_draft', schema: DRAFT_SCHEMA, instructions: DRAFT_PROMPT, input: draftMessage(text, terms, opts.current), maxTokens: 16000 },
     opts,
     (soFar) => opts.onProgress?.({ phase: 'writing', connections: (soFar.match(/"cause"/g) ?? []).length }),
   );
@@ -138,7 +140,7 @@ export async function extractChart(paragraph: string, opts: ExtractOptions): Pro
   try {
     second = await streamJSON(
       client,
-      { name: 'flowchart_check', schema: CHECK_SCHEMA, instructions: CHECK_PROMPT, input: checkMessage(text, terms, draft), maxTokens: 20000 },
+      { name: 'flowchart_check', schema: CHECK_SCHEMA, instructions: CHECK_PROMPT, input: checkMessage(text, terms, draft, opts.current), maxTokens: 20000 },
       opts,
     );
   } catch (e) {

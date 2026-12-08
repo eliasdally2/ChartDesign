@@ -14,6 +14,8 @@ const FORMATTING = `Formatting: write chemical, physiological and mathematical n
 
 const EXISTING_TERMS = `Existing terms: the message lists the terms the user's chart already uses, with what each stands for and its other names. When the paragraph mentions one of those things, under any name (its full name, an abbreviation, another name, a plural or another form), use the existing term word for word, exactly as listed (the same spelling, capitals and abbreviation), so its box joins the box already in the chart. Make a new term only for a thing the list does not have.`;
 
+const CURRENT = `Current chart: the message may also hold the user's current chart, marked off as <current_chart>, written as lines: "A → B" is an arrow from box A to box B, "(stimulate)" or "(inhibit)" after the arrow gives its type, text after a colon in those brackets is its label, and a line with one text and no arrow is a box on its own. The paragraph is then the user's notes on that chart, and the answer is the whole chart again, made from both: keep every box and every arrow the current chart shows, in its words, with its types and labels, unless the paragraph says otherwise, and add what the paragraph adds. What the current chart shows counts as said, as if the paragraph said it, and its box texts are terms as they stand. The boxes may be put in a new order.`;
+
 const CONNECTIONS = `Connections: one for each place where the paragraph says, or clearly means, that one box causes, leads to, stimulates or inhibits another. The cause is the box that acts; the effect is the box that changes because of it. Always point from cause to effect, including for feedback, where a later step acts back on an earlier one.
 - "stimulates" when the cause increases, activates, releases, promotes or produces the effect.
 - "inhibits" when the cause decreases, suppresses, blocks or prevents the effect. Negative feedback is an "inhibits" connection from the later step back to the earlier one.
@@ -31,6 +33,8 @@ Summary: two or three sentences on what the paragraph says happens, true to the 
 Terms: one entry for each distinct thing the chart will name: every box, and every arrow label that names a thing (a hormone, a transmitter, a receptor, an enzyme, a structure). "term" is the words the chart uses for it. "stands_for" says what it is or stands for in a few words ("adrenocorticotropic hormone" for "ACTH"), or is an empty string when the term already says it in full. "other_names" lists other names and abbreviations for the same thing, from the paragraph or in common use, and is empty if there are none. Never use two terms for one thing.
 
 ${EXISTING_TERMS}
+
+${CURRENT}
 
 Progression: the chain of events in order, one short sentence per step, as the paragraph describes it, feedback included. The chart follows it.
 
@@ -53,6 +57,7 @@ First read the paragraph closely and work out the chain of events it describes. 
 - Missing or extra connections: is a cause and effect the paragraph states not drawn, or one drawn that it does not state or clearly mean?
 - Wording: every box text, and every label that names a thing, must be one of the terms, word for word. Where an existing term is the same thing, the chart must use that term exactly as listed. Each term's "stands_for" and "other_names" must be right.
 - Formatting: is every subscript, superscript and Greek letter written as the formatting rule below says, in the terms, the boxes and the labels alike?
+- The current chart, when the message has one: is every box and arrow it shows still there, in its words, unless the paragraph says otherwise?
 
 Fix every slip in the chart you return, and keep what is right as it is: the same ids, terms, wording and order. In "fixes", say each thing you changed and why, one plain sentence each, naming the boxes ("Cortisol suppresses the immune response, so that arrow now inhibits"). If the draft is right, return it unchanged with no fixes. The chart shows the paragraph: do not add to it from your own knowledge.
 
@@ -65,6 +70,8 @@ Boxes: ${WORDING}
 ${FORMATTING}
 
 ${EXISTING_TERMS}
+
+${CURRENT}
 
 ${CONNECTIONS}
 
@@ -88,10 +95,17 @@ function termsBlock(terms: KnownTerm[]): string {
 
 const paragraphBlock = (paragraph: string) => `<paragraph>\n${paragraph.trim()}\n</paragraph>`;
 
-/** The draft's message: the paragraph and the chart's terms, each marked off. */
-export const draftMessage = (paragraph: string, terms: KnownTerm[]) =>
-  `${paragraphBlock(paragraph)}\n\n${termsBlock(terms)}\n\nMake the flowchart for this paragraph.`;
+/** The chart the paragraph adds to, as its lines, marked off; nothing when there is none. */
+const currentBlock = (current?: string) => (current?.trim() ? `\n\n<current_chart>\n${current.trim()}\n</current_chart>` : '');
 
-/** The check's message: the paragraph, the chart's terms and the draft. */
-export const checkMessage = (paragraph: string, terms: KnownTerm[], draft: Draft) =>
-  `${paragraphBlock(paragraph)}\n\n${termsBlock(terms)}\n\n<draft>\n${JSON.stringify(draft)}\n</draft>\n\nCheck the draft against the paragraph and return the corrected chart, what you fixed, and any medical notes.`;
+/** The draft's message: the paragraph, the chart's terms and the current chart, each marked off. */
+export const draftMessage = (paragraph: string, terms: KnownTerm[], current?: string) =>
+  `${paragraphBlock(paragraph)}\n\n${termsBlock(terms)}${currentBlock(current)}\n\n${
+    current?.trim() ? 'Make the whole flowchart again: the current chart, with what this paragraph adds.' : 'Make the flowchart for this paragraph.'
+  }`;
+
+/** The check's message: the paragraph, the chart's terms, the current chart and the draft. */
+export const checkMessage = (paragraph: string, terms: KnownTerm[], draft: Draft, current?: string) =>
+  `${paragraphBlock(paragraph)}\n\n${termsBlock(terms)}${currentBlock(current)}\n\n<draft>\n${JSON.stringify(draft)}\n</draft>\n\nCheck the draft against the paragraph${
+    current?.trim() ? ' and the current chart' : ''
+  } and return the corrected chart, what you fixed, and any medical notes.`;
