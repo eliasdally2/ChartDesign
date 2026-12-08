@@ -15,13 +15,15 @@ const CHART_KEY = 'chartdesign:chart:v1';
 async function startWithSample(page, entries = {}, chart = SAMPLE) {
   await page.evaluate(
     ([key, chart, more]) => {
-      // The app saves its chart as the page goes away: keep it from writing over the one put in here.
-      const stop = (e) => e.stopImmediatePropagation();
-      window.addEventListener('pagehide', stop, true);
-      window.addEventListener('visibilitychange', stop, true);
       localStorage.clear();
       localStorage.setItem(key, JSON.stringify(chart));
       for (const [k, v] of Object.entries(more)) localStorage.setItem(k, v);
+      // Until the reload, the app's own saves (a moment after it loads, and as the page goes away) would write its
+      // blank chart over the one put in here: this page writes nothing more under that key.
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k !== key) set.call(this, k, v);
+      };
     },
     [CHART_KEY, chart, entries],
   );
