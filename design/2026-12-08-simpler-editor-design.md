@@ -28,6 +28,12 @@ Each point of the proposal was marked by the user; these are theirs.
 - **Typing like Word's SmartArt text pane:** Tab moves an item in, under the item above (it gets an arrow from it); the opposite key moves it out.
 - **Built in stages, list first** (approach A below; the how was left to me and the user was told).
 
+### Added by the user later on 2026-12-08
+
+- **Every edit shows in every panel.** "Ensure that any edit / text typing / arrow / .. is always mirrored in the other app's panels, so that I can start editing a graph in one panel and continue in the other panels as long as it is the same diagram."
+- **Terms, important phrases and categories are kept until a new chart.** When boxes are deleted but the chart is still the same one, the terms, phrases and categories written in their panels stay, "since they can get reused", and stay in the drop-down list. They go only when deleted in their own panel, or when a new chart is made.
+- **Capital letters, done correctly.** Every box's text is capitalized, wherever it was typed, and shows capitalized in every panel. Next to the capitalized text is a button **"Don't capitalize this"**; pressing it keeps the user's own input, in every panel.
+
 ## Goals
 
 - Three ways in instead of eight, each doing more.
@@ -63,6 +69,29 @@ Each point of the proposal was marked by the user; these are theirs.
 - **C. All at once.** One switch at the end; nothing to try for a long time, and harder to tell which part went wrong.
 
 ## The design
+
+### Every panel is a view of the one chart (all stages)
+
+The chart model is the only copy of the chart; every panel reads it and writes to it through `apply`. No panel keeps its own copy of a text beyond the field being typed in, and that field writes through on every keystroke, as the list does today. So an edit started in one panel can be carried on in any other: the box being typed in the list can be tapped on the chart and typing goes on there, with the same text and one undo step.
+
+- Typing in a list item shows in the chart at once. What the typing means beyond its text (`A → B` making an item under it, `+ ` making the arrow ⊕) is read when the item is left or Enter is pressed, as today, so items do not appear and move while the user is still typing.
+- The panels that keep text of their own today are folded in: the Lines tab goes (stage 1); the Mermaid code view (stage 4) follows the chart while it is open, and an edit there changes the chart.
+- Each stage's e2e tests make an edit in one panel and check every other: list ↔ chart (text, arrow type, label, new and deleted boxes), chart toolbar ↔ list settings, Terms ↔ boxes, Style ↔ boxes, Ask AI ↔ list and chart, Mermaid code ↔ chart; and they start an edit in one panel and finish it in another.
+
+### Terms, phrases and categories are kept until a new chart (stage 1)
+
+- When a change takes a text out of the chart (a box, note box or arrow label is deleted, from any panel or by an AI change), the text **stays a term**: it is kept with the chart, saved in its file, listed in the Terms panel as not used in the chart, and offered in the drop-down suggestions as today's unused terms are.
+- Changing a text (typing, fixing a typo, renaming) does not keep the old text; only deleting does. (My call: otherwise every half-typed word would become a term.)
+- A kept term goes only when it is deleted in the Terms panel, or when a **new chart** is started (New chart, the Start screen). Opening a file brings that file's own terms.
+- Meanings and other names given to a term already stay; categories already stay when their boxes are deleted. Both get tests so it stays that way.
+
+### Capital letters (stage 1)
+
+- **What is capitalized:** the first letter of a box's text: chart boxes, note boxes, and the boxes of a flow chart beside an arrow. [Waiting for the user: sentence case or every word; arrow labels too or not.]
+- **Correctly:** the first word is judged once it is finished (a space, an arrow or the end of typing follows it), so names that start with a small letter stay as they are: a first word with a capital or a digit after its first letter (`cAMP`, `pH`, `mRNA`, `p53`, `mTORC1`), one starting with a Greek letter (`α-cells`, `β-blockers`), one on a short list of small-letter medical names (`iNOS`, `eNOS`, `siRNA`, `kDa`, …), or a term the chart's Terms list spells with a small letter.
+- **Wherever the text comes from:** typing in any panel, pasting, the AI, presets, and files opened (a box saved as kept-as-typed stays so).
+- **"Don't capitalize this":** a button next to the text, shown on the item being typed and in the chart's text editor right after the app capitalizes it, and in the box's toolbar and settings afterwards. Pressing it puts the first letter back as typed and marks the box to be kept as typed (`Box.keepCase`, saved in the file); every panel then shows the typed form. The same place offers to capitalize it again.
+- The writing check's "starts with a small letter" warning skips boxes kept as typed.
 
 ### Stage 1: typing in the list (Build)
 
@@ -119,7 +148,7 @@ The chart model is the only copy. The list (`outline`) and the drawing are read 
 
 ## Testing
 
-- Model operations (sibling, step in between, a name that is a box becoming a link, arrow words in items) get unit tests first.
+- Model operations (sibling, step in between, a name that is a box becoming a link, arrow words in items, kept terms, capitalization and its exceptions) get unit tests first.
 - Each stage gets e2e steps on iPad sizes with touch: tap targets ≥ 44 px, nothing that needs hover, the on-screen-keyboard path (buttons, not Tab), and the keyboard path (Tab, Shift+Tab).
 - AI change requests are tested against recorded answers, like the other AI features; the decision between notes and a change gets unit tests.
 - After each stage: whole suite, every e2e script, Pages build, the e2e scripts again against the live site.
