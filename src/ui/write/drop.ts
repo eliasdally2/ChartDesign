@@ -1,3 +1,6 @@
+import { dropItem, outline } from '../../model/outline';
+import type { Chart } from '../../model/types';
+
 /** Sideways movement that changes the level by one, in px. */
 export const LEVEL_STEP = 28;
 
@@ -39,7 +42,8 @@ function gaps(lines: readonly ShownLine[], block: ReadonlySet<string>) {
   const home = first < 0 ? -1 : lines.slice(0, first).filter((l) => !block.has(l.id)).length;
   const at = (g: number) =>
     g === home ? mine[0].top : g === 0 ? others[0].top : g === others.length ? others[g - 1].bottom : (others[g - 1].bottom + others[g].top) / 2;
-  const far = (g: number, y: number) => (g === home ? Math.max(0, mine[0].top - y, y - mine[mine.length - 1].bottom) : Math.abs(at(g) - y));
+  const far = (g: number, y: number) =>
+    g === home ? Math.max(0, mine[0].top - y, y - mine[mine.length - 1].bottom) : Math.abs(at(g) - y);
   return { others, home, at, far };
 }
 
@@ -66,4 +70,34 @@ export function dropTarget(lines: readonly ShownLine[], block: ReadonlySet<strin
     opens: prev && prev.folded && depth === prev.depth + 1 ? prev.id : undefined,
     still: gap === home && depth === depth0,
   };
+}
+
+/** Where the drop line is drawn, and what its tag says: the level the item lands at, and the item it is under. */
+export interface DropLine {
+  y: number;
+  depth: number;
+  parent?: string;
+}
+
+/**
+ * The drop line of a drop at `t`, from the chart the drop makes: in a chart with merging arrows, a row's order or an
+ * arrow from another box that came first can put the item elsewhere than the gap says. The line is drawn under the
+ * line the item will follow (where that one is hidden, under the folded item that hides it), at the level it will be,
+ * and the tag names the item it will be under.
+ */
+export function dropLine(chart: Chart, id: string, t: DropTarget, lines: readonly ShownLine[], block: ReadonlySet<string>): DropLine {
+  const here = { y: t.y, depth: t.depth, parent: t.parent };
+  if (t.still) return here;
+  const next = dropItem(chart, id, { after: t.after, depth: t.depth });
+  if (next === chart) return here;
+  const items = outline(next);
+  const k = items.findIndex((it) => it.box.id === id);
+  if (k < 0) return here;
+  const { others, at } = gaps(lines, block);
+  const up = new Map(outline(chart).map((it) => [it.box.id, it.parent]));
+  let gap = 0;
+  for (let p: string | undefined = items[k - 1]?.box.id; p !== undefined && !gap; p = up.get(p)) {
+    gap = others.findIndex((l) => l.id === p) + 1;
+  }
+  return { y: at(gap), depth: items[k].depth, parent: items[k].parent };
 }

@@ -26,7 +26,7 @@ import { SideChartOpener } from '../arrowParts';
 import { boxCaption, Icon, type Linking, type Selection } from '../controls';
 import type { Apply } from '../history';
 import { BoxLook, JoinLook } from '../Look';
-import type { DropTarget, ShownLine } from './drop';
+import { dropLine, type DropTarget, type ShownLine } from './drop';
 import { blockEnd, levelFold, openAbove, shownItems, underCounts, type ShowLevel } from './fold';
 import { ItemPanel } from './ItemPanel';
 import { useDrag } from './useDrag';
@@ -273,7 +273,12 @@ export function WritePanel(p: WriteProps) {
   const dragAt = drag ? shown.findIndex((it) => it.box.id === drag.id) : -1;
   const dragged = dragAt >= 0 ? blockAt(dragAt) : null;
   const dragUnder = drag ? (under.get(drag.id) ?? 0) : 0;
-  const dropParent = drag?.target.parent;
+  /** The drop line and its tag, from where the item will really land: worked out again only when the gap or level changes. */
+  const aim = drag?.target;
+  const landing = useMemo(
+    () => (drag && dragged ? dropLine(chart, drag.id, drag.target, measure(), dragged) : null),
+    [chart, drag?.id, aim?.gap, aim?.depth, aim?.after, aim?.still], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   /** While an arrow is drawn: whether each other box can be its other end. */
   const targets = useMemo(() => {
@@ -415,11 +420,11 @@ export function WritePanel(p: WriteProps) {
               );
             })}
           </div>
-          {drag && (
-            <div className="wl-drop" style={{ top: drag.target.y, '--d': drag.target.depth } as CSSProperties}>
+          {drag && landing && (
+            <div className="wl-drop" style={{ top: landing.y, '--d': landing.depth } as CSSProperties}>
               <span className="wl-drop-tag">
-                {`Level ${drag.target.depth + 1} · ${
-                  dropParent ? `under “${boxCaption(items[at.get(dropParent) ?? -1]?.box, 30)}”` : 'top level'
+                {`Level ${landing.depth + 1} · ${
+                  landing.parent ? `under “${boxCaption(items[at.get(landing.parent) ?? -1]?.box, 30)}”` : 'top level'
                 }`}
               </span>
             </div>
