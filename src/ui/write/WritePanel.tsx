@@ -1,0 +1,255 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lostNotice } from '../../model/lost';
+import type { Marks } from '../../model/marks';
+import { boxKey } from '../../model/nl';
+import {
+  addItemAfter,
+  canArrow,
+  commitTyped,
+  indentItem,
+  moveItem,
+  outdentItem,
+  outline,
+  parseOutlineText,
+  pasteItems,
+  removeItem,
+  type OutlineItem,
+} from '../../model/outline';
+import { duplicateTexts } from '../../model/terms';
+import type { Chart } from '../../model/types';
+import { SideChartOpener } from '../arrowParts';
+import { boxCaption, Icon, type Linking, type Selection } from '../controls';
+import type { Apply } from '../history';
+import { shownItems } from './fold';
+import { WriteLine, type Pick } from './WriteLine';
+
+export interface WriteProps {
+  chart: Chart;
+  apply: Apply;
+  selection: Selection;
+  select: (s: Selection) => void;
+  /** Box whose text field should take the focus (it was just made, or moved). */
+  focusBox: string | null;
+  setFocusBox: (id: string | null) => void;
+  /** The arrow being drawn: the next box tapped is its other end. */
+  linking: Linking | null;
+  setLinking: (l: Linking | null) => void;
+  onLinkTo: (target: string) => void;
+  /** Shown above the list (Ask AI). */
+  top?: ReactNode;
+  /** Opens the flow chart beside an arrow, to edit it (with the box to type in first); absent where none can be made. */
+  onSideChart?: (arrowId: string, boxId?: string) => void;
+  /** Goes up each time the chart's toolbar asks for the selected box's look (its All settings). */
+  lookRequest?: number;
+  /** What the AI's last answer changed: lines with those boxes or arrows are marked. */
+  marks?: Marks;
+  /** The items whose sub-items are hidden, by box id; kept while the app is open. */
+  folded: ReadonlySet<string>;
+  setFolded: (f: ReadonlySet<string>) => void;
+  /** Says which arrows a change took away, with Undo. */
+  onNotice?: (text: string) => void;
+}
+
+/** The item whose panel (⌄) is open: with its box's look open, or at the label of the arrow `label`. */
+export type OpenPanel = { id: string; look?: boolean; label?: string };
+
+/**
+ * The chart written as a multi-level list: each line is a box, and a line one
+ * level in hangs from the line above it, with an arrow from it. Every change
+ * goes through the outline's operations, so the chart and the list stay one.
+ */
+export function WritePanel(p: WriteProps) {
+  const { chart, apply, selection, select, setFocusBox, linking } = p;
+  const marked = useMemo(() => new Set([...(p.marks?.boxes ?? []), ...(p.marks?.arrows ?? [])]), [p.marks]);
+  const items = useMemo(() => outline(chart), [chart]);
+  const at = useMemo(() => new Map(items.map((it, i) => [it.box.id, i])), [items]);
+  const shown = useMemo(() => shownItems(items, p.folded), [items, p.folded]);
+  const dups = useMemo(() => new Set(duplicateTexts(chart).map((d) => d.key)), [chart]);
+  const [panel, setPanel] = useState<OpenPanel | null>(null);
+  const [width, setWidth] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const lineRefs = useRef(new Map<string, HTMLElement>());
+
+  // The selected line: a box's own; for an arrow, or a note box beside an arrow's label, that of the box the arrow starts at.
+  const note = selection?.type === 'box' ? chart.sideBoxes?.find((s) => s.id === selection.id) : undefined;
+  const arrowId = selection?.type === 'arrow' ? selection.id : note?.arrowId;
+  const arrow = arrowId ? chart.arrows.find((a) => a.id === arrowId) : undefined;
+  const selId = arrow ? (arrow.up ? arrow.to : arrow.from) : selection && selection.type !== 'arrow' && !note ? selection.id : undefined;
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(Math.round(el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Keep the selected line in view when it was picked on the chart.
+  useEffect(() => {
+    if (!selId) return;
+    const el = lineRefs.current.get(selId);
+    if (el && !el.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [selId, arrowId]);
+
+  const typingHere = () => !!document.activeElement?.matches?.('.wl-text');
+  /** The items typed in since their text was last read: only what was typed is read for arrows, labels and new items. */
+  const typed = useRef(new Set<string>());
+  const commit = (c: Chart, id: string) => (typed.current.delete(id) ? commitTyped(c, id) : { chart: c, boxId: id });
+  const created = (res: { chart: Chart; boxId: string }) => {
+    if (!res.boxId) return;
+    apply(() => res.chart);
+    select({ type: 'box', id: res.boxId });
+    setFocusBox(res.boxId);
+  };
+  /** Says which arrows went from `before` to `after`, if any did. */
+  const tell = (before: Chart, after: Chart) => {
+    const text = lostNotice(before, after);
+    if (text) p.onNotice?.(text);
+  };
+  /** A change to an item that may move its line: the field being typed in keeps the focus, and arrows that went are told. */
+  const act = (id: string, fn: (c: Chart) => Chart) => {
+    const next = fn(chart);
+    if (next === chart) return;
+    const typing = typingHere();
+    apply(() => next);
+    if (typing) setFocusBox(id);
+    tell(chart, next);
+  };
+  const level = (id: string, dir: -1 | 1) => act(id, (c) => (dir > 0 ? indentItem(c, id) : outdentItem(c, id)));
+  const remove = (it: OutlineItem) => {
+    const i = at.get(it.box.id) ?? -1;
+    if (i < 0 || items.length <= 1) return;
+    const to = items[i - 1] ?? items[i + 1];
+    const typing = typingHere();
+    const next = removeItem(chart, it.box.id);
+    apply(() => next);
+    select({ type: 'box', id: to.box.id });
+    if (typing) setFocusBox(to.box.id);
+    tell(chart, next);
+  };
+  const enter = (it: OutlineItem) => {
+    const id = it.box.id;
+    // Enter on an empty item under another takes it a level out, as in a word processor's list.
+    if (!it.box.text.trim() && it.parent && !items.some((x) => x.parent === id)) {
+      act(id, (c) => outdentItem(c, id));
+      return;
+    }
+    const read = commit(chart, id);
+    created(addItemAfter(read.chart, read.boxId));
+  };
+  const paste = (it: OutlineItem, text: string): boolean => {
+    const lines = parseOutlineText(text);
+    if (lines.length < 2) return false;
+    created(pasteItems(chart, it.box.id, lines));
+    return true;
+  };
+  const openPanel = (id: string, open: OpenPanel | null) => {
+    if (id !== selId) select({ type: 'box', id });
+    setPanel(open);
+  };
+
+  /** While an arrow is drawn: whether each other box can be its other end. */
+  const targets = useMemo(() => {
+    if (!linking) return null;
+    const out = new Map<string, Pick>();
+    for (const it of items) {
+      const id = it.box.id;
+      if (id !== linking.id) out.set(id, linking.way === 'out' ? canArrow(chart, linking.id, id) : canArrow(chart, id, linking.id));
+    }
+    return out;
+  }, [chart, items, linking]);
+  const linkFrom = linking ? boxCaption(items[at.get(linking.id) ?? -1]?.box, 24) : '';
+  const lastTop = [...items].reverse().find((it) => it.depth === 0) ?? items[items.length - 1];
+  const fresh = items.length <= 1 && !items[0]?.box.text.trim();
+
+  return (
+    <SideChartOpener.Provider value={p.onSideChart}>
+      <div className="write">
+        {linking && (
+          <div className="write-banner" role="status">
+            <span>
+              {linking.way === 'out' ? (
+                <>
+                  Tap the box the arrow from <b>{linkFrom}</b> should go to, here or on the chart.
+                </>
+              ) : (
+                <>
+                  Tap the box the arrow to <b>{linkFrom}</b> should come from, here or on the chart.
+                </>
+              )}
+            </span>
+            <button type="button" onClick={() => p.setLinking(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        <div className="write-scroll" ref={scroller}>
+          {p.top}
+          <div className={`write-list${linking ? ' picking' : ''}`} role="list" aria-label="The chart, written as a list">
+            {shown.map((it, j) => {
+              const id = it.box.id;
+              return (
+                <WriteLine
+                  key={id}
+                  chart={chart}
+                  apply={apply}
+                  select={select}
+                  it={it}
+                  width={width}
+                  first={j === 0}
+                  selected={id === selId}
+                  dup={dups.has(boxKey(it.box.text))}
+                  marked={marked}
+                  focus={p.focusBox === id}
+                  typed={typed.current}
+                  onFocused={() => setFocusBox(null)}
+                  pick={targets ? (id === linking?.id ? 'from' : (targets.get(id) ?? { ok: false })) : undefined}
+                  way={linking?.way ?? 'out'}
+                  onPick={() => p.onLinkTo(id)}
+                  open={panel?.id === id}
+                  onOpen={() => openPanel(id, panel?.id === id ? null : { id })}
+                  onLabel={() => openPanel(id, { id, label: it.arrow?.id })}
+                  onEnter={() => enter(it)}
+                  onBackEmpty={() => remove(it)}
+                  onLevel={(d) => level(id, d)}
+                  onMove={(d) => act(id, (c) => moveItem(c, id, d))}
+                  onStep={(d) => {
+                    const to = shown[j + d];
+                    if (to) setFocusBox(to.box.id);
+                  }}
+                  onPaste={(text) => paste(it, text)}
+                  lineRef={(el) => {
+                    if (el) lineRefs.current.set(id, el);
+                    else lineRefs.current.delete(id);
+                  }}
+                />
+              );
+            })}
+          </div>
+          {!linking && lastTop && (
+            <button type="button" className="write-add" onClick={() => created(addItemAfter(chart, lastTop.box.id))}>
+              <Icon name="plus" /> Add an item
+            </button>
+          )}
+          {fresh && (
+            <ul className="write-tips">
+              <li>
+                Type a box and press <b>Enter</b> for the next one.
+              </li>
+              <li>
+                <b>→</b> puts an item under the one above it, with an arrow from it; <b>←</b> takes it back out (Tab and Shift+Tab on a keyboard).
+              </li>
+              <li>
+                <b>⌄</b> opens an item’s arrows, label, look and place.
+              </li>
+              <li>
+                While typing: start with <code>+</code> or <code>-</code> for stimulates or inhibits, <code>(label)</code> for a label, and{' '}
+                <code>A → B</code> for a box under a box. A name already in the chart gets an arrow to that box.
+              </li>
+            </ul>
+          )}
+        </div>
+      </div>
+    </SideChartOpener.Provider>
+  );
+}

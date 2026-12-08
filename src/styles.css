@@ -1892,6 +1892,273 @@ input.li-label::placeholder {
   vertical-align: -3px;
 }
 
+/* ---------- Write: the chart written as a list ---------- */
+
+.write {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+/* Picking the other end of an arrow being drawn. */
+.write-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  background: var(--accent-weak);
+  border-bottom: 1px solid var(--border);
+  color: #173a8f;
+  flex: none;
+}
+.write-banner span {
+  flex: 1;
+}
+.write-banner button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.write-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 8px 45vh 4px;
+  overscroll-behavior: contain;
+}
+.wl {
+  --d: 0;
+  /* A level steps in 22px, less in a narrow pane, so that a deep line keeps room to type in. */
+  --step: min(22px, calc(36cqw / max(var(--d), 1)));
+  position: relative;
+}
+/* A thin line down the left of the sub-items of each level, in that level's colour. */
+.wl-guide {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: calc(44px + var(--k) * var(--step) + var(--step) / 2 - 1px);
+  width: 2px;
+  opacity: 0.3;
+  pointer-events: none;
+}
+.wl-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  min-height: 48px;
+  padding: 2px 0;
+  border-radius: 10px;
+}
+.wl.sel > .wl-row {
+  background: var(--accent-weak);
+}
+.wl-row.marked {
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+.wl-grip {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #9aa3ad;
+  font-size: 18px;
+  touch-action: none;
+}
+.wl-indent {
+  flex: none;
+  width: calc(var(--d) * var(--step));
+}
+/* Where the collapse triangle goes, so that the texts of one level line up. */
+.wl-fold {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.wl-bullet {
+  flex: none;
+  width: 16px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  line-height: 1;
+}
+.wl-sign {
+  flex: none;
+  min-width: 26px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The text and its label: the label goes under the text when there is no room beside it. */
+.wl-body {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+textarea.wl-text {
+  flex: 1 1 60%;
+  min-width: 0;
+  min-height: 44px;
+  resize: none;
+  overflow: hidden;
+  padding: 10px 6px;
+  line-height: 1.35;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+}
+textarea.wl-text:focus {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+.wl-label {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  margin-left: auto;
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-style: italic;
+  white-space: normal;
+  text-align: left;
+}
+.wl-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.wl-level {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--accent);
+  font-size: 20px;
+  font-weight: 700;
+}
+/* ⌄ has a border, so that it does not read as the collapse triangle. */
+.wl-open {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--muted);
+}
+.wl-open.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wl-open.on svg {
+  transform: rotate(180deg);
+}
+/* Picking the other end of an arrow: every line is one big button. */
+.write-list.picking .wl-row.off {
+  opacity: 0.45;
+}
+.wl-row.from {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--accent-weak);
+}
+.wl-pick {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  justify-content: flex-end;
+  padding: 0 10px;
+}
+.wl-pick:not(:disabled) {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.wl-pick:disabled {
+  opacity: 1;
+}
+.wl-why {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  color: var(--muted);
+}
+/* What shows under a line starts under its text; further left for a deep line in a narrow pane. */
+.wl-also,
+.wl-under {
+  margin-left: min(calc(130px + var(--d) * var(--step)), 40cqw);
+  margin-right: 4px;
+}
+.wl-also {
+  padding: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.wl-also i {
+  color: var(--text);
+}
+.wl-also-sign {
+  font-weight: 700;
+}
+.wl-also-label {
+  font-style: italic;
+}
+.wl-also.marked {
+  padding-left: 8px;
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+.wl-under {
+  margin-bottom: 6px;
+}
+.wl-under button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.write-add {
+  min-height: 44px;
+  margin: 10px 4px 0 44px;
+  border-style: dashed;
+  color: var(--muted);
+}
+.write-tips {
+  margin: 18px 6px 0;
+  padding: 12px 14px 12px 30px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fafbfc;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.write-tips li + li {
+  margin-top: 6px;
+}
+
 /* An arrow's settings, under its item. */
 .arrow-card {
   margin: 2px 4px 8px 42px;
