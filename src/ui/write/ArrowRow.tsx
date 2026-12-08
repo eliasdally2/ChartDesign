@@ -36,6 +36,8 @@ export interface RowProps {
   onMore: () => void;
   /** Set (anew each time) when the panel is opened at this arrow's label: its field takes the focus. */
   focus?: object;
+  /** Its label's field has taken the focus asked for: once only, not again when the row is drawn anew. */
+  onFocused?: () => void;
 }
 
 /**
@@ -67,6 +69,7 @@ export function ArrowRow(p: RowProps) {
     if (!p.focus || !drawn) return;
     setJustOn(true);
     setFocusAsk((n) => n + 1);
+    p.onFocused?.();
   }, [p.focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setType = (v: string) => {

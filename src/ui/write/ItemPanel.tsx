@@ -16,6 +16,8 @@ export interface PanelProps {
   it: OutlineItem;
   /** How it was opened: at an arrow's label, that label's field takes the focus. */
   open: OpenPanel;
+  /** The label's field it was opened at has taken the focus. */
+  onLabelShown: () => void;
   onClose: () => void;
   /** A change that may take arrows away: those are told in a notice, with Undo. */
   change: (fn: (c: Chart) => Chart) => void;
@@ -118,6 +120,7 @@ export function ItemPanel(p: PanelProps) {
               more={more === k}
               onMore={() => setMore(more === k ? null : k)}
               focus={p.open.label && p.open.label === r.arrow?.id ? p.open : undefined}
+              onFocused={p.onLabelShown}
             />
           );
         })

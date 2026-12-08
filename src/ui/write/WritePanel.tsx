@@ -416,6 +416,8 @@ export function WritePanel(p: WriteProps) {
                         select={select}
                         it={it}
                         open={panel}
+                        // Its label's field takes the focus once: a row drawn anew (Points moves it) does not take it again.
+                        onLabelShown={() => setPanel((o) => (o?.label ? { id: o.id } : o))}
                         onClose={() => setPanel(null)}
                         change={(fn) => act(id, fn)}
                         onCreated={(res) => {

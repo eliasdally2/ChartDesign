@@ -533,6 +533,15 @@ const TIPS = [
     ['Label of the arrow from “Pancreatic β-cells release insulin”', 'GLUT4 translocation'],
     'with that label’s field ready to type in',
   );
+  // Points turns the arrow round: its row goes from Arrows into to Arrows out, drawn anew there.
+  await panel.getByRole('button', { name: 'More for the arrow from “Pancreatic β-cells release insulin”' }).tap();
+  await page.evaluate(() => document.activeElement?.blur());
+  await panel.getByRole('radio', { name: /^Away from/ }).tap();
+  check((await ends('out')).includes('→ Pancreatic β-cells release insulin'), 'Points → Away from moves the labelled arrow to Arrows out');
+  check(
+    !/^Label of the arrow/.test((await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) ?? ''),
+    'and its Label field does not take the focus again: it did once, when the label was tapped',
+  );
   await panel.getByRole('button', { name: 'Done' }).tap();
   check((await panel.count()) === 0, 'Done closes the panel');
 
