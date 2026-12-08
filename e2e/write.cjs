@@ -849,6 +849,38 @@ const TIPS = [
   same(await delOnly.locator('.ip-why').textContent(), 'It is the only box in the chart', 'and says so in words');
   check(await delOnly.locator('.ip-why').isVisible(), 'shown');
 
+  /* ---- while the other end of an arrow is picked, Write's own selections are not the pick ---- */
+  await startWithSample(page, WRITE_TAB);
+  await page.waitForTimeout(450);
+  const arrowsAtStart = (await stored(page)).arrows.map((a) => a.id);
+  const banner = page.locator('.write-banner');
+  const pickTo = async (text) => {
+    await opener(text).tap();
+    await panel.getByRole('button', { name: '+ Arrow to another box' }).tap();
+    await panel.getByRole('button', { name: 'Pick on the chart' }).tap();
+  };
+  await pickTo('Pancreatic');
+  check((await banner.count()) === 1, 'picking where an arrow from a level-2 item goes');
+  await level('Level 1').tap();
+  same(await lines(page), ['High blood glucose'], 'Show: Level 1 meanwhile hides its line, and selects the line above');
+  await page.waitForTimeout(450);
+  same((await stored(page)).arrows.map((a) => a.id), arrowsAtStart, 'that line is not taken as the pick: no arrow is drawn to it');
+  check((await banner.count()) === 1, 'and the picking goes on');
+  if (await banner.count()) await banner.getByRole('button', { name: 'Cancel' }).tap();
+  await startWithSample(page, WRITE_TAB);
+  await pickTo('Blood glucose falls');
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  await panel.getByRole('button', { name: 'Delete “Blood glucose falls”' }).tap();
+  await page.waitForTimeout(450);
+  c = await stored(page);
+  check(!c.rows.some((r) => r.boxes.some((b) => b.id === 'n5')), 'Delete in the panel left open while picking deletes the item');
+  same(
+    c.arrows.map((a) => a.id),
+    arrowsAtStart.filter((id) => id !== 'e4' && id !== 'e5'),
+    'and the line selected after it is not taken as the pick: no arrow is added',
+  );
+  check((await banner.count()) === 0, 'the picking ends with the item it was from');
+
   /* ---- All settings on the chart's toolbar ---- */
   await startWithSample(page, WRITE_TAB);
   await opener('High blood glucose').tap();

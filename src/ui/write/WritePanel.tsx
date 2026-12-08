@@ -36,6 +36,7 @@ export interface WriteProps {
   chart: Chart;
   apply: Apply;
   selection: Selection;
+  /** Selects something; never the other end of the arrow being drawn, which only `onLinkTo` is. */
   select: (s: Selection) => void;
   /** Box whose text field should take the focus (it was just made, or moved). */
   focusBox: string | null;
