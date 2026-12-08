@@ -2248,6 +2248,143 @@ textarea.wl-text:focus {
   color: var(--muted);
   font-size: 14px;
 }
+/* + Arrow to (or from) another box, under its list of arrows; its field, Pick on the chart and the boxes offered. */
+button.ip-add {
+  margin-top: 2px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+button.ip-add[aria-expanded='true'] {
+  background: var(--accent-weak);
+}
+.ip-new {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.ip-new-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+input.ip-name {
+  flex: 1 1 180px;
+  min-width: 0;
+  /* 16 px or more, so iOS does not zoom in on the field. */
+  font-size: 16px;
+}
+.ip-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+button.ip-choice {
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  padding: 6px 10px;
+  font-size: 15px;
+  text-align: left;
+  white-space: normal;
+}
+.ip-why {
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+}
+/* Box look ▸ and Place, or delete ▸: closed until tapped. */
+.ip-part[data-part='look'],
+.ip-part[data-part='place'] {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+button.ip-fold {
+  width: 100%;
+  margin-top: 4px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ip-tri {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.ip-fold[aria-expanded='true'] .ip-tri {
+  transform: rotate(90deg);
+}
+.ip .look {
+  padding: 4px 0 6px;
+}
+.ip .color-field {
+  height: 44px;
+  padding: 0 10px 0 8px;
+}
+.ip-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+/* Under, Left of, Right of: one above the other, as each names the box. */
+.seg.ip-place {
+  flex-direction: column;
+  max-width: 100%;
+}
+.seg.ip-place button {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: left;
+}
+.seg.ip-place button + button {
+  border-left: none;
+  border-top: 1px solid var(--border-strong);
+}
+.seg.ip-place button.on {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+button.ip-del {
+  max-width: 100%;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: left;
+}
+.ip-delete {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fdf3f3;
+}
+.ip-delete button {
+  justify-content: flex-start;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 15px;
+  white-space: normal;
+  text-align: left;
+}
 .ip-foot {
   display: flex;
   justify-content: flex-end;

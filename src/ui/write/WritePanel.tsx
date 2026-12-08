@@ -12,9 +12,11 @@ import {
   outline,
   parseOutlineText,
   pasteItems,
+  removeBranch,
   removeItem,
   type OutlineItem,
 } from '../../model/outline';
+import { findBox } from '../../model/ops';
 import { duplicateTexts } from '../../model/terms';
 import type { Chart } from '../../model/types';
 import { SideChartOpener } from '../arrowParts';
@@ -100,6 +102,19 @@ export function WritePanel(p: WriteProps) {
   }, [selId, selParent]); // eslint-disable-line react-hooks/exhaustive-deps
   const selShown = selId !== undefined && shown.some((it) => it.box.id === selId);
 
+  // A panel goes with its item: deleted, or taken away by Undo or the chart's tools.
+  useEffect(() => {
+    if (panel && !at.has(panel.id)) setPanel(null);
+  }, [panel, at]);
+  // The chart's toolbar asked for the selected box's look (All settings): its panel opens there.
+  const lookSeen = useRef(p.lookRequest);
+  useEffect(() => {
+    if (!p.lookRequest || p.lookRequest === lookSeen.current) return;
+    lookSeen.current = p.lookRequest;
+    const id = selection?.type === 'box' ? selection.id : undefined;
+    if (id && at.has(id)) openPanel(id, { id, look: true });
+  }, [p.lookRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Keep the selected line in view when it was picked on the chart.
   useEffect(() => {
     if (!selId) return;
@@ -168,6 +183,16 @@ export function WritePanel(p: WriteProps) {
     select({ type: 'box', id: to.box.id });
     if (typing) setFocusBox(to.box.id);
     tell(chart, next);
+  };
+  /** Deletes an item from its panel, with everything under it when `branch`: the line before it, among those shown, is selected. */
+  const del = (id: string, branch: boolean) => {
+    const next = branch ? removeBranch(chart, id) : removeItem(chart, id);
+    if (next === chart) return;
+    const i = shown.findIndex((x) => x.box.id === id);
+    const to = [...shown.slice(0, Math.max(i, 0)).reverse(), ...shown.slice(i + 1)].find((x) => findBox(next, x.box.id));
+    apply(() => next);
+    setPanel(null);
+    if (to) select({ type: 'box', id: to.box.id });
   };
   const enter = (it: OutlineItem) => {
     const id = it.box.id;
@@ -279,6 +304,10 @@ export function WritePanel(p: WriteProps) {
                           created(res);
                           tell(chart, res.chart);
                         }}
+                        setLinking={p.setLinking}
+                        under={under.get(id) ?? 0}
+                        count={items.length}
+                        onDelete={(branch) => del(id, branch)}
                       />
                     )
                   }

@@ -541,6 +541,214 @@ const TIPS = [
     'in view',
   );
 
+  /* ---- the panel: new arrows ---- */
+  await startWithSample(page, WRITE_TAB);
+  const topUndo = () => page.locator('.topbar').getByRole('button', { name: 'Undo' }).tap();
+  const selLines = () => page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id));
+  /** Whether the element is wholly inside the list's scrolling part. */
+  const inView = (loc) =>
+    loc.evaluate((el) => {
+      const [r, s] = [el.getBoundingClientRect(), document.querySelector('.write-scroll').getBoundingClientRect()];
+      return r.height > 0 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
+    });
+  /** The buttons, pickers and fields of the open panel smaller than 44 × 44. */
+  const panelSmall = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.write .ip button, .write .ip select, .write .ip input')]
+        .filter((b) => b.offsetParent !== null)
+        .map((b) => ({ name: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect() }))
+        .filter(({ r }) => r.width < 44 - 0.5 || r.height < 44 - 0.5)
+        .map(({ name, r }) => `${name} ${Math.round(r.width)}×${Math.round(r.height)}`),
+    );
+  await opener('Glucose uptake').tap();
+  same(
+    await panel
+      .locator(':scope > section > button, :scope > section > h3')
+      .evaluateAll((els) => els.map((e) => e.textContent.replace(/[▸\s]+$/, '').trim())),
+    [
+      'Arrows out of “Glucose uptake into muscle an…”',
+      '+ Arrow to another box',
+      'Arrows into “Glucose uptake into muscle an…”',
+      '+ Arrow from another box',
+      'Box look',
+      'Place, or delete',
+    ],
+    'the panel’s parts, in order: arrows out, + Arrow to, arrows in, + Arrow from, Box look, Place or delete',
+  );
+  const addTo = panel.getByRole('button', { name: '+ Arrow to another box' });
+  check((await addTo.getAttribute('aria-expanded')) === 'false', '+ Arrow to another box starts closed');
+  await addTo.tap();
+  const nameField = panel.getByRole('textbox', { name: 'Type the name of a box' });
+  check((await addTo.getAttribute('aria-expanded')) === 'true' && (await nameField.isVisible()), 'and opens a field to type the name of a box');
+  same(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Type the name of a box', 'ready to type in');
+  check((await panel.getByRole('button', { name: 'Pick on the chart' }).count()) === 1, 'with Pick on the chart beside it');
+  await page.keyboard.type('glu');
+  const choices = panel.locator('.ip-choice');
+  same(
+    await choices.evaluateAll((els) => els.map((e) => [e.textContent.replace(/\s+/g, ' ').trim(), e.disabled])),
+    [
+      ['High blood glucose', false],
+      ['Hepatic glucose output same level', true],
+      ['Blood glucose falls already joined', true],
+    ],
+    'typing part of a name offers those boxes; one in its own row, or already joined to it, greyed with why',
+  );
+  check((await choices.first().boundingBox()).height >= 44, 'each choice is 44 tall');
+  await choices.first().tap();
+  same(await ends('out'), ['→ Blood glucose falls', '→ High blood glucose'], 'choosing one adds a row in Arrows out');
+  same(await alsoTo(page), ['→ also to High blood glucose', '→ also to Blood glucose falls'], 'and a → also to line under the item');
+  check((await nameField.count()) === 0 && (await addTo.getAttribute('aria-expanded')) === 'false', 'and closes the field');
+  await topUndo();
+  same([await ends('out'), await alsoTo(page)], [['→ Blood glucose falls'], ['→ also to Blood glucose falls']], 'one Undo takes the new arrow away');
+
+  await panel.getByRole('button', { name: '+ Arrow from another box' }).tap();
+  await panel.getByRole('button', { name: 'Pick on the chart' }).tap();
+  check(/should come from/.test(await page.locator('.write-banner').textContent()), 'Pick on the chart asks for the box the arrow comes from');
+  await page.locator('.chart-svg [data-box="n1"]').tap();
+  same(await ends('into'), ['← Pancreatic β-cells release insulin', '← High blood glucose'], 'tapping a box on the chart adds a row in Arrows into');
+  check((await page.locator('.write-banner').count()) === 0, 'and the picking ends');
+  same(await selLines(), ['n3'], 'with the panel’s line still selected');
+
+  /* ---- the panel: the box's look ---- */
+  const lookBtn = panel.getByRole('button', { name: 'Box look' });
+  check((await lookBtn.getAttribute('aria-expanded')) === 'false', 'Box look starts closed');
+  await lookBtn.tap();
+  check((await lookBtn.getAttribute('aria-expanded')) === 'true', 'and opens when tapped');
+  await panel.locator('.color-field', { hasText: 'Fill' }).locator('input').fill('#fde68a');
+  await page.waitForTimeout(300);
+  check((await page.locator('.chart-svg [data-box="n3"] [fill="#fde68a"]').count()) > 0, 'a fill colour picked there fills the box on the chart');
+
+  /* ---- the panel: its place ---- */
+  const placeBtn = panel.getByRole('button', { name: 'Place, or delete' });
+  check((await placeBtn.getAttribute('aria-expanded')) === 'false', 'Place, or delete starts closed');
+  await placeBtn.tap();
+  check((await placeBtn.getAttribute('aria-expanded')) === 'true', 'and opens when tapped');
+  same(await panelSmall(), [], 'every button, picker and field of Box look and Place is at least 44 × 44');
+  await page.screenshot({ path: path.join(OUT, 'write-panel-place.png') });
+  const PAN = 'Pancreatic β-cells release in…';
+  const places = () =>
+    panel
+      .getByRole('radiogroup', { name: 'Place' })
+      .getByRole('radio')
+      .evaluateAll((els) => els.map((e) => [e.textContent.replace(/\s+/g, ' ').trim(), e.getAttribute('aria-checked'), e.disabled]));
+  same(
+    await places(),
+    [
+      [`Under “${PAN}”`, 'true', false],
+      [`Left of “${PAN}”`, 'false', false],
+      [`Right of “${PAN}”`, 'false', false],
+    ],
+    'Place: under its parent, or left or right of it',
+  );
+  await panel.getByRole('radio', { name: /^Left of/ }).tap();
+  same(
+    await lines(page),
+    [
+      'High blood glucose',
+      '  ↓Pancreatic β-cells release insulin',
+      '    ←Glucose uptake into muscle and fat',
+      '      ↓Blood glucose falls',
+      '    ⊖Hepatic glucose output',
+    ],
+    'Left of puts it beside its parent: its sign is ←',
+  );
+  check((await panel.getByRole('radio', { name: /^Left of/ }).getAttribute('aria-checked')) === 'true', 'Left of is now the one checked');
+  await page.waitForTimeout(450);
+  same((await stored(page)).rows[1].boxes.map((b) => b.id), ['n3', 'n2'], 'on the chart the two boxes are in one row');
+  same(
+    await page.locator('.toast .toast-text').textContent(),
+    '1 arrow went: Hepatic glucose output → Blood glucose falls; they are now on the same level.',
+    'the arrow that had to go is told, with Undo',
+  );
+  await opener('Hepatic').tap();
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  const leftOf = panel.getByRole('radio', { name: /^Left of/ });
+  check(await leftOf.isDisabled(), 'another item cannot go left of a box that has one on its left');
+  same(await leftOf.getAttribute('title'), `“${PAN}” has a box on its left already`, 'and says why');
+  await opener('Glucose uptake').tap();
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  await panel.getByRole('radio', { name: /^Under/ }).tap();
+  same(
+    await lines(page),
+    [
+      'High blood glucose',
+      '  ↓Pancreatic β-cells release insulin',
+      '    ⊕Glucose uptake into muscle and fat',
+      '      ↓Blood glucose falls',
+      '    ⊖Hepatic glucose output',
+    ],
+    'Under brings it back under its parent',
+  );
+  check((await panel.getByRole('radiogroup', { name: 'Place' }).count()) === 1, 'the panel stays open, at Place');
+  await opener('High blood glucose').tap();
+  await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+  check((await panel.getByRole('radiogroup', { name: 'Place' }).count()) === 0, 'a level-1 item has no Place');
+
+  /* ---- the panel: deleting ---- */
+  /** A, with B and E under it, and C and D under B. */
+  const TWO = {
+    ...SAMPLE,
+    name: 'Two under B',
+    rows: [
+      { id: 'r1', boxes: [{ id: 'a', text: 'A', style: {} }] },
+      { id: 'r2', boxes: [{ id: 'b', text: 'B', style: {} }, { id: 'e', text: 'E', style: {} }] },
+      { id: 'r3', boxes: [{ id: 'c', text: 'C', style: {} }, { id: 'd', text: 'D', style: {} }] },
+    ],
+    arrows: [
+      { id: 'e1', from: 'a', to: 'b', kind: 'default', label: '' },
+      { id: 'e2', from: 'a', to: 'e', kind: 'default', label: '' },
+      { id: 'e3', from: 'b', to: 'c', kind: 'default', label: '' },
+      { id: 'e4', from: 'b', to: 'd', kind: 'default', label: '' },
+    ],
+  };
+  await startWithSample(page, WRITE_TAB, TWO);
+  const all = ['A', '  ↓B', '    ↓C', '    ↓D', '  ↓E'];
+  same(await lines(page), all, 'a chart where B has two sub-items');
+  const openDelete = async (text) => {
+    await opener(text).tap();
+    await panel.getByRole('button', { name: 'Place, or delete' }).tap();
+    await panel.getByRole('button', { name: `Delete “${text}”` }).tap();
+  };
+  await openDelete('E');
+  same(await lines(page), ['A', '  ↓B', '    ↓C', '    ↓D'], 'Delete on an item with no sub-items deletes it at once');
+  same(await selLines(), ['d'], 'and selects the line before it');
+  check((await panel.count()) === 0, 'its panel goes with it');
+  await topUndo();
+  same(await lines(page), all, 'Undo brings it back');
+  await openDelete('B');
+  same(
+    await panel.locator('.ip-delete button').allTextContents(),
+    ['Delete only this one: its sub-items move up a level', 'Delete it with its 2 sub-items', 'Cancel'],
+    'with sub-items it asks first',
+  );
+  same(await lines(page), all, 'and deletes nothing yet');
+  await panel.getByRole('button', { name: 'Cancel' }).tap();
+  check((await panel.locator('.ip-delete').count()) === 0 && (await lines(page)).length === 5, 'Cancel leaves it');
+  await panel.getByRole('button', { name: 'Delete “B”' }).tap();
+  await panel.getByRole('button', { name: 'Delete only this one: its sub-items move up a level' }).tap();
+  same(await lines(page), ['A', '  ↓C', '  ↓D', '  ↓E'], 'Delete only this one keeps its sub-items, a level up');
+  same(await selLines(), ['a'], 'and selects the line before it');
+  await topUndo();
+  same(await lines(page), all, 'Undo brings it back');
+  await openDelete('B');
+  await panel.getByRole('button', { name: 'Delete it with its 2 sub-items' }).tap();
+  same(await lines(page), ['A', '  ↓E'], 'Delete it with its 2 sub-items removes all three');
+  await topUndo();
+  same(await lines(page), all, 'Undo brings them back');
+
+  /* ---- All settings on the chart's toolbar ---- */
+  await startWithSample(page, WRITE_TAB);
+  await opener('High blood glucose').tap();
+  // Away from the toolbar of the box just selected, which can cover others.
+  await page.locator('.canvas-scroll').tap({ position: { x: 8, y: 8 } });
+  await page.locator('.chart-svg [data-box="n4"]').tap();
+  await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+  await page.waitForTimeout(400);
+  check((await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true', 'All settings on the chart’s toolbar stays on Write');
+  check((await opener('Hepatic').getAttribute('aria-expanded')) === 'true', 'and opens that box’s panel');
+  check((await panel.getByRole('button', { name: 'Box look' }).getAttribute('aria-expanded')) === 'true', 'at Box look');
+  check(await inView(panel.locator('.look')), 'in view');
+
   same(errors, [], 'no errors in the console');
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

@@ -161,7 +161,7 @@ export default function App() {
 
   const [selection, setSelection] = useState<Selection>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  /** Counts the toolbar's More taps: each opens the selected box's look in the list. */
+  /** Counts the toolbar's All settings taps: each opens the selected box's look, in its panel in Write or in the List. */
   const [lookAsk, setLookAsk] = useState(0);
   const [focusBox, setFocusBox] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(loadTab);
@@ -774,7 +774,8 @@ export default function App() {
             marks={marks}
             onMore={(id) => {
               setSelection({ type: 'box', id });
-              setTab('list');
+              // Write has a look for its items, in their panels; a note box's is in the List.
+              setTab(isSideBox(latest.current, id) ? 'list' : listTab());
               setEditorHidden(false);
               setLookAsk((n) => n + 1);
             }}
