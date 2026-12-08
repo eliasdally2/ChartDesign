@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
+import { parseNL } from './nl';
 import { addArrow, addUpArrow, emptyChart, sampleChart, updateArrow } from './ops';
 import {
   addBesideItem,
@@ -331,6 +332,14 @@ describe('what a typed item says', () => {
     expect(readTyped('Stress ->')).toEqual([{ text: 'Stress' }]);
     expect(readTyped('->')).toEqual([{ text: '->' }]);
   });
+
+  it('reads arrow words as the next item’s arrow, as the Lines do', () => {
+    expect(readTyped('Insulin → inhibits → Glucose output')).toEqual([{ text: 'Insulin' }, { text: 'Glucose output', kind: 'negative' }]);
+    const line = 'ACTH → leads to Cortisol';
+    const e = parseNL(line)[0].edges[0];
+    expect(readTyped(line)[1]).toEqual({ text: e.head, ...(e.kind ? { kind: e.kind } : {}), ...(e.label ? { label: e.label } : {}) });
+    expect(readTyped('A → (inhibit: feedback) B')).toEqual([{ text: 'A' }, { text: 'B', kind: 'negative', label: 'feedback' }]);
+  });
 });
 
 describe('taking what was typed into the chart', () => {
@@ -364,6 +373,41 @@ describe('taking what was typed into the chart', () => {
   it('changes nothing for plain text that is already the item’s', () => {
     const t = tree();
     expect(commitTyped(t, 'B', 'B').chart).toBe(t);
+  });
+});
+
+describe('a typed name of a box that is already there', () => {
+  const hpa = () => mk([['Stress'], ['CRH'], ['ACTH'], ['Cortisol']], [['Stress', 'CRH'], ['CRH', 'ACTH'], ['ACTH', 'Cortisol']]);
+  const count = (c: Chart) => c.rows.reduce((n, r) => n + r.boxes.length, 0);
+
+  it('links to a lower box instead of adding one', () => {
+    const c = commitTyped(hpa(), 'CRH', 'CRH → Cortisol');
+    expect(count(c.chart)).toBe(4);
+    expect(c.chart.arrows.filter((a) => a.from === 'CRH' && a.to === 'Cortisol' && !a.up)).toHaveLength(1);
+    expect(c.boxId).toBe('Cortisol');
+  });
+
+  it('points up to a higher box, with the type typed', () => {
+    const c = commitTyped(hpa(), 'Cortisol', 'Cortisol → (inhibit) CRH');
+    expect(count(c.chart)).toBe(4);
+    expect(c.chart.arrows.filter((a) => a.from === 'CRH' && a.to === 'Cortisol' && a.up && a.kind === 'negative')).toHaveLength(1);
+  });
+
+  it('goes on from the box it linked to', () => {
+    const c = commitTyped(mk([['A', 'X'], ['B']], [['X', 'B']]), 'A', 'A → B → C');
+    const items = outline(c.chart);
+    expect(items.filter((i) => i.box.text === 'B')).toHaveLength(1);
+    expect(items.find((i) => i.box.text === 'C')!.parent).toBe('B');
+  });
+
+  it('adds a box as before when the box of that name is in the same row', () => {
+    const c = commitTyped(tree(), 'B', 'B → C');
+    expect(c.chart.rows.flatMap((r) => r.boxes).filter((b) => b.text === 'C')).toHaveLength(2);
+  });
+
+  it('never merges the item’s own text into another box', () => {
+    const c = commitTyped(tree(), 'B', 'C');
+    expect(c.chart.rows.flatMap((r) => r.boxes).filter((b) => b.text === 'C')).toHaveLength(2);
   });
 });
 

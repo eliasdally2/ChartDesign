@@ -13,7 +13,7 @@
  */
 import { buildForest, indexChart, normalize, type ChartIndex } from './graph';
 import { keepRemoved } from './kept';
-import { readModifier } from './nl';
+import { boxKey, parseNL, readModifier } from './nl';
 import { addArrow, addChildBox, addUpArrow, moveBox, nextId, removeBox, updateArrow, updateBoxText } from './ops';
 import type { Arrow, ArrowKind, Box, Chart, LineStyle, Row } from './types';
 
@@ -456,7 +456,35 @@ function readPart(seg: string): TypedPart {
  */
 export function readTyped(raw: string): TypedPart[] {
   const segs = segments(raw);
-  return segs.length ? segs.map(readPart) : [{ text: raw.trim() }];
+  if (!segs.length) return [{ text: raw.trim() }];
+  return (segs.length > 1 && readWords(raw)) || segs.map(readPart);
+}
+
+/**
+ * A typed line with arrows read as the Lines read it, so arrow words give the
+ * next item its arrow ("a → inhibits → b", "a → leads to b"). The first
+ * item's sign and brackets are read as before. Undefined when the Lines would
+ * read it some other way, so the plain split stands.
+ */
+function readWords(raw: string): TypedPart[] | undefined {
+  const pieces = raw.split(RIGHT_ARROW);
+  if (pieces.some((p) => !p.trim())) return undefined;
+  const first = readPart(pieces[0].trim());
+  if (!first.text) return undefined;
+  const line = first.text + raw.slice(pieces[0].length);
+  const parsed = parseNL(line);
+  if (parsed.length !== 1 || parsed[0].error) return undefined;
+  const { boxes, edges } = parsed[0];
+  if (boxes[0] !== first.text || edges.length !== boxes.length - 1 || edges.some((e, i) => e.tail !== boxes[i] || e.head !== boxes[i + 1])) return undefined;
+  return [
+    first,
+    ...edges.map((e) => {
+      const p = readPart(e.head);
+      const kind = e.kind ?? p.kind;
+      const label = e.label ?? p.label;
+      return { text: p.text, ...(kind ? { kind } : {}), ...(label !== undefined ? { label } : {}) };
+    }),
+  ];
 }
 
 const said = (p: TypedPart) => p.kind !== undefined || p.label !== undefined;
@@ -479,12 +507,37 @@ export function commitTyped(input: Chart, id: string, raw?: string): { chart: Ch
   if (said(head)) chart = setOwnArrow(chart, id, { ...(it.arrow?.hidden ? { dir: it.arrow.up ? ('up' as const) : ('down' as const) } : {}), ...lookOf(head) });
   let boxId = id;
   for (const p of rest) {
+    // A name of a box already there (not the item's own) links to it; a box in the same row cannot be linked to.
+    const key = boxKey(p.text);
+    const match = chart.rows.flatMap((r) => r.boxes).find((b) => b.id !== id && b.id !== boxId && boxKey(b.text) === key);
+    const linked = match ? linkTo(chart, boxId, match.id, p) : undefined;
+    if (linked) {
+      chart = linked;
+      boxId = match!.id;
+      continue;
+    }
     const res = addChildItem(chart, boxId, p.text);
     chart = res.chart;
     boxId = res.boxId;
     if (said(p)) chart = setOwnArrow(chart, boxId, lookOf(p));
   }
   return { chart, boxId };
+}
+
+/**
+ * An arrow from `from` to `to` (up when `to` is higher), with the type and
+ * label typed; an arrow already there takes them. Undefined in the same row.
+ */
+function linkTo(chart: Chart, from: string, to: string, p: TypedPart): Chart | undefined {
+  const idx = indexChart(chart);
+  const up = idx.rowOf.get(to)! < idx.rowOf.get(from)!;
+  if (idx.rowOf.get(to) === idx.rowOf.get(from)) return undefined;
+  const [a, b] = up ? [to, from] : [from, to];
+  const find = (c: Chart) => c.arrows.find((x) => x.from === a && x.to === b && !!x.up === up && !x.side);
+  const out = find(chart) ? chart : addLink(chart, from, to);
+  const arrow = find(out);
+  if (!arrow) return undefined;
+  return said(p) ? updateArrow(out, arrow.id, lookOf(p)) : out;
 }
 
 /* ---------- text ---------- */
