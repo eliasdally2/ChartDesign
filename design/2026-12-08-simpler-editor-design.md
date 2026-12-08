@@ -82,7 +82,8 @@ The chart model is the only copy of the chart; every panel reads it and writes t
 
 - When a change takes a text out of the chart (a box, note box or arrow label is deleted, from any panel or by an AI change), the text **stays a term**: it is kept with the chart, saved in its file, listed in the Terms panel as not used in the chart, and offered in the drop-down suggestions as today's unused terms are.
 - Changing a text (typing, fixing a typo, renaming) does not keep the old text; only deleting does. (My call: otherwise every half-typed word would become a term.)
-- A kept term goes only when it is deleted in the Terms panel, or when a **new chart** is started (New chart, the Start screen). Opening a file brings that file's own terms.
+- A kept term goes only when it is deleted in the Terms panel, or when a **new chart** is started (New chart, the Start screen, a chart from a picture). Opening a file brings that file's own terms.
+- When the AI sets the chart up again from the notes (today's Prepare, which replaces the terms with the answer's), the old terms that the answer leaves out now stay as unused terms. (My call: the user's later rule, that terms go only with a new chart, wins over the earlier Prepare behaviour.)
 - Meanings and other names given to a term already stay; categories already stay when their boxes are deleted. Both get tests so it stays that way.
 
 ### Capital letters (stage 1)
@@ -102,7 +103,7 @@ Today a list item already reads `+ ` / `- ` at its start as the arrow's type, `(
 - **Everything Type as lines understands, inside an item:**
   - arrow words after an arrow: `Insulin → inhibits → Glucose output`, `ACTH → leads to Cortisol` (type and label, as `parseNL` reads them);
   - `(stimulate)` / `(inhibit: label)` after the arrow, as well as before the text as today;
-  - **a name that is already a box** in the chart makes an arrow to that box instead of a new box with the same text. The item shows it as a link ("also to …"), as links show today. Matching is the same as Type as lines uses (same text, ignoring case and spacing).
+  - **a name that is already a box** in the chart makes an arrow to that box instead of a new box with the same text. The item shows it as a link ("also to …"), as links show today. Matching is the same as Type as lines uses (same text, ignoring case and spacing). Only a name typed after an arrow (`… → Cortisol`) is matched: typing or renaming an item's own text to a name another box has never merges the two, and two boxes may still have the same text. (My call: a merge the user did not ask for would be hard to notice and undo.)
   - an arrow up: if the named box is higher in the chart, the arrow points up, as Type as lines decides today.
 - **Pasting several lines** into an item accepts both indented outlines (tabs, spaces, bullets, numbers) and lines of connections (`a → b`), mixed.
 - **The Lines tab goes.** A saved `lines` tab opens the list.
@@ -113,10 +114,10 @@ Today a list item already reads `+ ` / `- ` at its start as the arrow's type, `(
 - **Selection in step both ways.** Tapping a box or arrow on the chart selects its item in the list and scrolls the list to it (as today). Selecting an item in the list now also scrolls the chart to show that box, if it is out of view, and marks it.
 - **+ buttons around a selected box**, at least 44 px, drawn over the chart beside the box (outside it, never over its text):
   - **below:** a new box under it, with an arrow from it (as *Add* under an item in the list);
-  - **left / right:** a new box in the same row, beside it, under the same box above (a sibling, as Enter adds in the list). For a box in the top row, a new top box beside it;
-  - **above:** a new box between it and the box above it, the arrow running through the new box; for a top-row box, a new box above it with an arrow down to it.
+  - **left / right:** a new box beside it, joined to it by a sideways arrow, as the list's *To the left* / *To the right* do (the boxes beside a box the user asked for earlier). A second box in the same row under the same box above comes from **below** on that box above. (My call: "a connected box beside it", and one meaning for left/right in both panels.);
+  - **above:** a new box takes its place, with an arrow from the new box down to it. The arrow that came into it from the box it hangs under in the list now comes into the new box instead; other arrows into it stay as they are. It and everything that hangs below it move down one row, and the rows below are pushed down where needed so no arrow ends up running inside a row. For a top-row box, a new top box above it. (My call: today's `insertRowAbove` sends every arrow between two rows through a new box, which would join boxes the user did not touch.)
   The new box is selected and its text editor opens at once on the chart, so the user can type straight away.
-- **+ on a selected arrow,** at the middle of its line: a step in between (a new box in a new row between the two, the arrow running through it). Same result as *above* on the arrow's lower box.
+- **+ on a selected arrow,** at the middle of its line: a step in between. The arrow's lower box and what hangs below it move down a row, the new box takes the lower box's place, and only this arrow runs through it (its type and label stay on the part into the new box). Shown on down arrows between neighbouring rows; a long, upward, loop or sideways arrow has no + (where a new row would go is not clear). (My call.)
 - **Typing on the chart.** A tap on a box that is already selected opens its text editor on the box (today this needs a double tap, which stays). Tapping an arrow's label, or *Label* in the toolbar, edits the label on the chart in the same way. Enter or a tap elsewhere finishes. What is typed is read as in the list (stage 1), so `A → B` works here too.
 - **A toolbar by the selection,** one row of buttons of at least 44 px, placed above the selection (below it when there is no room above), never covering it:
   - for a box: Edit text, the type of the arrow into it (plain / ⊕ / ⊖), category colour, Note box, Move in / Move out, Delete;
@@ -128,10 +129,10 @@ Today a list item already reads `+ ` / `- ` at its start as the arrow's type, `(
 
 - **One box at the top of the list**, replacing the Notes box, the *Prepare* button in the top bar and *Chart from a picture…* in the ⋯ menu. It holds text and has two buttons: **Ask** and a camera / picture button.
 - **What it does with the text:**
-  - **Notes** (on a blank chart, or several sentences of notes): what Prepare does today, two requests (a draft, then a check), the chart's terms and the medical notes. On a chart that already has boxes, the notes are **added** to it, not used to replace it.
+  - **Notes** (on a blank chart, or several sentences of notes): what Prepare does today, two requests (a draft, then a check), the chart's terms and the medical notes. [Waiting for the user: on a chart that already has boxes, do notes rebuild the chart (as Prepare does today) or add to it; and is a change typed in the same box or in its own one-line field under the notes.]
   - **A change** ("add cortisol under ACTH, and make it inhibit CRH"): a new request that sends the current chart and the instruction and gets back a list of changes (add, rename, remove, re-type an arrow, move under another box), applied to the chart.
   - The app decides which by the text: a short instruction (one or two sentences) on a chart that has boxes is a change; anything else is notes. A wrong guess costs one Undo, and the result card says which it did.
-- **A picture**, from the picture button: the chart-from-a-picture request as today; on a chart with boxes it is added, not replacing.
+- **A picture**, from the picture button: the chart-from-a-picture request as today, which makes a new chart in place of the old one (its terms go, as with any new chart); Undo brings the old chart back. (My call: as today, and the same as *From a picture* on the Start screen.)
 - **Check before keeping.** After any AI answer, the new and changed boxes and arrows are marked on the chart (a coloured outline) and in the list, and a bar shows what was done ("Added 4 boxes, changed 1 arrow") with **Keep** and **Undo**. Undo puts the chart back as it was, in one step. Keep clears the marks. Editing the chart also counts as Keep.
 - The text stays in the box after Ask, so it can be changed and asked again.
 - AI settings (the key) stay under ⋯.
