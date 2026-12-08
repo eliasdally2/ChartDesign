@@ -146,6 +146,7 @@ const TIPS = [
   /* ---- Enter, Backspace, Tab and Alt+arrows ---- */
   await page.keyboard.press('Enter');
   same(await lines(page), ['Blood glucose rises', '  ↓Insulin release', '  ⊕Muscle uptake', ''], 'Enter on an empty sub-item: a level out');
+  check((await page.locator('.toast').count()) === 0, 'with no notice: that is how a sub-list ends');
   await page.keyboard.press('Backspace');
   same(await lines(page), ['Blood glucose rises', '  ↓Insulin release', '  ⊕Muscle uptake'], 'Backspace in an empty line removes it');
   check((await focusedLine(page)) === (await lineId(page, 'Muscle uptake')), 'and the cursor goes to the line before');
@@ -238,6 +239,12 @@ const TIPS = [
   const feeds = c.arrows.find((a) => a.from === 'c' && a.to === 'd');
   check(!!feeds && feeds.label === 'Feeds', 'the chart has the arrow and its label again');
   check((await toast.count()) === 0, 'and the notice is gone');
+  await field(page, 'D').tap();
+  await page.getByRole('button', { name: 'One level out' }).tap();
+  check(await toast.isVisible(), 'the notice comes again with the same move');
+  await page.keyboard.type('x');
+  same(await lines(page), ['A', '  ↓B', '  ↓Dx', '  ↓C'], 'typing goes on in the moved line');
+  check((await toast.count()) === 0, 'and takes the notice down: its Undo was for the move only');
 
   same(errors, [], 'no errors in the console');
   await browser.close();

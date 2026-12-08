@@ -113,7 +113,14 @@ function useFontsReady(): boolean {
   return ready;
 }
 
-type Toast = { kind: 'info' | 'error'; text: string; detail?: string[]; action?: { label: string; run: () => void } };
+type Toast = {
+  kind: 'info' | 'error';
+  text: string;
+  detail?: string[];
+  action?: { label: string; run: () => void };
+  /** About the last change: it goes as soon as the chart changes again, so its Undo takes back that change only. */
+  lastChange?: boolean;
+};
 
 function useMediaQuery(query: string): boolean {
   const [match, setMatch] = useState(() => window.matchMedia(query).matches);
@@ -296,6 +303,13 @@ export default function App() {
     const t = setTimeout(() => setToast(null), toast.detail?.length ? 12000 : toast.action ? 9000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
+  // A notice about the last change, and the chart that change made: it is shown in the same render as that chart.
+  const noticeOf = useRef<{ toast: Toast; chart: Chart } | null>(null);
+  useEffect(() => {
+    if (!toast?.lastChange) noticeOf.current = null;
+    else if (noticeOf.current?.toast !== toast) noticeOf.current = { toast, chart };
+    else if (noticeOf.current.chart !== chart) setToast(null);
+  }, [toast, chart]);
 
   // Keyboard: undo/redo everywhere; Delete/Escape for the chart selection.
   useEffect(() => {
@@ -697,7 +711,7 @@ export default function App() {
               marks={marks}
               folded={folded}
               setFolded={setFolded}
-              onNotice={(text) => setToast({ kind: 'info', text, action: { label: 'Undo', run: undo } })}
+              onNotice={(text) => setToast({ kind: 'info', text, action: { label: 'Undo', run: undo }, lastChange: true })}
               top={askBox}
             />
           ) : (

@@ -106,14 +106,17 @@ export function WritePanel(p: WriteProps) {
     const text = lostNotice(before, after);
     if (text) p.onNotice?.(text);
   };
-  /** A change to an item that may move its line: the field being typed in keeps the focus, and arrows that went are told. */
-  const act = (id: string, fn: (c: Chart) => Chart) => {
+  /**
+   * A change to an item that may move its line: the field being typed in keeps
+   * the focus, and arrows that went are told (unless `quiet`).
+   */
+  const act = (id: string, fn: (c: Chart) => Chart, quiet = false) => {
     const next = fn(chart);
     if (next === chart) return;
     const typing = typingHere();
     apply(() => next);
     if (typing) setFocusBox(id);
-    tell(chart, next);
+    if (!quiet) tell(chart, next);
   };
   const level = (id: string, dir: -1 | 1) => act(id, (c) => (dir > 0 ? indentItem(c, id) : outdentItem(c, id)));
   const remove = (it: OutlineItem) => {
@@ -129,9 +132,10 @@ export function WritePanel(p: WriteProps) {
   };
   const enter = (it: OutlineItem) => {
     const id = it.box.id;
-    // Enter on an empty item under another takes it a level out, as in a word processor's list.
+    // Enter on an empty item under another takes it a level out, as in a word processor's list. That ends a
+    // sub-list: the empty item's own arrow going is expected, so no notice (Undo still brings it back).
     if (!it.box.text.trim() && it.parent && !items.some((x) => x.parent === id)) {
-      act(id, (c) => outdentItem(c, id));
+      act(id, (c) => outdentItem(c, id), true);
       return;
     }
     const read = commit(chart, id);
