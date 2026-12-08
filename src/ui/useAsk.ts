@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { applyChanges } from '../ai/change';
 import type { AIErrorCode, ExtractResult, Progress } from '../ai/client';
 import { applyPrepared, prepareSource } from '../ai/prepare';
-import { capitalizeChart } from '../model/capitals';
+import { capitalizeChart, type CaseStyle } from '../model/capitals';
 import { describeMarks, diffMarks, type Marks } from '../model/marks';
 import { termList } from '../model/terms';
 import type { Chart } from '../model/types';
@@ -61,6 +61,8 @@ interface Options {
   chart: Chart;
   apply: Apply;
   apiKey: string;
+  /** The capital letters an answer is finished in, as the history finishes a change. */
+  style: CaseStyle;
   onNoKey: () => void;
   /** A request starts: the list should show, with nothing selected. */
   onStart?: () => void;
@@ -126,7 +128,7 @@ export function useAsk(opts: Options): Ask {
       const before = latest.current.chart;
       const out = made(before);
       // Finished as the history finishes a change, so the chart shown is this very chart and its Undo stays offered.
-      const after = out.chart === before ? before : capitalizeChart(out.chart, true);
+      const after = out.chart === before ? before : capitalizeChart(out.chart, true, undefined, latest.current.style);
       if (after !== before) latest.current.apply(() => after);
       latest.current.onMade?.(after);
       setRun({

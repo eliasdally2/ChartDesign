@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capitalizeChart, isKept, readKeepCase, sentenceCase, setKeepCase, styleText, unstyle, wasCapitalized, type CaseStyle } from './capitals';
+import { capitalizeChart, isKept, readKeepCase, sentenceCase, setKeepCase, styleText, typedAfter, unstyle, wasCapitalized, type CaseStyle } from './capitals';
 import { emptyChart } from './ops';
 import type { Arrow, Box, Chart } from './types';
 
@@ -132,11 +132,30 @@ describe('wasCapitalized', () => {
     expect(wasCapitalized('insulin', 'Insulin', 'sentence')).toBe(true);
     expect(wasCapitalized('insulin rises', 'Insulin rises', 'sentence')).toBe(true);
     expect(wasCapitalized('insulin rises', 'Insulin Rises', 'title')).toBe(true);
-    expect(wasCapitalized('insulin rises', 'Insulin rises', 'title')).toBe(false);
+    expect(wasCapitalized('insulin rises', 'INSULIN rises', 'title')).toBe(false);
     expect(wasCapitalized('Insulin', 'Insulin', 'sentence')).toBe(false);
     expect(wasCapitalized('insulin', 'insulin', 'sentence')).toBe(false);
     expect(wasCapitalized('insulin', 'Insuline', 'sentence')).toBe(false);
     expect(wasCapitalized('', '', 'title')).toBe(false);
+  });
+
+  it('tells it while the last word is still being typed', () => {
+    expect(wasCapitalized('uptake Into muscle', 'Uptake into muscle', 'title')).toBe(true);
+    expect(wasCapitalized('Insulin Receptor', 'Insulin Receptor', 'sentence')).toBe(false);
+  });
+});
+
+describe('typedAfter', () => {
+  it('keeps what was typed before, as typed, around the keys just pressed', () => {
+    expect(typedAfter('Uptake ', 'uptake ', 'Uptake I')).toBe('uptake I');
+    expect(typedAfter('Uptake into ', 'uptake Into ', 'Uptake into m')).toBe('uptake Into m');
+    expect(typedAfter('Uptake into', 'uptake Into', 'Uptake int')).toBe('uptake Int');
+    expect(typedAfter('Uptake Muscle', 'uptake muscle', 'Uptake x Muscle')).toBe('uptake x muscle');
+  });
+
+  it('takes the field as it is when what was typed is not the shown text in other capitals', () => {
+    expect(typedAfter('Uptake', 'uptake', 'Glucose')).toBe('Glucose');
+    expect(typedAfter('Uptake', 'upt', 'Uptakes')).toBe('Uptakes');
   });
 });
 
@@ -215,6 +234,13 @@ describe('Title Case and sentence case', () => {
       expect(styleText(input, true, style)).toBe(output);
     });
   }
+
+  it('takes the word after a number like (1) or 2) as the first word', () => {
+    expect(styleText('(1) Check airway', true, 'sentence')).toBe('(1) Check airway');
+    expect(styleText('(1) check airway', true, 'sentence')).toBe('(1) Check airway');
+    expect(styleText('2) check the airway', true, 'title')).toBe('2) Check the Airway');
+    expect(styleText('+ insulin', true, 'sentence')).toBe('+ insulin');
+  });
 
   it('leaves the word being typed alone', () => {
     expect(styleText('uptake mus', false, 'title')).toBe('Uptake mus');

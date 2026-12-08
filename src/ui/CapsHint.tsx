@@ -1,16 +1,29 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { wasCapitalized } from '../model/capitals';
+import { typedAfter, wasCapitalized } from '../model/capitals';
+import { useCaseStyle } from './stored';
 
 /** How long "Don't capitalize this" stays after a field is left, so it can still be tapped. */
 const LINGER_MS = 6000;
 
 /**
- * What a text field needs around the app's capitals: what the user last typed
- * there (so "Don't capitalize this" knows the app changed it), and the caret
- * put back where it was when the app capitalized the text under it.
+ * What a text field needs around the app's capitals: what the user typed
+ * there, with their own capitals even where the app changed them as they went
+ * on typing (so "Don't capitalize this" knows what the app changed, and keeps
+ * what was typed), and the caret put back where it was when the app
+ * capitalized the text under it.
  */
 export function useCapsField<T extends HTMLInputElement | HTMLTextAreaElement>(value: string, ref: RefObject<T | null>) {
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTypedState] = useState<string | null>(null);
+  // The latest of each, for keys pressed before the field shows the last one.
+  const typedNow = useRef<string | null>(null);
+  const shown = useRef(value);
+  const setTyped = (t: string | null) => {
+    typedNow.current = t;
+    setTypedState(t);
+  };
+  useLayoutEffect(() => {
+    shown.current = value;
+  }, [value]);
   const sel = useRef<[number, number] | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -27,7 +40,8 @@ export function useCapsField<T extends HTMLInputElement | HTMLTextAreaElement>(v
     /** Call with the field on every change the user makes. */
     onTyped: (el: T) => {
       window.clearTimeout(timer.current);
-      setTyped(el.value);
+      setTyped(typedAfter(shown.current, typedNow.current ?? shown.current, el.value));
+      shown.current = el.value;
       sel.current = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length];
     },
     onFocus: () => window.clearTimeout(timer.current),
@@ -53,7 +67,8 @@ export function CapsHint({
   className?: string;
   style?: CSSProperties;
 }) {
-  if (!wasCapitalized(typed, shown, 'title')) return null;
+  const [caseStyle] = useCaseStyle();
+  if (!wasCapitalized(typed, shown, caseStyle)) return null;
   return (
     <div className={`caps-hint ${className}`} style={style}>
       <button

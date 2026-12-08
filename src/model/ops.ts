@@ -51,7 +51,14 @@ export function isSideBox(chart: Chart, id: string): boolean {
 
 /* ---------- construction ---------- */
 
-export function emptyChart(name = 'Untitled flowchart'): Chart {
+const DEFAULT_CHART_NAME = 'Untitled flowchart';
+
+/** Whether a chart's name is still the one every new chart starts with, in whatever capitals the chart is written in. */
+export function isDefaultName(name: string): boolean {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase() === DEFAULT_CHART_NAME.toLowerCase();
+}
+
+export function emptyChart(name = DEFAULT_CHART_NAME): Chart {
   return {
     version: 1,
     name,
@@ -92,7 +99,7 @@ export function isEmptyChart(c: Chart): boolean {
     !Object.keys(c.terms ?? {}).length &&
     !c.categories?.length &&
     !c.keepCase?.length &&
-    (!c.name.trim() || c.name === emptyChart().name) &&
+    (!c.name.trim() || isDefaultName(c.name)) &&
     samePlain(c.settings, DEFAULT_SETTINGS)
   );
 }

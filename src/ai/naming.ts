@@ -5,7 +5,7 @@
  * the user typed is never replaced.
  */
 import { chartToNL } from '../model/nl';
-import { emptyChart } from '../model/ops';
+import { emptyChart, isDefaultName } from '../model/ops';
 import { isSampleText } from '../model/presets';
 import type { Chart } from '../model/types';
 
@@ -14,7 +14,7 @@ export const DEFAULT_NAME = emptyChart().name;
 /** Whether the chart has a name of its own: one typed, or made by Prepare or by the AI. */
 export function hasOwnName(chart: Chart): boolean {
   const name = chart.name.trim();
-  return !!name && name !== DEFAULT_NAME;
+  return !!name && !isDefaultName(name);
 }
 
 /** Whether the AI may name the chart: it has no name of its own, and at least `min` boxes written by the user. */
@@ -76,5 +76,5 @@ export function readName(raw: unknown): string {
     const cut = name.slice(0, MAX_NAME + 1);
     name = cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : MAX_NAME).trim();
   }
-  return name === DEFAULT_NAME ? '' : name;
+  return isDefaultName(name) ? '' : name;
 }

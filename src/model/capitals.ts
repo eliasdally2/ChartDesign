@@ -84,7 +84,8 @@ export function styleText(text: string, finished: boolean, style: CaseStyle): st
   let first = true;
   return text.replace(/\S+/g, (word: string, at: number) => {
     const isFirst = first;
-    first = endsSentence(word);
+    // A number before the first word, as in "(1) Check airway", leaves it the first.
+    first = /\p{N}/u.test(word) && !/\p{L}/u.test(word) ? isFirst || endsSentence(word) : endsSentence(word);
     return finished || at + word.length < text.length ? styleWord(word, isFirst, style) : word;
   });
 }
@@ -258,9 +259,24 @@ export function readKeepCase(v: unknown): string[] | undefined {
   return forms.size ? [...forms.values()] : undefined;
 }
 
-/** Whether the app capitalized what was typed: `shown` is `typed` with a capital first letter. */
+/** Whether the app changed the capitals of what was typed: `shown` is `typed` in the style, finished or still being typed. */
 export function wasCapitalized(typed: string, shown: string, style: CaseStyle): boolean {
-  return shown !== typed && shown === styleText(typed, true, style);
+  return shown !== typed && (shown === styleText(typed, true, style) || shown === styleText(typed, false, style));
+}
+
+/**
+ * What the user has typed, after a change to a field that showed `shown`
+ * while they had typed `typed` (the same letters, the app's capitals aside):
+ * the keys just pressed, between what was typed before them. The field as it
+ * is (`now`) when `typed` is not `shown` in other capitals.
+ */
+export function typedAfter(shown: string, typed: string, now: string): string {
+  if (typed.length !== shown.length || typed.toLowerCase() !== shown.toLowerCase()) return now;
+  let start = 0;
+  while (start < shown.length && start < now.length && shown[start] === now[start]) start++;
+  let end = 0;
+  while (end < shown.length - start && end < now.length - start && shown[shown.length - 1 - end] === now[now.length - 1 - end]) end++;
+  return typed.slice(0, start) + now.slice(start, now.length - end) + typed.slice(shown.length - end);
 }
 
 /**

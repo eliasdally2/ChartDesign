@@ -22,7 +22,7 @@ import { DEFAULT_SETTINGS, type Chart } from './model/types';
 import { AISettings } from './ui/AISettings';
 import { CapsHint, useCapsField } from './ui/CapsHint';
 import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
-import { useChartHistory } from './ui/history';
+import { useChartHistory, type Finish } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidCode } from './ui/MermaidPanel';
 import { AskBox } from './ui/AskBox';
@@ -34,7 +34,7 @@ import { StartScreen } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useStored, writeStored } from './ui/stored';
+import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
 import { useFormatCheck } from './ui/useFormatCheck';
 import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
@@ -131,7 +131,20 @@ const IS_IOS =
 
 export default function App() {
   const [opening] = useState(loadSaved);
-  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(() => opening.chart, capitalizeChart);
+  // Every change is finished in the capital letters chosen; the chart opened too, so one saved in the other style is written in this one.
+  const [caseStyle] = useCaseStyle();
+  const styleRef = useRef(caseStyle);
+  const [finish] = useState(() => {
+    const f: Finish = (c, finished, before) => capitalizeChart(c, finished, before, styleRef.current);
+    return f;
+  });
+  const { chart, apply, undo, redo, reset, canUndo, canRedo } = useChartHistory(() => opening.chart, finish);
+  // Another style chosen (here or in another tab): the open chart is written in it, as one step that Undo takes back.
+  useEffect(() => {
+    if (styleRef.current === caseStyle) return;
+    styleRef.current = caseStyle;
+    apply((c) => c);
+  }, [caseStyle, apply]);
   const fontsReady = useFontsReady();
   const measure = useMemo(() => createCanvasMeasure(), [fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const layout = useMemo(() => computeLayout(chart, measure), [chart, measure]);
@@ -194,6 +207,7 @@ export default function App() {
     chart,
     apply,
     apiKey,
+    style: caseStyle,
     onNoKey: () => setAiSettings(true),
     onStart: () => {
       setEditorHidden(false);

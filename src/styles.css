@@ -1686,6 +1686,21 @@ details.ai-part > summary {
 .style-panel .look {
   margin: 8px 0;
 }
+/* Capital letters: two buttons a finger can hit. */
+.case-style .seg {
+  margin: 8px 0 4px;
+}
+.case-style .seg button {
+  height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  font-size: 15px;
+}
+.case-style .seg button.on {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
 
 .list-scroll {
   flex: 1;
