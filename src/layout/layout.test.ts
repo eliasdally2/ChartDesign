@@ -15,13 +15,14 @@ import {
   sampleChart,
   setApart,
   setBoxCategory,
+  setJoined,
   shiftSideBoxLevel,
   updateArrow,
   updateBoxText,
   updateJoin,
 } from '../model/ops';
 import { addSideChart, addSideLink, sideChartView, withSideChartView } from '../model/sideChart';
-import { ARROW_COLORS, type Arrow, type Chart } from '../model/types';
+import { APART_GAP, ARROW_COLORS, type Arrow, type Chart } from '../model/types';
 import { randomDag, randomFull, randomText, randomTree, rng } from '../test/randomCharts';
 import { computeLayout, METRICS, unionSegments, type Layout } from './layout';
 import { approxMeasure } from './text';
@@ -39,6 +40,8 @@ function mk(rows: string[][], arrows: [string, string, string?][]): Chart {
   };
 }
 const order = (c: Chart) => c.rows.map((r) => r.boxes.map((b) => b.id));
+/** The chart with the arrows into a box joined into one line. */
+const join = (c: Chart, id: string) => setJoined(c, id, true);
 
 interface Rect {
   x: number;
@@ -710,7 +713,7 @@ describe('lines leave boxes, never other lines', () => {
 
 describe('joined lines', () => {
   const merge = () =>
-    mk(
+    join(mk(
       [['Hypoglycaemia', 'Stress'], ['Glucagon', 'Adrenaline'], ['Glycogenolysis']],
       [
         ['Hypoglycaemia', 'Glucagon', 'α-cells'],
@@ -718,7 +721,7 @@ describe('joined lines', () => {
         ['Glucagon', 'Glycogenolysis', 'cAMP'],
         ['Adrenaline', 'Glycogenolysis', 'β2'],
       ],
-    );
+    ), 'Glycogenolysis');
 
   it('labels the stretch where two arrows join, and colours it', () => {
     const c = updateJoin(merge(), 'Glycogenolysis', { label: 'synergy', kind: 'positive' });
@@ -753,7 +756,7 @@ describe('joined lines', () => {
         ['Cortisol', 'Fat', 'lipolysis'],
       ],
     );
-    c = updateJoin(c, 'Liver', { label: 'net balance' });
+    c = updateJoin(join(c, 'Liver'), 'Liver', { label: 'net balance' });
     const L = lay(c);
     checkInvariants(L, c, { strictLabels: true });
     const liver = L.boxes.find((b) => b.id === 'Liver')!;
@@ -768,7 +771,7 @@ describe('joined lines', () => {
 
   it('brings an arrow from around the outside into the side of the box, not into the line above it', () => {
     let c = mk([['A'], ['B', 'C'], ['D'], ['E']], [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D'], ['D', 'E']]);
-    c = addArrow(c, 'A', 'E');
+    c = join(join(addArrow(c, 'A', 'E'), 'D'), 'E');
     const L = lay(c);
     checkInvariants(L, c, { strictLabels: true });
     const long = L.arrows.find((a) => a.loop)!;
@@ -785,7 +788,7 @@ describe('joined lines', () => {
     let c = mk([['Hypothalamus'], ['Pituitary'], ['Cortisol', 'Aldosterone']], [['Hypothalamus', 'Pituitary'], ['Pituitary', 'Cortisol'], ['Pituitary', 'Aldosterone']]);
     c = updateArrow(c, 'Pituitary>Cortisol', { up: true });
     c = updateArrow(c, 'Pituitary>Aldosterone', { up: true });
-    c = updateJoin(c, 'Pituitary', { label: 'combined feedback', kind: 'negative' });
+    c = updateJoin(join(c, 'Pituitary'), 'Pituitary', { label: 'combined feedback', kind: 'negative' });
     const L = lay(c);
     checkInvariants(L, c, { strictLabels: true });
     const j = L.joins[0];
@@ -805,6 +808,18 @@ describe('arrows apart', () => {
       .sort((p, q) => p.x - q.x);
   const gaps = (pts: Pt[]) => pts.slice(1).map((p, i) => p.x - pts[i].x);
   const box = (L: Layout, id: string) => L.boxes.find((b) => b.id === id)!;
+
+  it('spaces arrows into one box apart unless it joins them', () => {
+    const c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(L.joins).toHaveLength(0);
+    const C = box(L, 'C');
+    const [p, q] = tips(L, 'C');
+    expect(p.x).toBeCloseTo(C.cx - APART_GAP.start / 2, 6);
+    expect(q.x).toBeCloseTo(C.cx + APART_GAP.start / 2, 6);
+    expect(lay(setJoined(c, 'C', true)).joins).toHaveLength(1);
+  });
 
   it('spaces two arrows the chosen gap apart, either side of the middle, instead of joining them', () => {
     const c = setApart(mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]), 'C', 30);
@@ -875,15 +890,14 @@ describe('arrows apart', () => {
   });
 
   it('keeps a joined-line label while the arrows are apart, without drawing it, and brings it back when they join again', () => {
-    let c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    let c = setJoined(mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]), 'C', true);
     c = updateJoin(c, 'C', { label: 'together', kind: 'positive' });
     c = setApart(c, 'C', 30);
     const L = lay(c);
     expect(L.joins).toHaveLength(0);
     expect(normalize(c).rows[1].boxes[0].join).toEqual({ label: 'together', kind: 'positive' });
     expect(L.segments.every((s) => s.color === ARROW_COLORS.default)).toBe(true);
-    const back = setApart(c, 'C', null);
-    expect(back.rows[1].boxes[0].apart).toBeUndefined();
+    const back = setJoined(c, 'C', true);
     expect(lay(back).joins[0].label!.lines).toEqual(['together']);
   });
 
@@ -1020,7 +1034,7 @@ describe('arrow ends and line styles', () => {
   });
 
   it('shares one black arrowhead where red and green arrows meet, and a red joined line ends in a bar', () => {
-    let c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    let c = join(mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]), 'C');
     c = updateArrow(c, 'A>C', { kind: 'negative' });
     c = updateArrow(c, 'B>C', { kind: 'positive' });
     const L = lay(c);
@@ -1208,7 +1222,7 @@ describe('arrow colours and hidden arrows', () => {
   });
 
   it('does not count a hidden arrow as joining others', () => {
-    let c = mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]);
+    let c = join(mk([['A', 'B'], ['C']], [['A', 'C'], ['B', 'C']]), 'C');
     c = updateJoin(c, 'C', { label: 'both' });
     expect(c.rows[1].boxes[0].join).toBeDefined();
     const h = normalize(updateArrow(c, 'B>C', { hidden: true }));

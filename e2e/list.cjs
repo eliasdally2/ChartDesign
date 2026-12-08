@@ -385,7 +385,7 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   check((await size()) > sizeBefore, 'and Enter presses the button');
   await tool(page, 'Look').click();
 
-  /* ---- arrows into one box, joined or apart ---- */
+  /* ---- arrows into one box, apart or joined ---- */
   await open(page, [[['a', 'Glucagon'], ['b', 'Adrenaline']], [['c', 'Glycogenolysis']]], [['a', 'c'], ['b', 'c']]);
   /** Where each arrow ends, left to right, and the middle of the box they point at. */
   const ends = () =>
@@ -395,16 +395,13 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
       return { xs: tips.map(([x]) => x).sort((p, q) => p - q), ys: tips.map(([, y]) => y), mid: box.x + box.width / 2, joined: !!document.querySelector('[data-join="c"]') };
     });
   let e = await ends();
-  check(e.joined && e.xs[0] === e.xs[1], 'two arrows into one box join into one line');
+  check(!e.joined && Math.abs(e.xs[1] - e.xs[0] - 24) < 0.01 && e.ys[0] === e.ys[1], `two arrows into one box come in on their own, 24px apart (${e.xs.join(', ')})`);
+  check(Math.abs((e.xs[0] + e.xs[1]) / 2 - e.mid) < 0.01, 'evenly either side of the middle of the box');
   await field(page, 'Glycogenolysis').click();
   await tool(page, 'Look').click();
   const panel = page.locator('.look-panel');
   check(await panel.getByText('2 arrows in').isVisible(), 'its settings see the two arrows pointing at it');
-  await panel.getByRole('button', { name: 'Apart' }).click();
-  await page.waitForTimeout(200);
-  e = await ends();
-  check(!e.joined && Math.abs(e.xs[1] - e.xs[0] - 24) < 0.01 && e.ys[0] === e.ys[1], `Apart brings them in on their own, 24px apart (${e.xs.join(', ')})`);
-  check(Math.abs((e.xs[0] + e.xs[1]) / 2 - e.mid) < 0.01, 'evenly either side of the middle of the box');
+  check((await panel.getByRole('button', { name: 'Apart' }).getAttribute('aria-pressed')) === 'true', 'and show them apart');
   await panel.getByRole('slider', { name: 'Gap between the arrows into the box' }).fill('40');
   await page.waitForTimeout(200);
   e = await ends();
@@ -415,7 +412,12 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   await panel.getByRole('button', { name: 'Joined' }).click();
   await page.waitForTimeout(200);
   e = await ends();
-  check(e.joined && e.xs[0] === e.xs[1], 'Joined runs them together again');
+  check(e.joined && e.xs[0] === e.xs[1], 'Joined runs them together into one line');
+  check((await panel.getByRole('slider').count()) === 0, 'with no gap to set');
+  await panel.getByRole('button', { name: 'Apart' }).click();
+  await page.waitForTimeout(200);
+  e = await ends();
+  check(!e.joined && Math.abs(e.xs[1] - e.xs[0] - 40) < 0.01, `Apart brings them back at the gap they had (${e.xs.join(', ')})`);
   await panel.getByRole('button', { name: 'Done' }).click();
   await field(page, 'Glucagon').click();
   await tool(page, 'Look').click();

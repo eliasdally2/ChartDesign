@@ -8,6 +8,7 @@ import {
   emptyChart,
   sampleChart,
   setApart,
+  setJoined,
   updateArrow,
   updateBoxStyle,
   updateBoxText,
@@ -27,7 +28,7 @@ import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from '
 
 const strip = (c: Chart) => ({
   name: c.name,
-  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category, apart: b.apart }))),
+  rows: c.rows.map((r) => r.boxes.map((b) => ({ id: b.id, text: b.text, style: b.style, join: b.join, category: b.category, apart: b.apart, joined: b.joined }))),
   categories: c.categories,
   arrows: c.arrows.map((a) => ({ from: a.from, to: a.to, kind: a.kind, label: a.label, up: !!a.up, line: a.line, color: a.color, hidden: a.hidden, side: a.side })),
   sideBoxes: (c.sideBoxes ?? []).map((s) => {
@@ -109,9 +110,10 @@ describe('mermaid', () => {
   it('round-trips joined-line labels', () => {
     let c = sampleChart();
     // n3 and n4 both point at n5.
-    c = updateJoin(c, 'n5', { label: 'together "lower" | glucose', kind: 'positive' });
+    c = updateJoin(setJoined(c, 'n5', true), 'n5', { label: 'together "lower" | glucose', kind: 'positive' });
     const code = toMermaid(c);
     expect(code).toContain('%% cd:join');
+    expect(code).toContain('%% cd:joined ["n5"]');
     const back = fromMermaid(code);
     expect(back.warnings).toEqual([]);
     expect(strip(back.chart)).toEqual(strip(c));
@@ -120,9 +122,17 @@ describe('mermaid', () => {
     expect(lone.chart.rows.flatMap((r) => r.boxes).some((b) => b.join)).toBe(false);
   });
 
+  it('reads a file saved when arrows into one box always joined', () => {
+    // Its joined lines with a label stay joined; the others come apart, as arrows now do.
+    const old = toMermaid(sampleChart()) + '\n%% cd:join {"n5":["both","positive"]}\n';
+    const box = (c: Chart, id: string) => c.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!;
+    expect(box(fromMermaid(old).chart, 'n5')).toMatchObject({ joined: true, join: { label: 'both', kind: 'positive' } });
+    expect(box(fromMermaid(toMermaid(sampleChart())).chart, 'n5').joined).toBeUndefined();
+  });
+
   it('round-trips arrows set apart, with the gap', () => {
     // n3 and n4 both point at n5.
-    const c = updateJoin(setApart(sampleChart(), 'n5', 32), 'n5', { label: 'kept for later' });
+    const c = setApart(updateJoin(setJoined(sampleChart(), 'n5', true), 'n5', { label: 'kept for later' }), 'n5', 32);
     const code = toMermaid(c);
     expect(code).toContain('%% cd:apart {"n5":32}');
     const back = fromMermaid(code);
@@ -500,6 +510,8 @@ describe('a flow chart beside an arrow in the file', () => {
     const joined = (x: Chart) => x.arrows.find((a) => a.sideChart)!.sideChart!.rows[1].boxes[0].join;
     expect(joined(normalize(c))).toEqual({ label: 'together', kind: 'positive' });
     expect(joined(fromMermaid(toMermaid(c)).chart)).toEqual({ label: 'together', kind: 'positive' });
+    const sc0 = (x: Chart) => x.arrows.find((a) => a.sideChart)!.sideChart!;
+    expect(sc0(fromMermaid(toMermaid(normalize(c))).chart).rows[1].boxes[0].joined).toBe(true);
     // Arrows set apart there stay apart.
     const sc = (x: Chart) => x.arrows.find((a) => a.sideChart)!.sideChart!;
     const v = sideChartView(c, arrow)!;

@@ -1,5 +1,5 @@
-import { indexChart, joinOf } from '../model/graph';
-import { addArrow, addChildBox, addSideBox, addUpArrow, emptyChart, updateArrow, updateBoxText, updateJoin } from '../model/ops';
+import { indexChart, meetingOf } from '../model/graph';
+import { addArrow, addChildBox, addSideBox, addUpArrow, emptyChart, setApart, setJoined, updateArrow, updateBoxText, updateJoin } from '../model/ops';
 import type { ArrowKind, Chart } from '../model/types';
 
 // Random charts for tests: the same seed gives the same chart.
@@ -84,11 +84,15 @@ export function randomFull(seed: number): Chart {
   }
   // Label boxes.
   for (const a of c.arrows) if (rand() < 0.3) c = addSideBox(c, a.id, randomText(rand, 4)).chart;
-  // Labels on joined lines.
+  // Arrows into one box joined, most with a label on the joined line, or kept apart at a gap of their own.
   const idx = indexChart(c);
   for (const b of c.rows.flatMap((r) => r.boxes)) {
-    if (!joinOf(idx, b.id) || rand() < 0.3) continue;
-    c = updateJoin(c, b.id, { kind: kinds[Math.floor(rand() * 3)], label: rand() < 0.8 ? randomText(rand, 4) : '' });
+    if (!meetingOf(idx, b.id)) continue;
+    const r = rand();
+    if (r < 0.2) c = setApart(c, b.id, 8 + Math.floor(rand() * 60));
+    if (r < 0.4) continue;
+    c = setJoined(c, b.id, true);
+    if (rand() < 0.8) c = updateJoin(c, b.id, { kind: kinds[Math.floor(rand() * 3)], label: rand() < 0.8 ? randomText(rand, 4) : '' });
   }
   return c;
 }

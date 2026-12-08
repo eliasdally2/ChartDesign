@@ -216,6 +216,15 @@ export function removeBox(chart: Chart, boxId: string): Chart {
   return normalize({ ...chart, rows, arrows });
 }
 
+/** How the arrows into a box meet it: joined (with the joined line's label) or apart, at a gap. */
+type Meeting = Pick<Box, 'join' | 'joined' | 'apart'>;
+const hasMeeting = (b: Box) => !!b.join || !!b.joined || b.apart !== undefined;
+const pickMeeting = (b: Meeting): Meeting => ({
+  ...(b.join ? { join: b.join } : {}),
+  ...(b.joined ? { joined: b.joined } : {}),
+  ...(b.apart !== undefined ? { apart: b.apart } : {}),
+});
+
 /**
  * Removes a row; the rows above and below are joined up through it. A joined
  * line into a removed box that leads on to one box moves down to that box.
@@ -226,16 +235,14 @@ export function removeRow(chart: Chart, rowIndex: number): Chart {
   let rows = chart.rows.filter((_, r) => r !== rowIndex);
   if (rows.length === 0) rows = [{ id: 'r1', boxes: [newBox({ ...chart, rows: [] })] }];
   const idx = indexChart(chart);
-  const joins = new Map<string, JoinLabel>();
+  const joins = new Map<string, Meeting>();
   for (const b of goneBoxes) {
     const outs = idx.outgoing.get(b.id)!.filter((a) => !a.up);
-    if (b.join && outs.length === 1 && !idx.boxById.get(outs[0].to)?.join) joins.set(outs[0].to, b.join);
+    if (hasMeeting(b) && outs.length === 1 && !hasMeeting(idx.boxById.get(outs[0].to)!)) joins.set(outs[0].to, pickMeeting(b));
   }
   if (joins.size) {
     rows = rows.map((row) =>
-      row.boxes.some((b) => joins.has(b.id))
-        ? { ...row, boxes: row.boxes.map((b) => (joins.has(b.id) ? { ...b, join: joins.get(b.id)! } : b)) }
-        : row,
+      row.boxes.some((b) => joins.has(b.id)) ? { ...row, boxes: row.boxes.map((b) => (joins.has(b.id) ? { ...b, ...joins.get(b.id)! } : b)) } : row,
     );
   }
   return normalize({ ...chart, rows, ...bridgeOver(chart, gone) });
@@ -262,10 +269,10 @@ export function insertRowAbove(chart: Chart, rowIndex: number): { chart: Chart; 
     const crossing = chart.arrows.filter((a) => above.has(a.from) && below.has(a.to) && !a.up);
     next = { ...next, arrows: chart.arrows.filter((a) => !crossing.includes(a)) };
     for (const a of crossing) next = addArrowRaw(next, a.from, box.id);
-    const joined = chart.rows[rowIndex].boxes.find((b) => b.join && crossing.filter((a) => a.to === b.id).length >= 2);
-    if (joined) {
-      const { join, ...rest } = joined;
-      next = mapBox(mapBox(next, joined.id, () => rest), box.id, (b) => ({ ...b, join }));
+    const meeting = chart.rows[rowIndex].boxes.find((b) => hasMeeting(b) && crossing.filter((a) => a.to === b.id).length >= 2);
+    if (meeting) {
+      const { join, joined, apart, ...rest } = meeting;
+      next = mapBox(mapBox(next, meeting.id, () => rest), box.id, (b) => ({ ...b, ...pickMeeting({ join, joined, apart }) }));
     }
     for (const a of crossing) {
       next = addArrowRaw(next, box.id, a.to, a.kind, a.label);
@@ -482,24 +489,32 @@ export function updateJoin(chart: Chart, boxId: string, patch: Partial<JoinLabel
   return mapBox(chart, boxId, (b) => ({ ...b, join }));
 }
 
+/** Two or more arrows point at the box, so they can be joined or kept apart. */
+const meets = (chart: Chart, boxId: string) => !!findBox(chart, boxId) && !isSideBox(chart, boxId) && !!meetingOf(indexChart(chart), boxId);
+
 /**
  * Keeps the arrows pointing at `boxId` apart, `gap` pixels from each other
- * (whole, within APART_GAP), rather than joined; null joins them again. Does
- * nothing unless two or more arrows point at the box.
+ * (whole, within APART_GAP). Does nothing unless two or more arrows point at the box.
  */
-export function setApart(chart: Chart, boxId: string, gap: number | null): Chart {
-  const box = findBox(chart, boxId);
-  if (!box || isSideBox(chart, boxId) || !meetingOf(indexChart(chart), boxId)) return chart;
-  if (gap === null) {
-    if (box.apart === undefined) return chart;
-    return mapBox(chart, boxId, (b) => {
-      const { apart: _gone, ...rest } = b;
-      return rest;
-    });
-  }
-  if (!Number.isFinite(gap)) return chart;
+export function setApart(chart: Chart, boxId: string, gap: number): Chart {
+  if (!meets(chart, boxId) || !Number.isFinite(gap)) return chart;
   const apart = Math.min(APART_GAP.max, Math.max(APART_GAP.min, Math.round(gap)));
-  return mapBox(chart, boxId, (b) => ({ ...b, apart }));
+  return mapBox(chart, boxId, (b) => {
+    const { joined: _gone, ...rest } = b;
+    return { ...rest, apart };
+  });
+}
+
+/**
+ * Joins the arrows pointing at `boxId` into one line, or sets them apart
+ * again, at the gap they had (written down, so a joined-line label kept
+ * meanwhile is not taken for one from an older chart). Does nothing unless
+ * two or more arrows point at the box.
+ */
+export function setJoined(chart: Chart, boxId: string, joined: boolean): Chart {
+  if (!meets(chart, boxId)) return chart;
+  if (joined) return mapBox(chart, boxId, (b) => ({ ...b, joined: true }));
+  return setApart(chart, boxId, findBox(chart, boxId)!.apart ?? APART_GAP.start);
 }
 
 export function removeJoin(chart: Chart, boxId: string): Chart {

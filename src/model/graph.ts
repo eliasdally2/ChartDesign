@@ -113,7 +113,7 @@ export interface Join {
  * join nothing.
  */
 export function joinOf(idx: ChartIndex, boxId: string): Join | null {
-  return idx.boxById.get(boxId)?.apart ? null : meetingOf(idx, boxId);
+  return idx.boxById.get(boxId)?.joined ? meetingOf(idx, boxId) : null;
 }
 
 /**
@@ -138,29 +138,24 @@ export function pointingInto(idx: ChartIndex, boxId: string, edge: 'top' | 'bott
 export const otherEnd = (a: Arrow, boxId: string) => (a.from === boxId ? a.to : a.from);
 
 /**
- * Drops the joined-line label, and the gap for arrows kept apart, of every box
- * that two or more arrows no longer point at.
+ * Drops the joined-line label, the join and the gap of every box that two or
+ * more arrows no longer point at. A box from a chart saved when arrows into
+ * one box always joined, whose joined line has a label (and no gap: setting
+ * arrows apart writes one down), stays joined.
  */
 export function cleanJoins(chart: Chart): Chart {
-  if (!chart.rows.some((r) => r.boxes.some((b) => b.join || b.apart !== undefined))) return chart;
+  if (!chart.rows.some((r) => r.boxes.some((b) => b.join || b.joined || b.apart !== undefined))) return chart;
   const idx = indexChart(chart);
-  const stale = (b: Box) => (!!b.join || b.apart !== undefined) && !meetingOf(idx, b.id);
-  if (!chart.rows.some((r) => r.boxes.some(stale))) return chart;
-  return {
-    ...chart,
-    rows: chart.rows.map((row) =>
-      row.boxes.some(stale)
-        ? {
-            ...row,
-            boxes: row.boxes.map((b) => {
-              if (!stale(b)) return b;
-              const { join: _gone, apart: _apart, ...rest } = b;
-              return rest;
-            }),
-          }
-        : row,
-    ),
+  const fix = (b: Box): Box => {
+    if (!b.join && !b.joined && b.apart === undefined) return b;
+    if (!meetingOf(idx, b.id)) {
+      const { join: _gone, joined: _joined, apart: _apart, ...rest } = b;
+      return rest;
+    }
+    return b.join && !b.joined && b.apart === undefined ? { ...b, joined: true } : b;
   };
+  if (chart.rows.every((r) => r.boxes.every((b) => fix(b) === b))) return chart;
+  return { ...chart, rows: chart.rows.map((row) => (row.boxes.some((b) => fix(b) !== b) ? { ...row, boxes: row.boxes.map(fix) } : row)) };
 }
 
 /** Parents of a box, ordered left to right as they sit in the row above. */

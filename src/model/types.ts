@@ -37,11 +37,13 @@ export interface Box {
    */
   join?: JoinLabel;
   /**
-   * Arrows pointing at this box kept apart rather than joined: they meet its
-   * edge this many pixels apart, evenly either side of the middle. Kept only
-   * while two or more arrows point at the box; a joined-line label stays,
-   * unseen, for when they join again.
+   * Arrows pointing at this box run together into one line. Otherwise they
+   * are apart: each meets the box on its own, `apart` pixels (or
+   * APART_GAP.start) from the next, evenly either side of the middle. Both
+   * are kept only while two or more arrows point at the box; a joined-line
+   * label stays, unseen, while they are apart.
    */
+  joined?: true;
   apart?: number;
   /** The category (main part of the chart) the box belongs to, by id: it takes the category's colour. */
   category?: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalize } from './graph';
 import { boxAtCaret, boxKey, buildFreeingRows, buildFromNL, chartToNL, continueLine, currentLines, nlInSync, nlSignature, pairKey, parseNL, withNewBelow } from './nl';
-import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
+import { addArrow, addCategory, addChildBox, addSideBox, addUpArrow, emptyChart, sampleChart, setBoxCategory, setJoined, updateArrow, updateBoxStyle, updateBoxText, updateJoin } from './ops';
 import { addBesideItem, setOwnArrow } from './outline';
 import type { Chart } from './types';
 import { randomFull, rng } from '../test/randomCharts';
@@ -378,7 +378,7 @@ describe('writing lines from a chart', () => {
     c = addArrow(c, 'n1', 'n4');
     // A box on its own in the last row.
     c = { ...c, rows: [...c.rows, { id: 'rx', boxes: [{ id: 'nx', text: 'Note', style: {} }] }] };
-    c = updateJoin(c, 'n5', { label: 'both' });
+    c = updateJoin(setJoined(c, 'n5', true), 'n5', { label: 'both' });
     const nl = roundTrip(c);
     expect(nl.text).toContain('Blood glucose falls → (inhibit: feedback) High blood glucose');
     expect(nl.rows).toEqual({ note: 4 });

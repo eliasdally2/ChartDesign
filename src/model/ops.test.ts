@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { indexChart, normalize } from './graph';
+import { indexChart, joinOf, meetingOf, normalize } from './graph';
 import {
   addArrow,
   addCategory,
@@ -16,6 +16,7 @@ import {
   sampleChart,
   setApart,
   setBoxCategory,
+  setJoined,
   shiftSideBoxLevel,
   sideTree,
   updateArrow,
@@ -133,8 +134,8 @@ describe('upward arrows', () => {
 });
 
 describe('joined lines', () => {
-  // A and B both point at C; C points at D.
-  const merge = () => mk([['A', 'B'], ['C'], ['D']], [['A', 'C'], ['B', 'C'], ['C', 'D']]);
+  // A and B both point at C, which joins them; C points at D.
+  const merge = () => setJoined(mk([['A', 'B'], ['C'], ['D']], [['A', 'C'], ['B', 'C'], ['C', 'D']]), 'C', true);
   const join = (c: Chart, id: string) => c.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!.join;
 
   it('labels only a line where arrows really join', () => {
@@ -159,10 +160,54 @@ describe('joined lines', () => {
   it('moves up to an inserted row with the arrows, and down when a row goes', () => {
     const c = updateJoin(merge(), 'C', { label: 'together' });
     const res = insertRowAbove(c, 1);
-    expect(join(res.chart, res.boxId)?.label).toBe('together');
+    const box = (x: Chart, id: string) => x.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!;
+    expect(box(res.chart, res.boxId)).toMatchObject({ joined: true, join: { label: 'together' } });
     expect(join(res.chart, 'C')).toBeUndefined();
     const back = removeRow(res.chart, 1);
-    expect(join(back, 'C')?.label).toBe('together');
+    expect(box(back, 'C')).toMatchObject({ joined: true, join: { label: 'together' } });
+  });
+});
+
+describe('arrows into one box', () => {
+  const merge = () => mk([['A', 'B'], ['C'], ['D']], [['A', 'C'], ['B', 'C'], ['C', 'D']]);
+  const box = (c: Chart, id: string) => c.rows.flatMap((r) => r.boxes).find((b) => b.id === id)!;
+
+  it('are apart unless the box joins them', () => {
+    const idx = indexChart(merge());
+    expect(joinOf(idx, 'C')).toBeNull();
+    expect(meetingOf(idx, 'C')?.arrows).toHaveLength(2);
+    const j = setJoined(merge(), 'C', true);
+    expect(box(j, 'C').joined).toBe(true);
+    expect(joinOf(indexChart(j), 'C')?.edge).toBe('top');
+    // D has one arrow in: nothing to join.
+    expect(setJoined(j, 'D', true)).toBe(j);
+  });
+
+  it('keep their gap while joined, and write it down when apart again', () => {
+    const j = setJoined(setApart(merge(), 'C', 40), 'C', true);
+    expect(box(j, 'C')).toMatchObject({ joined: true, apart: 40 });
+    const a = setJoined(j, 'C', false);
+    expect(box(a, 'C').joined).toBeUndefined();
+    expect(box(a, 'C').apart).toBe(40);
+    expect(box(setJoined(setJoined(merge(), 'C', true), 'C', false), 'C').apart).toBe(APART_GAP.start);
+    // A new gap brings them apart.
+    expect(box(setApart(j, 'C', 30), 'C')).toMatchObject({ apart: 30 });
+    expect(box(setApart(j, 'C', 30), 'C').joined).toBeUndefined();
+  });
+
+  it('stay joined, in a chart saved when joining was the rule, where the joined line has a label', () => {
+    const labelled = merge();
+    labelled.rows[1].boxes[0] = { ...labelled.rows[1].boxes[0], join: { label: 'both', kind: 'default' } };
+    expect(box(normalize(labelled), 'C').joined).toBe(true);
+    // A label kept while apart stays unseen.
+    const apart = setJoined(updateJoin(setJoined(merge(), 'C', true), 'C', { label: 'both' }), 'C', false);
+    expect(box(normalize(apart), 'C').joined).toBeUndefined();
+    expect(box(normalize(apart), 'C').join?.label).toBe('both');
+  });
+
+  it('forget being joined once fewer than two arrows point at the box', () => {
+    const j = setJoined(merge(), 'C', true);
+    expect(box(removeArrow(j, 'B>C'), 'C').joined).toBeUndefined();
   });
 });
 
@@ -174,7 +219,6 @@ describe('arrows apart', () => {
     const c = setApart(merge(), 'C', 30);
     expect(apart(c, 'C')).toBe(30);
     expect(setApart(c, 'D', 30)).toBe(c);
-    expect(apart(setApart(c, 'C', null), 'C')).toBeUndefined();
   });
 
   it('keeps the gap whole and within its range', () => {

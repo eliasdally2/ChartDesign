@@ -19,3 +19,15 @@
 - The gap does not move to a new box when a row is inserted or removed (joined-line labels do). It goes with the arrows. Cost if wrong: the choice has to be made again after such an edit.
 - The choice is in the box's Look panel only, not in the joined line's panel.
 - Hidden (*No arrow*) links do not count as arrows pointing at the box.
+
+## Update 2026-12-08: apart by default
+
+The user asked for the opposite default: "Make the spacing between the arrows on by default, and can be toggled off per box."
+
+- `Box.joined?: true` opts a box into one joined line; otherwise arrows into it are apart, at `apart` or APART_GAP.start (24 px). `setJoined(chart, id, on)`; `setApart(chart, id, gap)` also un-joins. Turning a join off writes the gap down.
+- Saved as `%% cd:joined ["id", …]` beside `%% cd:apart`.
+- Rows inserted or removed now carry the join, its label and the gap to the box the arrows go to.
+
+Rulings:
+- Charts saved before this change, where a joined line has a label and no gap, stay joined (the label was the reason to join). Unlabelled joins in those charts come apart, as the new default says. Cost if wrong: an older chart looks different until the user taps *Joined* on that box.
+- *Apart* is listed first in the Look panel, as it is the default.

@@ -37,6 +37,7 @@
  */
 import { buildForest, indexChart, joinOf, normalize, orderedParents, pointingInto, sideLevels, type ChartIndex, type Forest } from '../model/graph';
 import {
+  APART_GAP,
   ARROW_COLORS,
   arrowColor,
   resolveBoxStyle,
@@ -833,18 +834,19 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
   // then, room is kept for them spreading either way from the middle.
   const unitsOf = new Map<string, EdgeUnit[]>();
   for (const row of chart.rows) for (const b of row.boxes) for (const e of ['top', 'bottom'] as const) unitsOf.set(edgeKey(b.id, e), edgeUnits(idx, b.id, e));
-  // Arrows kept apart into a box: the same gap between each two at an edge
-  // they point at, as chosen, but kept on the box and wide enough for their ends.
+  // Arrows into a box that does not join them are apart: the same gap between
+  // each two at an edge they point at, as chosen, but kept on the box and wide
+  // enough for their ends.
   const evenGap = new Map<string, number>();
   for (const row of chart.rows) {
     for (const b of row.boxes) {
-      if (!b.apart) continue;
+      if (b.joined) continue;
       for (const e of ['top', 'bottom'] as const) {
         const us = unitsOf.get(edgeKey(b.id, e))!;
         if (pointingInto(idx, b.id, e).length < 2) continue;
         const half = Math.max(...us.map((u) => u.half));
         const fit = (widthOf(b.id) - 2 * M.apartInset) / (us.length - 1);
-        evenGap.set(edgeKey(b.id, e), Math.max(portSpacing(half, half), Math.min(b.apart, fit)));
+        evenGap.set(edgeKey(b.id, e), Math.max(portSpacing(half, half), Math.min(b.apart ?? APART_GAP.start, fit)));
       }
     }
   }

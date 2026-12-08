@@ -8,6 +8,7 @@ import {
   resetBoxStyle,
   setApart,
   setBoxCategory,
+  setJoined,
   shiftSideBoxLevel,
   sideTree,
   updateBoxStyle,
@@ -43,32 +44,33 @@ function SizeStepper({ value, onChange, label }: { value: number; onChange: (v: 
 }
 
 /**
- * Where two or more arrows point at a box: joined into one line, or kept
- * apart, meeting the box an even gap from each other either side of its middle.
+ * Where two or more arrows point at a box: apart, meeting the box an even gap
+ * from each other either side of its middle, or joined into one line.
  */
 function ApartField({ chart, apply, box }: { chart: Chart; apply: Apply; box: Box }) {
   const meeting = meetingOf(indexChart(chart), box.id);
   if (!meeting) return null;
   const n = meeting.arrows.length;
-  const apart = box.apart !== undefined;
+  const joined = !!box.joined;
+  const gap = box.apart ?? APART_GAP.start;
   return (
     <div className="look look-wide apart-field" aria-label="Arrows into the box">
       <span className="field-label">{n} arrows in</span>
       <div className="seg" role="group" aria-label={`The ${n} arrows into the box`}>
-        <button type="button" className={apart ? '' : 'on'} aria-pressed={!apart} title="They run together into one line" onClick={() => apply((c) => setApart(c, box.id, null))}>
-          Joined
-        </button>
         <button
           type="button"
-          className={apart ? 'on' : ''}
-          aria-pressed={apart}
+          className={joined ? '' : 'on'}
+          aria-pressed={!joined}
           title="Each comes into the box on its own, the same gap from the next"
-          onClick={() => apply((c) => setApart(c, box.id, box.apart ?? APART_GAP.start))}
+          onClick={() => apply((c) => setJoined(c, box.id, false))}
         >
           Apart
         </button>
+        <button type="button" className={joined ? 'on' : ''} aria-pressed={joined} title="They run together into one line" onClick={() => apply((c) => setJoined(c, box.id, true))}>
+          Joined
+        </button>
       </div>
-      {apart && (
+      {!joined && (
         <label className="range-field" title="Space between each two arrows where they meet the box, either side of its middle">
           <span className="field-label">Gap</span>
           <input
@@ -76,11 +78,11 @@ function ApartField({ chart, apply, box }: { chart: Chart; apply: Apply; box: Bo
             min={APART_GAP.min}
             max={APART_GAP.max}
             step={2}
-            value={box.apart}
+            value={gap}
             aria-label="Gap between the arrows into the box"
             onChange={(e) => apply((c) => setApart(c, box.id, Number(e.target.value)), `apart:${box.id}`)}
           />
-          <span className="stepper-value">{box.apart}px</span>
+          <span className="stepper-value">{gap}px</span>
         </label>
       )}
     </div>
