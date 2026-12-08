@@ -43,6 +43,7 @@ const openStart = async (page) => {
   await start(page).waitFor();
 };
 const closed = (page) => start(page).waitFor({ state: 'detached' });
+const code = (page) => page.getByRole('dialog', { name: 'Mermaid code' });
 const undo = async (page) => {
   await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } });
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -97,6 +98,7 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   check(items[0].startsWith('New chart…'), 'the ⋯ menu starts with New chart…');
   check(!items.some((t) => t.startsWith('Open a file')), 'and no longer has Open a file…: the Start screen does');
   check(items.some((t) => t.startsWith('Check the writing')) && items.some((t) => t.startsWith('AI settings')), 'it keeps Check the writing and AI settings');
+  check(items.length === 3, `and has just those three: New chart…, Check the writing, AI settings (${items.length})`);
   await page.keyboard.press('Escape');
 
   /* ---------- from the ⋯ menu ---------- */
@@ -156,15 +158,61 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   await openStart(page);
   await tile(page, 'Paste Mermaid code').click();
   await closed(page);
-  const paste = page.getByLabel('Mermaid code to open');
-  check(await paste.isVisible(), 'Paste Mermaid code shows the field to paste it in');
+  const paste = code(page).getByLabel('Mermaid code to open');
+  check(await code(page).isVisible() && (await paste.isVisible()), 'Paste Mermaid code opens the Mermaid code at the field to paste it in');
   check(await paste.evaluate((el) => el === document.activeElement), 'with the cursor in it');
   await paste.fill('graph TD\n  A[Cold] --> B[Shivering]');
-  await page.getByRole('button', { name: 'Open this code' }).click();
+  await code(page).getByRole('button', { name: 'Open this code' }).click();
   await page.waitForTimeout(300);
   check((await boxes(page)) === 2, 'the code opens as the chart');
+  check((await code(page).count()) === 0, 'and the Mermaid code closes, to show it');
   await undo(page);
   check((await boxes(page)) === 5, 'Undo brings the chart before back');
+
+  /* ---------- Mermaid code, under Save ---------- */
+  await page.getByRole('button', { name: 'Save' }).click();
+  const saves = (await page.locator('.menu-list .menu-label').allTextContents()).map((t) => t.trim());
+  check(saves.includes('Mermaid code…') && saves.includes('Mermaid code (.mmd)'), 'Save has Mermaid code…, and still the .mmd download');
+  await page.getByRole('menuitem', { name: /^Mermaid code…/ }).click();
+  await code(page).waitFor();
+  const field = code(page).getByLabel('Mermaid code for this chart');
+  const first = await field.inputValue();
+  check(first.includes('High blood glucose') && first.includes('Hepatic glucose output'), 'it shows the chart’s code, with its boxes');
+  check((await page.locator('.list').isVisible()) && (await page.locator('.list .li-text').first().isEditable()), 'the list stays in view and can be edited while it is open');
+  await field.click();
+  await field.fill(first.replace('Hepatic glucose output', 'Liver glucose output'));
+  await page.waitForTimeout(100);
+  check((await texts(page)).includes('Liver glucose output'), 'a box changed in the code changes in the list');
+  c = await stored(page);
+  check(c.rows.flatMap((r) => r.boxes).some((b) => b.text === 'Liver glucose output'), 'and in the chart');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n%% a line of my own');
+  check((await field.inputValue()).endsWith('%% a line of my own'), 'the code being typed is kept as it is typed');
+  await field.fill('hello');
+  await page.waitForTimeout(100);
+  check((await code(page).locator('.error').count()) === 1, 'code that cannot be read says why');
+  check((await texts(page)).includes('Liver glucose output') && (await boxes(page)) === 5, 'and changes nothing');
+  await field.fill(first.replace('Hepatic glucose output', 'Liver glucose output'));
+  await page.waitForTimeout(100);
+  check((await code(page).locator('.error').count()) === 0, 'once it reads again, the error goes');
+  // An edit in the list while the code is open.
+  await page.locator('textarea[aria-label^="Item Blood glucose falls,"]').fill('Blood glucose drops');
+  await page.waitForTimeout(100);
+  check((await field.inputValue()).includes('Blood glucose drops'), 'a box changed in the list changes in the code');
+  await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } });
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(100);
+  check((await texts(page)).includes('Hepatic glucose output'), 'Undo takes back the edit made in the code in one step');
+  check((await field.inputValue()).includes('Hepatic glucose output'), 'and the code shows it');
+  await field.click();
+  await page.keyboard.press('Escape');
+  check((await code(page).count()) === 0, 'Escape closes the Mermaid code');
+  await page.screenshot({ path: path.join(OUT, 'start-code.png') });
+
+  // The Mermaid view of earlier versions, left open, is now the list.
+  await withSample(page, { 'chartdesign.tab': 'mermaid' });
+  check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true' && (await page.locator('.list').isVisible()), 'a saved Mermaid tab opens on the list');
 
   // From a picture: without a key, the AI settings first; with one, the picture picker.
   await openStart(page);

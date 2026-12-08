@@ -24,7 +24,7 @@ import { CapsHint, useCapsField } from './ui/CapsHint';
 import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
 import { useChartHistory } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
-import { MermaidPanel } from './ui/MermaidPanel';
+import { MermaidCode } from './ui/MermaidPanel';
 import { AskBox } from './ui/AskBox';
 import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
@@ -43,11 +43,11 @@ import { SideChartEditor } from './ui/SideChartEditor';
 
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
-/** The three tabs, and the views opened from the menu. */
-type Tab = 'list' | 'terms' | 'style' | 'writing' | 'mermaid';
-const TABS: Tab[] = ['list', 'terms', 'style', 'writing', 'mermaid'];
-/** Tabs of earlier versions, and where what they held is now. */
-const OLD_TABS: Record<string, Tab> = { ai: 'list', rows: 'list', nl: 'list', lines: 'list', cats: 'style', texts: 'terms' };
+/** The three tabs, and the view opened from the menu. */
+type Tab = 'list' | 'terms' | 'style' | 'writing';
+const TABS: Tab[] = ['list', 'terms', 'style', 'writing'];
+/** Tabs of earlier versions, and where what they held is now (the Mermaid code is under Save). */
+const OLD_TABS: Record<string, Tab> = { ai: 'list', rows: 'list', nl: 'list', lines: 'list', cats: 'style', texts: 'terms', mermaid: 'list' };
 
 function loadTab(): Tab {
   try {
@@ -185,6 +185,8 @@ export default function App() {
   /** The cursor goes to the Ask box's notes, or to the Mermaid code to paste (From notes, Paste Mermaid code). */
   const [notesFocus, setNotesFocus] = useState(false);
   const [pasteFocus, setPasteFocus] = useState(false);
+  /** The Mermaid code window is open (Save → Mermaid code…, Start → Paste Mermaid code). */
+  const [codeOpen, setCodeOpen] = useState(false);
   // A key saved for the earlier AI provider is not sent anywhere else.
   useEffect(() => OLD_KEY_STORES.forEach((k) => writeStored(k, '')), []);
   const baseline = useRef<(c: Chart) => void>(() => {});
@@ -239,7 +241,7 @@ export default function App() {
     apply,
     apiKey,
     enabled: formatPref !== 'off',
-    paused: asking || !!editing || tab === 'mermaid',
+    paused: asking || !!editing || codeOpen,
     onFixed: ({ changed, undo: back }) => {
       const line = (f: { from: string; to: string }) => `${f.from} → ${f.to}`;
       setToast({
@@ -436,7 +438,7 @@ export default function App() {
       await autoName.ready();
       await action(latest.current);
     });
-  const downloads: { label: string; note: string; action: (c: Chart) => Promise<void> | void; divider?: boolean }[] = [
+  const downloads: SaveItem[] = [
     {
       label: 'Markdown (.md)',
       note: 'Exact drawing, embedded as an image. Works in most Markdown-to-PDF apps.',
@@ -469,10 +471,15 @@ export default function App() {
       action: async (c) => downloadBlob(await exportPdf(layout, c), `${fileBaseName(c)}.pdf`),
     },
     {
+      label: 'Mermaid code…',
+      note: 'Show, copy or edit the chart’s code; or paste code in to open it.',
+      open: () => setCodeOpen(true),
+      divider: true,
+    },
+    {
       label: 'Mermaid code (.mmd)',
       note: 'The chart’s source file.',
       action: (c) => downloadBlob(exportMermaid(c), `${fileBaseName(c)}.mmd`),
-      divider: true,
     },
   ];
 
@@ -665,15 +672,8 @@ export default function App() {
                 <TermsPanel chart={chart} apply={apply} />
               ) : tab === 'style' ? (
                 <StylePanel chart={chart} apply={apply} />
-              ) : tab === 'writing' ? (
-                <WritingPanel chart={chart} apply={apply} select={select} />
               ) : (
-                <MermaidPanel
-                  chart={chart}
-                  onImport={(c, w) => importChart(c, w, 'Mermaid code')}
-                  focusPaste={pasteFocus}
-                  onPasteFocused={() => setPasteFocus(false)}
-                />
+                <WritingPanel chart={chart} apply={apply} select={select} />
               )}
             </div>
           )}
@@ -747,6 +747,19 @@ export default function App() {
           </button>
         </div>
       )}
+      {codeOpen && (
+        <MermaidCode
+          chart={chart}
+          apply={apply}
+          onImport={(c, w) => {
+            importChart(c, w, 'Mermaid code');
+            setCodeOpen(false);
+          }}
+          focusPaste={pasteFocus}
+          onPasteFocused={() => setPasteFocus(false)}
+          onClose={() => setCodeOpen(false)}
+        />
+      )}
       {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
       {choosing && (
         <StartScreen
@@ -766,9 +779,7 @@ export default function App() {
           }}
           onPasteCode={() => {
             closeStart();
-            setBeside(null);
-            setEditorHidden(false);
-            setTab('mermaid');
+            setCodeOpen(true);
             setPasteFocus(true);
           }}
           onClose={closeStart}
@@ -786,8 +797,10 @@ const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
 ];
 const EXTRA_VIEWS: { id: Tab; label: string; note: string }[] = [
   { id: 'writing', label: 'Check the writing', note: 'Spelling and wording in the boxes and labels.' },
-  { id: 'mermaid', label: 'Mermaid code', note: 'The chart as Mermaid code, to copy or to paste in.' },
 ];
+
+/** A Save menu item: a download, or a window to open (`open`). */
+type SaveItem = { label: string; note: string; action?: (c: Chart) => Promise<void> | void; open?: () => void; divider?: boolean };
 
 function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   return (
@@ -856,7 +869,7 @@ function DownloadMenu({
   save,
   onOpen,
 }: {
-  items: { label: string; note: string; action: (c: Chart) => Promise<void> | void; divider?: boolean }[];
+  items: SaveItem[];
   busy: string | null;
   save: (label: string, action: (c: Chart) => Promise<void> | void) => Promise<void>;
   /** The menu opened: a chart without a name gets one while a format is chosen. */
@@ -890,7 +903,8 @@ function DownloadMenu({
               className={`menu-item${it.divider ? ' divided' : ''}`}
               onClick={() => {
                 setOpen(false);
-                save(it.label, it.action);
+                if (it.open) it.open();
+                else if (it.action) save(it.label, it.action);
               }}
             >
               <span className="menu-label">{it.label}</span>

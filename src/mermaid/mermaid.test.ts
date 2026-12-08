@@ -25,7 +25,7 @@ import { buildFromNL, nlInSync, pairKey } from '../model/nl';
 import { addSideChart, addSideLink, sideChartView, withSideChartView } from '../model/sideChart';
 import { setTermInfo } from '../model/terms';
 import type { Chart } from '../model/types';
-import { escapeMermaidText, fromMermaid, toMermaid, unescapeMermaidText } from './mermaid';
+import { escapeMermaidText, fromMermaid, hasFlowchartHeader, toMermaid, unescapeMermaidText } from './mermaid';
 
 const strip = (c: Chart) => ({
   name: c.name,
@@ -541,5 +541,20 @@ describe('texts kept as typed in the file', () => {
     const code = 'flowchart TD\n%% cd:chart {"name":"Chart","keep":["a"]}\n  n1["a"] --> n2["b"]';
     const c = capitalizeChart(fromMermaid(code).chart, true);
     expect(c.rows.flatMap((r) => r.boxes.map((b) => b.text))).toEqual(['a', 'B']);
+  });
+});
+
+describe('hasFlowchartHeader', () => {
+  it('is code whose first statement says it is a flowchart', () => {
+    expect(hasFlowchartHeader('flowchart TD\n  A --> B')).toBe(true);
+    expect(hasFlowchartHeader('%% a note\n\ngraph TD\n  A --> B')).toBe(true);
+    expect(hasFlowchartHeader('graph')).toBe(true);
+  });
+
+  it('is not plain text, a half-typed header, or a statement before the header', () => {
+    expect(hasFlowchartHeader('hello')).toBe(false);
+    expect(hasFlowchartHeader('flow')).toBe(false);
+    expect(hasFlowchartHeader('A --> B\nflowchart TD')).toBe(false);
+    expect(hasFlowchartHeader('')).toBe(false);
   });
 });

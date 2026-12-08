@@ -311,9 +311,10 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
   same(await list(page), ['Hypothalamus', '  Pituitary', '    Posterior lobe (Stores ADH)', '    Adrenal cortex', '  Feedback'], 'it is still there after a reload');
-  await menu(page, 'Mermaid code');
-  check((await page.locator('.mermaid-panel textarea').first().inputValue()).includes('"side":"right"'), 'and is written to the Mermaid file');
-  await page.locator('.view-head').getByRole('button', { name: 'List' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('menuitem', { name: /^Mermaid code…/ }).click();
+  check((await page.getByLabel('Mermaid code for this chart').inputValue()).includes('"side":"right"'), 'and is written to the Mermaid file');
+  await page.getByRole('dialog', { name: 'Mermaid code' }).getByRole('button', { name: 'Close' }).click();
 
   await field(page, 'Posterior lobe').click();
   await tool(page, 'Move out').click();
@@ -330,10 +331,7 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   check(await page.locator('.terms-panel').isVisible(), 'the Terms tab opens');
   await page.getByRole('tab', { name: 'Style' }).click();
   check(await page.locator('.style-panel').isVisible(), 'the Style tab opens');
-  for (const [name, sel] of [
-    ['Check the writing', '.writing-panel'],
-    ['Mermaid code', '.mermaid-panel'],
-  ]) {
+  for (const [name, sel] of [['Check the writing', '.writing-panel']]) {
     await menu(page, name);
     check(await page.locator(sel).isVisible(), `${name} opens from the menu`);
   }

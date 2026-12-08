@@ -440,7 +440,41 @@ select {
   border-left: 1px solid var(--border-strong);
 }
 
-/* ---------- mermaid tab ---------- */
+/* ---------- Mermaid code (Save → Mermaid code…) ---------- */
+
+/* A window over the chart, below the top bar, leaving the list in view; menus, toasts and modal dialogs go above it. */
+.dialog.code-dialog {
+  position: fixed;
+  z-index: 15;
+  top: 60px;
+  right: 12px;
+  bottom: 12px;
+  width: min(460px, calc(50vw - 18px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.code-dialog .dialog-body {
+  overflow: auto;
+  max-width: none;
+}
+.code-dialog textarea.code {
+  min-height: 220px;
+}
+.code-warnings {
+  margin: 0;
+  padding-left: 18px;
+}
+/* Stacked halves (iPad Split View, phones): over the chart, the lower half. */
+@media (max-width: 640px) {
+  .dialog.code-dialog {
+    top: 50vh;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+  }
+}
 
 .mermaid-panel {
   display: flex;

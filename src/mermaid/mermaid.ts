@@ -236,6 +236,19 @@ export function unescapeMermaidText(s: string): string {
 }
 
 /** Cuts a `%%` comment off a line, but not `%%` inside "quoted text". */
+/**
+ * The code's first statement says it is a flowchart (`flowchart TD`, `graph TD`).
+ * Code typed in the code window changes the chart only then: other text would
+ * read as boxes of its own.
+ */
+export function hasFlowchartHeader(text: string): boolean {
+  for (const raw of text.split('\n')) {
+    const line = stripComment(raw).trim();
+    if (line) return /^(flowchart|graph)\b/i.test(line);
+  }
+  return false;
+}
+
 function stripComment(line: string): string {
   let quoted = false;
   for (let i = 0; i < line.length; i++) {

@@ -195,10 +195,18 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       const more = page.locator('.menu-list');
       const mb = await more.boundingBox();
       check(!!mb && mb.x >= 0 && mb.x + mb.width <= 820, 'the More menu is on screen');
-      await more.getByRole('menuitem', { name: /Mermaid code/ }).tap();
-      check(await page.locator('.mermaid-panel').isVisible(), 'the Mermaid code view opens by touch');
+      await more.getByRole('menuitem', { name: /Check the writing/ }).tap();
+      check(await page.locator('.writing-panel').isVisible(), 'Check the writing opens by touch');
       await page.locator('.view-head').getByRole('button', { name: 'List' }).tap();
       check(await page.locator('.list').isVisible(), 'and back to the list');
+      // The Mermaid code is under Save, in a window that leaves the list in view.
+      await page.getByRole('button', { name: 'Save' }).tap();
+      await page.getByRole('menuitem', { name: /^Mermaid code…/ }).tap();
+      const code = page.getByRole('dialog', { name: 'Mermaid code' });
+      const cb = await code.boundingBox();
+      check(!!cb && cb.x >= 0 && cb.x + cb.width <= 820 && (await page.locator('.list').isVisible()), 'the Mermaid code opens by touch, on screen, with the list in view');
+      await code.getByRole('button', { name: 'Close' }).tap();
+      check((await code.count()) === 0, 'and Close puts it away');
 
       check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
       await context.close();

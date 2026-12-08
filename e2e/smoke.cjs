@@ -158,8 +158,9 @@ const toList = async (page) => {
   const mmd = fs.readFileSync(await download(/^Mermaid code \(\.mmd\)/), 'utf8');
   check(mmd.includes('flowchart TD') && mmd.includes('"side":"right"'), 'Mermaid .mmd file, with the box beside a box');
 
-  /* ---- Mermaid code ---- */
-  await menu(page, 'Mermaid code');
+  /* ---- Mermaid code (under Save) ---- */
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('menuitem', { name: /^Mermaid code…/ }).click();
   await page.getByLabel('Show how a plain Mermaid app would draw this code').check();
   await page.waitForSelector('.plain-mermaid svg, .plain-mermaid .error', { timeout: 20000 });
   check((await page.locator('.plain-mermaid .error').count()) === 0, 'Mermaid itself draws the code the app writes');

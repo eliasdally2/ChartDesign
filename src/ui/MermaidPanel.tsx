@@ -1,22 +1,45 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fromMermaid, toMermaid } from '../mermaid/mermaid';
+import { fromMermaid, hasFlowchartHeader, toMermaid } from '../mermaid/mermaid';
 import type { Chart } from '../model/types';
+import { Icon } from './controls';
+import type { Apply } from './history';
 
 interface Props {
   chart: Chart;
+  apply: Apply;
+  /** Code pasted in, opened as a new chart. */
   onImport: (chart: Chart, warnings: string[]) => void;
   /** The cursor is to go to the code to paste (Start → Paste Mermaid code); `onPasteFocused` says it has. */
   focusPaste?: boolean;
   onPasteFocused?: () => void;
+  onClose: () => void;
 }
 
-export function MermaidPanel({ chart, onImport, focusPaste, onPasteFocused }: Props) {
+/**
+ * The chart's Mermaid code (Save → Mermaid code…), in a window over the chart
+ * that leaves the list in view. The code is kept in step with the chart and
+ * can be edited: while it has the cursor, each change that reads as a
+ * flowchart changes the chart (typing is one undo step); code that cannot be
+ * read says why and changes nothing. Below it, code to paste in and open as a
+ * new chart.
+ */
+export function MermaidCode({ chart, apply, onImport, focusPaste, onPasteFocused, onClose }: Props) {
   const code = useMemo(() => toMermaid(chart), [chart]);
+  /** The code as shown: the chart's, or what is being typed while the field has the cursor. */
+  const [text, setText] = useState(code);
+  const [typing, setTyping] = useState(false);
+  const [read, setRead] = useState<{ error?: string; warnings: string[] }>({ warnings: [] });
   const [copied, setCopied] = useState(false);
   const [paste, setPaste] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [showPlain, setShowPlain] = useState(false);
+  const codeField = useRef<HTMLTextAreaElement>(null);
   const pasteField = useRef<HTMLTextAreaElement>(null);
+
+  // A change made elsewhere (the list, the chart, Undo) shows here unless the code is being typed.
+  useEffect(() => {
+    if (!typing) setText(code);
+  }, [code, typing]);
   useEffect(() => {
     if (!focusPaste) return;
     pasteField.current?.focus();
@@ -24,81 +47,143 @@ export function MermaidPanel({ chart, onImport, focusPaste, onPasteFocused }: Pr
     onPasteFocused?.();
   }, [focusPaste, onPasteFocused]);
 
-  return (
-    <div className="mermaid-panel">
-      <section className="panel-section">
-        <header className="row-head">
-          <span className="row-title">Mermaid code for this chart</span>
-          <span className="spacer" />
-          <button
-            type="button"
-            className="ghost small"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(code);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              } catch {
-                // Clipboard blocked (e.g. plain http): select the text so Ctrl+C works.
-                const ta = document.querySelector<HTMLTextAreaElement>('textarea.code');
-                ta?.focus();
-                ta?.select();
-              }
-            }}
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </button>
-        </header>
-        <p className="hint">
-          Updated as you edit. Any Mermaid app can draw it; the <code>%% cd:</code> lines let ChartDesign reopen it
-          exactly.
-        </p>
-        <textarea className="code" readOnly value={code} spellCheck={false} aria-label="Generated Mermaid code" />
-        <label className="check">
-          <input type="checkbox" checked={showPlain} onChange={(e) => setShowPlain(e.target.checked)} />
-          Show how a plain Mermaid app would draw this code
-        </label>
-        {showPlain && <PlainMermaid code={code} />}
-      </section>
+  const edit = (value: string) => {
+    setText(value);
+    if (!hasFlowchartHeader(value)) {
+      setRead({ error: 'The code must start with “flowchart TD” or “graph TD”.', warnings: [] });
+      return;
+    }
+    try {
+      const res = fromMermaid(value);
+      setRead({ warnings: res.warnings });
+      apply(() => res.chart, 'mermaid');
+    } catch (e) {
+      setRead({ error: (e as Error).message, warnings: [] });
+    }
+  };
 
-      <section className="panel-section">
-        <header className="row-head">
-          <span className="row-title">Open Mermaid code</span>
-        </header>
-        <p className="hint">
-          Paste a Mermaid flowchart (<code>flowchart TD</code> or <code>graph TD</code>). It replaces the current chart;
-          Undo brings the old one back.
-        </p>
-        <textarea
-          ref={pasteField}
-          className="code"
-          value={paste}
-          spellCheck={false}
-          placeholder={'flowchart TD\n  A[Stimulus] --> B[Response]'}
-          aria-label="Mermaid code to open"
-          onChange={(e) => {
-            setPaste(e.target.value);
-            setError(null);
-          }}
-        />
-        {error && <div className="error">{error}</div>}
+  return (
+    <div
+      className="dialog code-dialog"
+      role="dialog"
+      aria-modal="false"
+      aria-label="Mermaid code"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <header className="dialog-head">
+        <Icon name="code" />
+        <b>Mermaid code</b>
+        <span className="spacer" />
         <button
           type="button"
-          className="primary"
-          disabled={!paste.trim()}
-          onClick={() => {
+          className="ghost small"
+          onClick={async () => {
             try {
-              const res = fromMermaid(paste);
-              onImport(res.chart, res.warnings);
-              setPaste('');
-            } catch (e) {
-              setError((e as Error).message);
+              await navigator.clipboard.writeText(code);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            } catch {
+              // Clipboard blocked (e.g. plain http): select the text so Ctrl+C works.
+              codeField.current?.focus();
+              codeField.current?.select();
             }
           }}
         >
-          Open this code
+          <Icon name="copy" /> {copied ? 'Copied' : 'Copy'}
         </button>
-      </section>
+        <button type="button" className="ghost icon" aria-label="Close" onClick={onClose}>
+          <Icon name="x" />
+        </button>
+      </header>
+      <div className="dialog-body mermaid-panel">
+        <section className="panel-section">
+          <p className="hint">
+            The chart as Mermaid code, in step with it: change the code and the chart changes; change the chart and the code
+            follows. Any Mermaid app can draw it; the <code>%% cd:</code> lines let ChartDesign reopen it exactly.
+          </p>
+          <textarea
+            ref={codeField}
+            className="code"
+            value={text}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            aria-label="Mermaid code for this chart"
+            onFocus={() => setTyping(true)}
+            onBlur={() => {
+              setTyping(false);
+              setRead({ warnings: [] });
+              // Leaving the code finishes the change.
+              apply((c) => c);
+            }}
+            onChange={(e) => edit(e.target.value)}
+          />
+          {read.error ? (
+            <div className="error" role="alert">
+              Not read: {read.error} The chart is as it was.
+            </div>
+          ) : (
+            read.warnings.length > 0 && (
+              <ul className="hint code-warnings">
+                {read.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            )
+          )}
+          <label className="check">
+            <input type="checkbox" checked={showPlain} onChange={(e) => setShowPlain(e.target.checked)} />
+            Show how a plain Mermaid app would draw this code
+          </label>
+          {showPlain && <PlainMermaid code={code} />}
+        </section>
+
+        <section className="panel-section">
+          <header className="row-head">
+            <span className="row-title">Open Mermaid code</span>
+          </header>
+          <p className="hint">
+            Paste a Mermaid flowchart (<code>flowchart TD</code> or <code>graph TD</code>). It replaces the current chart; Undo
+            brings the old one back.
+          </p>
+          <textarea
+            ref={pasteField}
+            className="code"
+            value={paste}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            placeholder={'flowchart TD\n  A[Stimulus] --> B[Response]'}
+            aria-label="Mermaid code to open"
+            onChange={(e) => {
+              setPaste(e.target.value);
+              setError(null);
+            }}
+          />
+          {error && <div className="error">{error}</div>}
+          <button
+            type="button"
+            className="primary"
+            disabled={!paste.trim()}
+            onClick={() => {
+              try {
+                const res = fromMermaid(paste);
+                onImport(res.chart, res.warnings);
+                setPaste('');
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }}
+          >
+            Open this code
+          </button>
+        </section>
+      </div>
     </div>
   );
 }
