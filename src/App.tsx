@@ -540,6 +540,8 @@ export default function App() {
     startChart((presetId && presetChart(presetId)) || blankChart(), 'n1');
   };
   const extra = EXTRA_VIEWS.find((v) => v.id === tab);
+  /** Says which arrows the last change took away, with Undo: from Write, or from the Write list of a flow chart beside. */
+  const notice = (text: string) => setToast({ kind: 'info', text, action: { label: 'Undo', run: undo }, lastChange: true });
   /** Ask AI, at the top of the list (Write's or the List's). */
   const askBox = (
     <AskBox
@@ -682,6 +684,7 @@ export default function App() {
               tap={beside.tap}
               onDone={closeBeside}
               onInfo={(text) => setToast({ kind: 'info', text })}
+              onNotice={notice}
             />
           ) : tab === 'list' ? (
             <ListPanel
@@ -717,7 +720,7 @@ export default function App() {
               setFolded={setFolded}
               level={showLevel}
               setLevel={setShowLevel}
-              onNotice={(text) => setToast({ kind: 'info', text, action: { label: 'Undo', run: undo }, lastChange: true })}
+              onNotice={notice}
               top={askBox}
             />
           ) : (

@@ -1,5 +1,5 @@
 /**
- * Typing in the list on an iPad: Move in and Move out by touch, arrows typed
+ * Typing in Write's list on an iPad: → and ← by touch, arrows typed
  * in an item, capital letters and "Don't capitalize this", deleted texts kept
  * as terms, Terms names written through as they are typed, and an edit
  * carried from one panel to another.
@@ -17,6 +17,7 @@ const OUT = process.env.OUT_DIR || path.join(__dirname, '..', 'test-results');
 fs.mkdirSync(OUT, { recursive: true });
 const SAFARI_IPAD_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+const WRITE_TAB = { 'chartdesign.tab': 'write' };
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -24,16 +25,10 @@ const check = (ok, msg) => {
   if (!ok) failures++;
 };
 
-/** The list as lines: two spaces a level, then the item's text. */
-const list = (page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => {
-      const pad = '  '.repeat(Number(li.style.getPropertyValue('--d')));
-      return pad + li.querySelector('.li-row:not(.link) .li-text').value;
-    }),
-  );
+/** Write's list as lines: two spaces a level, then the item's text. */
+const list = (page) => page.evaluate(() => [...document.querySelectorAll('.write .wl')].map((l) => '  '.repeat(Number(l.dataset.depth)) + l.querySelector('.wl-text').value));
 const svgText = (page) => page.locator('.chart-svg').textContent();
-const item = (page, text) => page.locator(`.list textarea.li-text[aria-label^="Item ${text},"]`);
+const item = (page, text) => page.locator(`.write textarea.wl-text[aria-label^="Item ${text},"]`);
 const levelOf = async (page, text) => {
   const label = (await item(page, text).getAttribute('aria-label')) ?? '';
   return Number(/level (\d+)/.exec(label)?.[1]);
@@ -61,7 +56,7 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     await page.goto(URL);
-    await startWithSample(page);
+    await startWithSample(page, WRITE_TAB);
 
     // A new, empty chart.
     await page.getByRole('button', { name: 'More' }).tap();
@@ -69,24 +64,24 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).tap();
     await page.waitForTimeout(200);
 
-    /* 1. Move in and Move out by touch. */
-    await page.locator('.list .li-text').first().tap();
+    /* 1. → and ← by touch. */
+    await page.locator('.write .wl-text').first().tap();
     await page.keyboard.type('Stress');
     await page.keyboard.press('Enter');
     await page.keyboard.type('CRH');
-    const moveIn = page.locator('.li.sel .li-level[aria-label="Move in"]');
-    const moveOut = page.locator('.li.sel .li-level[aria-label="Move out"]');
-    check((await moveIn.count()) === 1 && (await moveOut.count()) === 1, '1. the item being typed in has Move in and Move out at its start');
+    const moveIn = page.locator('.write .wl.sel .wl-level[aria-label="One level in"]');
+    const moveOut = page.locator('.write .wl.sel .wl-level[aria-label="One level out"]');
+    check((await moveIn.count()) === 1 && (await moveOut.count()) === 1, '1. the item being typed in has → and ← (one level in, one level out)');
     const mb = await moveIn.boundingBox();
-    check(!!mb && mb.width >= 44 && mb.height >= 44, `1. Move in is big enough for a finger (${mb && Math.round(mb.width)}×${mb && Math.round(mb.height)})`);
+    check(!!mb && mb.width >= 44 && mb.height >= 44, `1. → is big enough for a finger (${mb && Math.round(mb.width)}×${mb && Math.round(mb.height)})`);
     await moveIn.tap();
     await page.waitForTimeout(100);
-    check((await levelOf(page, 'CRH')) === 2, '1. Move in puts CRH at level 2');
+    check((await levelOf(page, 'CRH')) === 2, '1. → puts CRH at level 2');
     check(arrowsOf(await stored(page)).includes('Stress → CRH'), '1. and the chart has an arrow Stress → CRH');
     check((await focusedText(page))[0] === 'CRH', '1. the field keeps the focus (and the iPad its keyboard)');
     await moveOut.tap();
     await page.waitForTimeout(100);
-    check((await levelOf(page, 'CRH')) === 1, '1. Move out takes it back to level 1');
+    check((await levelOf(page, 'CRH')) === 1, '1. ← takes it back to level 1');
 
     /* 2. Arrow words typed in an item. */
     await page.keyboard.press('End');
@@ -116,16 +111,17 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     check(terms3.includes('insulin resistance'), '3. and the Terms tab');
 
     /* 4. A deleted item stays as a term. */
-    await tab(page, 'List').tap();
-    await item(page, 'CRH').tap();
-    await page.locator('.list-bar .tool', { hasText: /^Delete$/ }).tap();
+    await tab(page, 'Write').tap();
+    await page.getByRole('button', { name: 'Arrows and settings of “CRH”' }).tap();
+    await page.locator('.write .ip').getByRole('button', { name: 'Place, or delete' }).tap();
+    await page.locator('.write .ip').getByRole('button', { name: 'Delete “CRH”' }).tap();
     await page.waitForTimeout(100);
     check(!(await list(page)).includes('CRH'), '4. CRH is gone from the list');
     await tab(page, 'Terms').tap();
     const unused = await page.locator('.term-row:not(.used) input.term-text').evaluateAll((els) => els.map((e) => e.value));
     check(unused.includes('CRH'), `4. Terms lists CRH as not used (${JSON.stringify(unused)})`);
-    await tab(page, 'List').tap();
-    await page.locator('.add-item').tap();
+    await tab(page, 'Write').tap();
+    await page.getByRole('button', { name: 'Add an item' }).tap();
     await page.keyboard.type('cr');
     await page.waitForTimeout(100);
     check(await page.locator('.term-suggest .term-chip', { hasText: /^CRH$/ }).isVisible(), '4. typing "cr" in a new item offers CRH');
@@ -152,7 +148,7 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     }
     check(follows, '5. after each of three keystrokes the chart and the list show the new name');
     await page.keyboard.press('Enter');
-    await tab(page, 'List').tap();
+    await tab(page, 'Write').tap();
     check((await list(page))[0] === 'Stressful', '5. the list reads Stressful');
 
     /* 6. A saved Lines tab opens the List. */
@@ -160,6 +156,7 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     await page.reload();
     await page.waitForSelector('.chart-svg [data-box]');
     check((await tab(page, 'List').getAttribute('aria-selected')) === 'true' && (await page.locator('.list').isVisible()), '6. a saved Lines tab opens the List');
+    await tab(page, 'Write').tap();
 
     /* 7. The keyboard: Tab and Shift+Tab, and Enter then Tab. */
     await item(page, 'Insulin').click();
@@ -216,12 +213,12 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
       await page.waitForTimeout(300);
     };
     const hasLine = async (text) => (await list(page)).some((l) => l.trim() === text);
-    await startWithSample(page, { 'chartdesign.case': '' });
+    await startWithSample(page, { 'chartdesign.case': '', ...WRITE_TAB });
     await page.getByRole('button', { name: 'More' }).tap();
     await page.getByRole('menuitem', { name: /New chart/ }).tap();
     await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).tap();
     await page.waitForTimeout(200);
-    await page.locator('.list .li-text').first().tap();
+    await page.locator('.write .wl-text').first().tap();
     await page.keyboard.type('uptake into muscle and fat');
     await leave();
     check(
@@ -264,8 +261,8 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     await titleBtn.tap();
     await page.waitForTimeout(150);
     check((await boxes10()).includes('Next Step'), '10. Title Case gives the preset "Next Step"');
-    await tab(page, 'List').tap();
-    await page.locator('.add-item').tap();
+    await tab(page, 'Write').tap();
+    await page.getByRole('button', { name: 'Add an item' }).tap();
     await page.keyboard.type('uptake Into muscle');
     await page.waitForTimeout(150);
     await page.getByRole('button', { name: "Don't capitalize this" }).tap();
@@ -281,13 +278,13 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     check(kept10 && (await boxes10()).includes('uptake Into muscle'), '10. and it stays so after switching style, both ways');
 
     await sentenceBtn.tap();
-    await tab(page, 'List').tap();
-    await page.locator('.add-item').tap();
+    await tab(page, 'Write').tap();
+    await page.getByRole('button', { name: 'Add an item' }).tap();
     await page.keyboard.type('Insulin Receptor');
     await leave();
     check(await hasLine('Insulin receptor'), `10. in sentence case, "Insulin Receptor" reads "Insulin receptor" once left (${JSON.stringify(await list(page))})`);
 
-    await startWithSample(page, { 'chartdesign.case': '' });
+    await startWithSample(page, { 'chartdesign.case': '', ...WRITE_TAB });
     const c10 = await stored(page);
     check(
       c10.name === 'Insulin Response' && c10.rows[0].boxes[0].text === 'High Blood Glucose',

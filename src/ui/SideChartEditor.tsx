@@ -1,15 +1,16 @@
 /**
- * Edits the flow chart beside an arrow: the same list as the main chart's,
+ * Edits the flow chart beside an arrow: the same Write list as the main chart's,
  * bound to that flow chart, and the arrows from its boxes into the main chart.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isSideBox } from '../model/ops';
-import { addLink, linkTargets } from '../model/outline';
+import { addLink, canArrow } from '../model/outline';
 import { addSideLink, removeSideLink, setSideLinkKind, sideChartView, withSideChartView } from '../model/sideChart';
 import { arrowColor, type Arrow, type ArrowKind, type Box, type Chart } from '../model/types';
-import { ArrowMark, boxCaption, Icon, type Selection } from './controls';
+import { ArrowMark, boxCaption, Icon, type Linking, type Selection } from './controls';
 import type { Apply } from './history';
-import { ListPanel } from './ListPanel';
+import type { ShowLevel } from './write/fold';
+import { WritePanel } from './write/WritePanel';
 
 const KINDS: { kind: ArrowKind; label: string }[] = [
   { kind: 'default', label: '→ Points at' },
@@ -33,13 +34,18 @@ interface Props {
   tap?: { id?: string; type?: boolean; n: number };
   onDone: () => void;
   onInfo: (text: string) => void;
+  /** Says which arrows a change took away, with Undo. */
+  onNotice?: (text: string) => void;
 }
 
-export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo }: Props) {
+export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo, onNotice }: Props) {
   const view = useMemo(() => sideChartView(chart, arrowId), [chart, arrowId]);
   const [selection, setSelection] = useState<Selection>(null);
   const [focusBox, setFocusBox] = useState<string | null>(null);
-  const [linking, setLinking] = useState<string | null>(null);
+  const [linking, setLinking] = useState<Linking | null>(null);
+  // What is folded in its list, and the Show level, while it is open.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [level, setLevel] = useState<ShowLevel | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -57,20 +63,22 @@ export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo }: 
     [apply, arrowId],
   );
 
+  /** Draws the arrow being drawn: to `target`, or from it when the arrow comes in to the box it was started at. */
   const linkTo = useCallback(
     (target: string) => {
       const v = viewRef.current;
-      if (!v || !linking || target === linking) return;
-      const t = linkTargets(v, linking).find((x) => x.box.id === target);
-      if (!t?.ok) {
-        onInfo(t?.why === 'same level' ? 'Those two boxes are on the same level, so no arrow can run between them.' : 'An arrow already joins those two boxes that way.');
+      if (!v || !linking || target === linking.id) return;
+      const [from, to] = linking.way === 'in' ? [target, linking.id] : [linking.id, target];
+      const t = canArrow(v, from, to);
+      if (!t.ok) {
+        onInfo(t.why === 'same level' ? 'Those two boxes are on the same level, so no arrow can run between them.' : 'An arrow already joins those two boxes that way.');
         return;
       }
-      const next = addLink(v, linking, target);
+      const next = addLink(v, from, to);
       const made = next.arrows.find((a) => !v.arrows.some((o) => o.id === a.id));
       subApply(() => next);
       setLinking(null);
-      setSelection(made ? { type: 'arrow', id: made.id } : { type: 'box', id: linking });
+      setSelection(made && linking.way === 'out' ? { type: 'arrow', id: made.id } : { type: 'box', id: linking.id });
     },
     [linking, subApply, onInfo],
   );
@@ -101,7 +109,7 @@ export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo }: 
   if (!view) return null;
   const arrow = chart.arrows.find((a) => a.id === arrowId)!;
   return (
-    <ListPanel
+    <WritePanel
       chart={view}
       apply={subApply}
       selection={selection}
@@ -111,6 +119,11 @@ export function SideChartEditor({ chart, apply, arrowId, tap, onDone, onInfo }: 
       linking={linking}
       setLinking={setLinking}
       onLinkTo={linkTo}
+      folded={folded}
+      setFolded={setFolded}
+      level={level}
+      setLevel={setLevel}
+      onNotice={onNotice}
       top={
         <div className="beside-top">
           <div className="beside-head">

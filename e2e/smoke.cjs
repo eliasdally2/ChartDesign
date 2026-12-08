@@ -1,6 +1,6 @@
 /**
  * End-to-end smoke test: drives the real app in Chromium, through everything
- * around the list (which e2e/list.cjs covers) and the Ask AI box (e2e/ask.cjs, e2e/prepare.cjs):
+ * around the list (which e2e/write.cjs covers) and the Ask AI box (e2e/ask.cjs, e2e/prepare.cjs):
  * editing on the chart, saving and opening files, and the other views.
  *
  *   npm run build && npx vite preview --port 4173 &
@@ -27,13 +27,12 @@ const same = (got, want, msg) => {
   check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
 
-/** The list as lines: two spaces a level, the text, the label in brackets. */
+/** Write's list as lines: two spaces a level, the text, the label in brackets. */
 const list = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => {
-      const row = li.querySelector('.li-row:not(.link)');
-      const label = row.querySelector('.li-label');
-      return `${'  '.repeat(Number(li.style.getPropertyValue('--d')))}${row.querySelector('.li-text').value}${label && label.value ? ` (${label.value})` : ''}`;
+    [...document.querySelectorAll('.write .wl')].map((l) => {
+      const label = l.querySelector('.wl-label');
+      return `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('.wl-text').value}${label ? ` (${label.textContent})` : ''}`;
     }),
   );
 const boxes = (page) => page.locator('.chart-svg [data-box]').count();
@@ -48,12 +47,10 @@ const newChart = async (page) => {
   await menu(page, 'New chart');
   await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).click();
 };
-/** Back to the list, from one of the views under More or from another tab. */
+/** Back to the list, from one of the views under More or from another tab: Write's tab. */
 const toList = async (page) => {
-  const back = page.locator('.view-head').getByRole('button', { name: 'List' });
-  if (await back.count()) await back.click();
-  else await page.getByRole('tab', { name: 'List' }).click();
-  await page.waitForSelector('.list');
+  await page.getByRole('tab', { name: 'Write' }).click();
+  await page.waitForSelector('.write');
 };
 
 (async () => {
@@ -66,7 +63,7 @@ const toList = async (page) => {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
-  await startWithSample(page);
+  await startWithSample(page, { 'chartdesign.tab': 'write' });
   check((await boxes(page)) === 5 && (await arrows(page)) === 5, 'the sample chart shows 5 boxes and 5 arrows');
   check((await list(page)).length === 5, 'and the list has an item for each box');
 
@@ -109,12 +106,20 @@ const toList = async (page) => {
   check(await page.locator('.pane.left').isVisible(), 'Show editor brings it back');
 
   /* ---- a box beside a box, so the files hold one ---- */
+  // A new item under Glucose uptake, then put on its right in its panel, with a label on its arrow.
   await page.locator('textarea[aria-label^="Item Glucose uptake"]').click();
-  await page.locator('.list-bar .tool', { hasText: /^Add$/ }).click();
-  await page.locator('.add-list').getByRole('menuitem', { name: /^To the right/ }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
   await page.keyboard.type('Glycogen is made');
-  await page.locator('.li.sel .li-row:not(.link) .li-label').fill('in muscle');
+  await page.getByRole('button', { name: 'One level in' }).click();
+  await page.getByRole('button', { name: 'Arrows and settings of “Glycogen is made”' }).click();
+  const panel = page.locator('.write .ip');
+  await panel.getByRole('button', { name: 'Place, or delete' }).click();
+  await panel.getByRole('radio', { name: /^Right of “Glucose uptake/ }).click();
+  await panel.getByRole('switch', { name: 'Label' }).click();
+  await page.keyboard.type('in muscle');
   check((await boxes(page)) === 6 && (await drawn(page, 'in muscle')) === 1, 'a box added to the right is drawn with its label');
+  await panel.getByRole('button', { name: 'Done' }).click();
   await page.screenshot({ path: path.join(OUT, 'built-chart.png') });
 
   /* ---- saving ---- */
@@ -173,7 +178,14 @@ const toList = async (page) => {
   check((await boxes(page)) === 4, 'Mermaid code written by hand opens');
   await toList(page);
   same(await list(page), ['Stress', '  Hypothalamus', '    Pituitary (CRH)', '    Other (x)'], 'as a list, with its labels');
-  check((await page.locator('.li-row.tint').count()) === 2, 'and its green and red arrows');
+  same(
+    await page.locator('.write .wl-row > .wl-sign').evaluateAll((els) => els.filter((e) => e.textContent !== '↓').map((e) => [e.textContent, getComputedStyle(e).color])),
+    [
+      ['⊕', 'rgb(26, 127, 55)'],
+      ['⊖', 'rgb(209, 36, 47)'],
+    ],
+    'and its green and red arrows',
+  );
 
   /* ---- opening a saved file ---- */
   await page.locator('input[type=file]:not([accept="image/*"])').setInputFiles(kept);
@@ -212,7 +224,9 @@ const toList = async (page) => {
 
   /* ---- a chain typed into one item ---- */
   await newChart(page);
-  await page.locator('.list .li-text').first().click();
+  // Started from the Style tab: to Write, to type it.
+  await toList(page);
+  await page.locator('.write .wl-text').first().click();
   await page.keyboard.type('teh hypothalmus → (stimulate) pituatary → adrenal cortex → CO2');
   await page.keyboard.press('Enter');
   // The empty item Enter made goes again.
@@ -239,7 +253,7 @@ const toList = async (page) => {
   await newChart(page);
   same(await list(page), [''], 'New chart starts with one empty item');
   check(await page.getByLabel('Notes for the AI to read').isVisible(), 'and the notes open, for the AI to read');
-  check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true', 'on the List tab');
+  check((await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true', 'on the Write tab');
   await page.getByRole('button', { name: 'Undo' }).click();
   check((await boxes(page)) === 4, 'Undo brings the old chart back');
 

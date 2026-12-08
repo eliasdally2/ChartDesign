@@ -16,6 +16,7 @@ const path = require('node:path');
 const URL = process.env.APP_URL || 'http://localhost:4173/';
 const OUT = process.env.OUT_DIR || path.join(__dirname, '..', 'test-results');
 fs.mkdirSync(OUT, { recursive: true });
+const WRITE_TAB = { 'chartdesign.tab': 'write' };
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -160,7 +161,7 @@ const big = async (loc) => {
   await page.goto(URL);
   let release;
   hold = new Promise((r) => (release = r));
-  await startWithSample(page, { 'chartdesign.openai.key': KEY }, CHART);
+  await startWithSample(page, { 'chartdesign.openai.key': KEY, ...WRITE_TAB }, CHART);
 
   /* ---- 1. the panel opens, with the writing check's change at once ---- */
   await openSave();
@@ -295,7 +296,7 @@ const big = async (loc) => {
   check(dl2.suggestedFilename().endsWith('.png'), 'and Save PNG downloads');
 
   /* ---- 9. no key ---- */
-  await startWithSample(page, {}, CHART);
+  await startWithSample(page, WRITE_TAB, CHART);
   const before = named('text_formatting').length;
   await openSave();
   await panel.waitFor();
@@ -311,7 +312,7 @@ const big = async (loc) => {
 
   /* ---- 10. the check fails ---- */
   fail = true;
-  await startWithSample(page, { 'chartdesign.openai.key': KEY }, CHART);
+  await startWithSample(page, { 'chartdesign.openai.key': KEY, ...WRITE_TAB }, CHART);
   await openSave();
   await panel.getByText(/The notation check could not run/).waitFor({ timeout: 30000 }).catch(() => {});
   check((await panel.getByText(/The notation check could not run/).count()) === 1, 'when the API fails, the panel says the notation check could not run');
@@ -321,7 +322,7 @@ const big = async (loc) => {
   fail = false;
 
   /* ---- 10b. the notation check switched off ---- */
-  await startWithSample(page, { 'chartdesign.openai.key': KEY }, CHART);
+  await startWithSample(page, { 'chartdesign.openai.key': KEY, ...WRITE_TAB }, CHART);
   await menu('AI settings');
   const box = settings.getByRole('checkbox', { name: 'Check notation when saving' });
   await box.uncheck();

@@ -19,6 +19,7 @@ const SAFARI_IPAD_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 const W = 1180;
 const H = 820;
+const WRITE_TAB = { 'chartdesign.tab': 'write' };
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -26,16 +27,10 @@ const check = (ok, msg) => {
   if (!ok) failures++;
 };
 
-/** The list as lines: two spaces a level, then the item's text. */
-const list = (page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => {
-      const pad = '  '.repeat(Number(li.style.getPropertyValue('--d')));
-      return pad + li.querySelector('.li-row:not(.link) .li-text').value;
-    }),
-  );
+/** Write's list as lines: two spaces a level, then the item's text. */
+const list = (page) => page.evaluate(() => [...document.querySelectorAll('.write .wl')].map((l) => '  '.repeat(Number(l.dataset.depth)) + l.querySelector('.wl-text').value));
 const svgText = (page) => page.locator('.chart-svg').textContent();
-const item = (page, text) => page.locator(`.list textarea.li-text[aria-label^="Item ${text},"]`);
+const item = (page, text) => page.locator(`.write textarea.wl-text[aria-label^="Item ${text},"]`);
 const levelOf = async (page, text) => {
   const label = (await item(page, text).getAttribute('aria-label')) ?? '';
   return Number(/level (\d+)/.exec(label)?.[1]);
@@ -94,14 +89,14 @@ const typeOnChart = async (page, text) => {
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     await page.goto(URL);
-    await startWithSample(page);
+    await startWithSample(page, WRITE_TAB);
 
     // A new chart: Stress, and Hypothalamus under it.
     await page.getByRole('button', { name: 'More' }).tap();
     await page.getByRole('menuitem', { name: /New chart/ }).tap();
     await page.getByRole('dialog', { name: 'New chart' }).getByRole('button', { name: /^Blank/ }).tap();
     await page.waitForTimeout(200);
-    await page.locator('.list .li-text').first().tap();
+    await page.locator('.write .wl-text').first().tap();
     await page.keyboard.type('Stress');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
@@ -271,7 +266,11 @@ const typeOnChart = async (page, text) => {
     c = await stored(page);
     const red = await page.evaluate(() => [...document.querySelectorAll('.chart-svg line, .chart-svg polyline, .chart-svg path')].some((e) => (e.getAttribute('stroke') || '').toLowerCase() === '#d1242f'));
     check(c.arrows.find((a) => a.id === intoCort.id).kind === 'negative' && red, '13. ⊖ on the arrow toolbar draws the arrow red');
-    check((await page.locator('.li-row.tint .li-text[aria-label^="Item Cortisol,"]').count()) === 1, '13. and the list shows Cortisol with a red arrow');
+    const sign13 = page.locator('.write .wl-row', { has: page.locator('textarea[aria-label^="Item Cortisol,"]') }).locator('.wl-sign');
+    check(
+      (await sign13.textContent()) === '⊖' && (await sign13.evaluate((el) => getComputedStyle(el).color)) === 'rgb(209, 36, 47)',
+      '13. and the list shows Cortisol with a red ⊖',
+    );
     await barTool('Label').tap();
     await page.waitForSelector('.label-editor');
     await page.keyboard.type('via blood');
@@ -296,7 +295,7 @@ const typeOnChart = async (page, text) => {
     await page.getByLabel('New category name').tap();
     await page.keyboard.type('Hormones');
     await page.keyboard.press('Enter');
-    await page.getByRole('tab', { name: /^List/ }).tap();
+    await page.getByRole('tab', { name: /^Write/ }).tap();
     await boxOnChart(page, cort).tap();
     await barTool('Category colour').tap();
     await page.getByRole('menuitemradio', { name: 'Hormones' }).tap();
@@ -305,11 +304,14 @@ const typeOnChart = async (page, text) => {
     await barTool('All settings').tap();
     await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(OUT, 'chart-more.png') });
-    const catSelect = page.locator('.look-panel select[aria-label="Category of the box"]');
-    check((await catSelect.isVisible()) && (await catSelect.evaluate((el) => el.selectedOptions[0].textContent)) === 'Hormones', '14. All settings opens its settings in the list, with Hormones as its category');
+    const catSelect = page.locator('.write .ip select[aria-label="Category of the box"]');
+    check(
+      (await catSelect.isVisible()) && (await catSelect.evaluate((el) => el.selectedOptions[0].textContent)) === 'Hormones',
+      '14. All settings opens its look in its panel in the list, with Hormones as its category',
+    );
     await page.getByRole('tab', { name: /^Style/ }).tap();
     check(await page.locator('.cat-box', { hasText: 'Cortisol' }).locator('input').isChecked(), '14. and the Style tab has Cortisol ticked in Hormones');
-    await page.getByRole('tab', { name: /^List/ }).tap();
+    await page.getByRole('tab', { name: /^Write/ }).tap();
 
     /* 15. Move out, Move in, Keep as typed and Edit text from the toolbar. */
     await tapAway(page);
@@ -336,7 +338,7 @@ const typeOnChart = async (page, text) => {
     await page.getByRole('tab', { name: /^Terms/ }).tap();
     const unused = await page.locator('.term-row:not(.used) input.term-text').evaluateAll((els) => els.map((e) => e.value));
     check(unused.includes('Amygdala'), `16. Terms lists Amygdala as not used (${JSON.stringify(unused)})`);
-    await page.getByRole('tab', { name: /^List/ }).tap();
+    await page.getByRole('tab', { name: /^Write/ }).tap();
 
     await page.screenshot({ path: path.join(OUT, 'chart.png') });
     check(errors.length === 0, `no page errors ${errors.join(' | ')}`);

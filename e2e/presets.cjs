@@ -26,15 +26,14 @@ const same = (got, want, msg) => {
   check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
 
-/** The list as lines: two spaces a level, the text, the label in brackets, links as "~ to". */
+/** Write's list as lines: two spaces a level, the text, the label in brackets, its "→ also to" lines as "~ to". */
 const list = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].flatMap((li) => {
-      const pad = '  '.repeat(Number(li.style.getPropertyValue('--d')));
-      const row = li.querySelector('.li-row:not(.link)');
-      const label = row.querySelector('.li-label');
-      const own = `${pad}${row.querySelector('.li-text').value}${label && label.value ? ` (${label.value})` : ''}`;
-      const links = [...li.querySelectorAll('.li-row.link')].map((l) => `${pad}  ~ ${l.querySelector('.li-link').textContent.replace('also to', '').trim()}`);
+    [...document.querySelectorAll('.write .wl')].flatMap((l) => {
+      const pad = '  '.repeat(Number(l.dataset.depth));
+      const label = l.querySelector('.wl-label');
+      const own = `${pad}${l.querySelector('.wl-text').value}${label ? ` (${label.textContent})` : ''}`;
+      const links = [...l.querySelectorAll('.wl-also')].map((a) => `${pad}  ~ ${a.querySelector('i').textContent}`);
       return [own, ...links];
     }),
   );
@@ -76,7 +75,7 @@ const NAMES = ['Blank', 'From notes', 'From a picture', 'Open a file', 'Paste Me
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
-  await startWithSample(page);
+  await startWithSample(page, { 'chartdesign.tab': 'write' });
   check((await boxes(page)) === 5, 'the sample chart shows 5 boxes');
 
   /* ---------- the chooser ---------- */

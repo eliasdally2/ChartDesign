@@ -17,6 +17,7 @@ const { CHART_KEY, SAMPLE, startWithSample } = require('./sample.cjs');
 const URL = process.env.APP_URL || 'http://localhost:4173/';
 const OUT = process.env.OUT_DIR || path.join(__dirname, '..', 'test-results');
 fs.mkdirSync(OUT, { recursive: true });
+const WRITE_TAB = { 'chartdesign.tab': 'write' };
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -28,7 +29,7 @@ const same = (got, want, msg) => {
   check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
 
-const texts = (page) => page.evaluate(() => [...document.querySelectorAll('.list .li-row:not(.link) .li-text')].map((t) => t.value));
+const texts = (page) => page.evaluate(() => [...document.querySelectorAll('.write .wl-text')].map((t) => t.value));
 const boxes = (page) => page.locator('.chart-svg [data-box]').count();
 /** The chart as it is saved (a moment after the last change). */
 const stored = async (page) => {
@@ -53,9 +54,9 @@ const undo = async (page) => {
   await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } });
   await page.getByRole('button', { name: 'Undo' }).click();
 };
-/** The sample chart with a term and a text kept as typed, saved; then the app loaded again. */
+/** The sample chart with a term and a text kept as typed, saved, on the Write tab; then the app loaded again. */
 const withSample = (page, entries = {}) =>
-  startWithSample(page, entries, { ...SAMPLE, terms: { Insulin: { meaning: 'The hormone that lowers blood glucose' } }, keepCase: ['pH'] });
+  startWithSample(page, { ...WRITE_TAB, ...entries }, { ...SAMPLE, terms: { Insulin: { meaning: 'The hormone that lowers blood glucose' } }, keepCase: ['pH'] });
 
 const WAYS = ['Blank', 'From notes', 'From a picture', 'Open a file', 'Paste Mermaid code'];
 const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Causes and effects', 'Feedback loop', 'Decision path', 'Drug on a pathway', 'Cycle'];
@@ -70,7 +71,11 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
 
   /* ---------- the first visit ---------- */
   await page.goto(URL);
-  await page.evaluate(() => localStorage.clear());
+  // Nothing saved but the tab: Write.
+  await page.evaluate((tab) => {
+    localStorage.clear();
+    for (const [k, v] of Object.entries(tab)) localStorage.setItem(k, v);
+  }, WRITE_TAB);
   await page.reload();
   await start(page).waitFor({ timeout: 5000 }).catch(() => {});
   check(await start(page).isVisible(), 'a first visit (nothing saved) opens the Start screen');
@@ -97,7 +102,7 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   check((await start(page).count()) === 0, 'once something is typed, the chart opens without the Start screen');
   same(await texts(page), ['Stress'], 'as it was left');
   // A chart with no box text, but terms and a name of its own, is a chart all the same.
-  await startWithSample(page, {}, { ...SAMPLE, rows: [{ id: 'r1', boxes: [{ id: 'n1', text: '', style: {} }] }], arrows: [], terms: { Insulin: { meaning: 'A hormone' } } });
+  await startWithSample(page, WRITE_TAB, { ...SAMPLE, rows: [{ id: 'r1', boxes: [{ id: 'n1', text: '', style: {} }] }], arrows: [], terms: { Insulin: { meaning: 'A hormone' } } });
   check((await start(page).count()) === 0, 'a saved chart with terms but no box text opens as it was, without the Start screen');
   const kept = await stored(page);
   check(kept.terms && kept.terms.Insulin && kept.name === SAMPLE.name, 'its terms and name are still there');
@@ -191,7 +196,7 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   const field = code(page).getByLabel('Mermaid code for this chart');
   const first = await field.inputValue();
   check(first.includes('High blood glucose') && first.includes('Hepatic glucose output'), 'it shows the chart’s code, with its boxes');
-  check((await page.locator('.list').isVisible()) && (await page.locator('.list .li-text').first().isEditable()), 'the list stays in view and can be edited while it is open');
+  check((await page.locator('.write').isVisible()) && (await page.locator('.write .wl-text').first().isEditable()), 'the list stays in view and can be edited while it is open');
   await field.click();
   await field.fill(first.replace('Hepatic glucose output', 'Liver glucose output'));
   await page.waitForTimeout(100);

@@ -12,6 +12,7 @@ const path = require('node:path');
 const URL = process.env.APP_URL || 'http://localhost:4173/';
 const OUT = process.env.OUT_DIR || path.join(__dirname, '..', 'test-results');
 fs.mkdirSync(OUT, { recursive: true });
+const WRITE_TAB = { 'chartdesign.tab': 'write' };
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -23,12 +24,16 @@ const same = (got, want, msg) => {
   check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
 
-/** The list as lines: two spaces a level, then the text. */
+/** Write's list as lines: two spaces a level, then the text. */
 const list = (page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => `${'  '.repeat(Number(li.style.getPropertyValue('--d')))}${li.querySelector('.li-text').value}`),
-  );
-const field = (page, text) => page.locator(`textarea[aria-label^="Item ${text},"]`);
+  page.evaluate(() => [...document.querySelectorAll('.write .wl')].map((l) => `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('.wl-text').value}`));
+/** The text of the line selected in Write's list. */
+const selectedText = (page) => page.locator('.write .wl.sel .wl-text').inputValue();
+/** Opens the panel (⌄) of the item `text`, and the ⋯ of its arrow from `from`. */
+const arrowMore = async (page, text, from) => {
+  await page.getByRole('button', { name: `Arrows and settings of “${text}”` }).click();
+  await page.locator('.write .ip').getByRole('button', { name: `More for the arrow from “${from}”` }).click();
+};
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
 /** The flow chart beside an arrow, as saved (the app saves a moment after a change). */
 const sideChartOf = async (page) => {
@@ -74,7 +79,7 @@ const open = async (page, rows, arrows) => {
   await page.route('https://api.openai.com/**', () => {});
 
   await page.goto(URL);
-  await startWithSample(page);
+  await startWithSample(page, WRITE_TAB);
   await open(
     page,
     [[['n1', 'Histamine']], [['n2', 'H1 receptor']], [['n3', 'Itch']]],
@@ -86,11 +91,14 @@ const open = async (page, rows, arrows) => {
   same(await list(page), ['Histamine', '  H1 receptor', '    Itch'], 'a chart of three boxes');
 
   /* ---- making one ---- */
-  await page.locator('.li', { has: field(page, 'H1 receptor') }).locator('.li-row:not(.link) .li-arrow').click();
-  const card = page.locator('.arrow-card');
-  await card.getByRole('button', { name: /Flow chart beside this arrow/ }).click();
+  await arrowMore(page, 'H1 receptor', 'Histamine');
+  const panel = page.locator('.write .ip');
+  await panel.getByRole('button', { name: /Flow chart beside this arrow/ }).click();
   await page.locator('.beside-top').waitFor();
-  check(await page.locator('.beside-title').innerText().then((t) => t.includes('Histamine → H1 receptor')), 'the arrow card makes a flow chart beside the arrow, and the list switches to it');
+  check(
+    await page.locator('.beside-title').innerText().then((t) => t.includes('Histamine → H1 receptor')),
+    'the arrow’s ⋯ in the item’s panel makes a flow chart beside the arrow, and the list switches to it',
+  );
   same(await list(page), [''], 'it starts as one empty item');
   check((await focusedText(page)) === '', 'with the cursor in it');
   await page.keyboard.type('Antihistamine');
@@ -135,15 +143,15 @@ const open = async (page, rows, arrows) => {
   await ownBoxes(page).filter({ hasText: 'Sedation' }).click();
   await page.locator('.beside-top').waitFor();
   // The tapped box is picked a moment after the list opens.
-  await page.locator('.li.sel').waitFor({ timeout: 2000 }).catch(() => {});
-  check((await page.locator('.li.sel').count()) === 1 && (await page.locator('.li.sel .li-text').inputValue()) === 'Sedation', 'a box of it tapped on the chart opens it, at that box');
+  await page.locator('.write .wl.sel').waitFor({ timeout: 2000 }).catch(() => {});
+  check((await page.locator('.write .wl.sel').count()) === 1 && (await selectedText(page)) === 'Sedation', 'a box of it tapped on the chart opens it, at that box');
   await page.locator('.chart-svg [data-box="n3"]').click();
-  check((await page.locator('.beside-top').count()) === 0 && (await page.locator('.li.sel .li-text').inputValue()) === 'Itch', 'a box of the main chart tapped goes back to the main list, at that box');
+  check((await page.locator('.beside-top').count()) === 0 && (await selectedText(page)) === 'Itch', 'a box of the main chart tapped goes back to the main list, at that box');
 
   /* ---- taking it away, and back ---- */
-  await page.locator('.li', { has: field(page, 'H1 receptor') }).locator('.li-row:not(.link) .li-arrow').click();
-  await card.getByRole('button', { name: /Flow chart beside it \(2 boxes\)/ }).waitFor();
-  await card.getByRole('button', { name: 'Remove the flow chart beside this arrow' }).click();
+  await arrowMore(page, 'H1 receptor', 'Histamine');
+  await panel.getByRole('button', { name: /Flow chart beside it \(2 boxes\)/ }).waitFor();
+  await panel.getByRole('button', { name: 'Remove the flow chart beside this arrow' }).click();
   await page.waitForTimeout(150);
   check((await ownBoxes(page).count()) === 0 && !(await sideChartOf(page)), 'Remove takes it away');
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -169,7 +177,7 @@ const open = async (page, rows, arrows) => {
   await ownBoxes(page).filter({ hasText: 'Antihistamine' }).click();
   await page.locator('.beside-top').waitFor();
   const fits = await page.evaluate(() => {
-    const el = document.querySelector('.list-scroll');
+    const el = document.querySelector('.write-scroll');
     return el.scrollWidth <= el.clientWidth + 1;
   });
   check(fits, 'its editor fits an iPad held upright, with nothing running off the side');
@@ -179,6 +187,33 @@ const open = async (page, rows, arrows) => {
   await ownBoxes(page).filter({ hasText: 'Antihistamine' }).click();
   await page.locator('.beside-top').waitFor();
   check((await page.getByRole('region', { name: 'Ask AI' }).count()) === 0, 'the Ask AI box is not shown while a flow chart beside an arrow is edited');
+
+  /* ---- an arrow drawn from an item's panel in it, and a move that takes arrows away ---- */
+  await page.getByRole('button', { name: 'Add an item' }).click();
+  await page.keyboard.type('Drowsiness');
+  await page.getByRole('button', { name: 'Arrows and settings of “Sedation”' }).click();
+  await panel.getByRole('button', { name: '+ Arrow from another box' }).click();
+  await panel.getByRole('button', { name: 'Pick on the chart' }).click();
+  check(/should come from/.test(await page.locator('.write-banner').textContent()), 'its items’ panels draw arrows too: Pick on the chart asks for the box the arrow comes from');
+  await ownBoxes(page).filter({ hasText: 'Antihistamine' }).click();
+  // The flow chart takes the tap a moment after it.
+  await page.locator('.toast', { hasText: 'already joins' }).waitFor({ timeout: 2000 }).catch(() => {});
+  check(/already joins/.test(await page.locator('.toast .toast-text').textContent()), 'a box of it tapped on the chart that already has that arrow is refused, with a note');
+  await page.getByRole('button', { name: 'Arrow from “Drowsiness”' }).click();
+  same(
+    await panel.locator('[data-part="into"] .ar-end').evaluateAll((els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim())),
+    ['← Antihistamine', '← Drowsiness'],
+    'the box picked in its list is where the new arrow comes from',
+  );
+  check((await sideChartOf(page)).arrows.length === 2, 'and the flow chart beside the arrow keeps it');
+  await page.locator('textarea[aria-label^="Item Sedation,"]').click();
+  await page.getByRole('button', { name: 'One level out' }).click();
+  same(await list(page), ['Antihistamine', 'Sedation', 'Drowsiness'], '← takes Sedation out to the first level, beside the other two');
+  const toast = page.locator('.toast');
+  check(/^2 arrows went/.test(await toast.locator('.toast-text').textContent()), 'a notice says which arrows went');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  same(await list(page), ['Antihistamine', '  Sedation', 'Drowsiness'], 'and its Undo gives them back');
+  check((await sideChartOf(page)).arrows.length === 2, 'with both arrows');
 
   check(errors.length === 0, errors.length ? `console errors: ${errors.join(' | ')}` : 'no errors in the console');
   await browser.close();

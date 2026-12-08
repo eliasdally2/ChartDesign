@@ -75,18 +75,17 @@ const same = (got, want, msg) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   check(ok, ok ? msg : `${msg}\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`);
 };
-/** The list's items as lines: two spaces a level, the text, the label in brackets. */
+/** Write's lines: two spaces a level, the text, the label in brackets. */
 const list = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.list .li')].map((li) => {
-      const row = li.querySelector('.li-row:not(.link)');
-      const label = row.querySelector('.li-label');
-      return `${'  '.repeat(Number(li.style.getPropertyValue('--d')))}${row.querySelector('.li-text').value}${label && label.value ? ` (${label.value})` : ''}`;
+    [...document.querySelectorAll('.write .wl')].map((l) => {
+      const label = l.querySelector('.wl-label');
+      return `${'  '.repeat(Number(l.dataset.depth))}${l.querySelector('.wl-text').value}${label ? ` (${label.textContent})` : ''}`;
     }),
   );
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1')));
 const menu = async (page, name) => {
-  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: new RegExp(name) }).click();
 };
 /** A new, empty chart: New chart offers the presets, with the blank one first. */
@@ -168,7 +167,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
 
   await page.goto(URL);
   // A key saved by the Claude version of the app.
-  await startWithSample(page, { 'chartdesign.ai.key': 'sk-ant-api03-old-key' });
+  await startWithSample(page, { 'chartdesign.ai.key': 'sk-ant-api03-old-key', 'chartdesign.tab': 'write' });
   const boxes = () => page.locator('.chart-svg [data-box]').count();
   const askBox = page.getByRole('region', { name: 'Ask AI' });
   const askBtn = askBox.getByRole('button', { name: 'Ask', exact: true });
@@ -235,7 +234,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   // The terms are the answer's.
   await page.getByRole('tab', { name: 'Terms' }).click();
   check((await page.getByLabel('What “ACTH” stands for').inputValue()) === 'Adrenocorticotropic hormone', 'the Terms tab has the terms, with what they stand for (capitalized)');
-  await page.getByRole('tab', { name: 'List' }).click();
+  await page.getByRole('tab', { name: 'Write' }).click();
 
   // Undo brings the empty chart back, with the notes.
   await result.getByRole('button', { name: 'Undo' }).click();
@@ -253,7 +252,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.keyboard.press('Enter');
   const zebra = page.getByLabel('Rename the term “Zebra”');
   check((await zebra.count()) === 1, 'a term added by hand is in the Terms tab');
-  await page.getByRole('tab', { name: 'List' }).click();
+  await page.getByRole('tab', { name: 'Write' }).click();
   await page.locator('.notes-fold').click();
   const again = sent.length;
   await askBtn.click();
@@ -262,13 +261,13 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   check(/<current_chart>\n[^<]*Stress →/.test(String(sent[again].body.input)), 'the chart is sent with the notes, as lines');
   check(String(sent[again].body.input).includes('\n- Zebra\n'), 'and its terms are handed on');
   check((await zebra.count()) === 1 && (await page.getByLabel('Rename the term “ACTH”').count()) === 1, 'after Ask the old term stays, and the answer’s terms are there');
-  await page.getByRole('tab', { name: 'List' }).click();
+  await page.getByRole('tab', { name: 'Write' }).click();
   await result.getByRole('button', { name: 'Keep' }).click();
   check((await result.count()) === 0, 'Keep puts the result away');
 
   /* ---- with no notes, Ask reads the list ---- */
   await newChart(page);
-  await page.locator('.li-text').first().click();
+  await page.locator('.write .wl-text').first().click();
   await page.keyboard.type('Stress');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Cortisol');
@@ -331,13 +330,17 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   /* ---- notation typed by hand: left as typed, checked only when saving ---- */
   check(named('text_formatting').length === 0, 'the texts the AI wrote are not sent for a notation check');
   await newChart(page);
-  await page.locator('.li-text').first().click();
+  await page.locator('.write .wl-text').first().click();
   await page.keyboard.type('Histamine');
   await page.keyboard.press('Enter');
   await page.keyboard.type('H1 receptor');
   await page.keyboard.press('Tab');
-  await page.locator('input.li-label').first().click();
+  // Its label, in its panel; then on in the list after it.
+  await page.getByRole('button', { name: 'Arrows and settings of “H1 receptor”' }).click();
+  await page.locator('.write .ip').getByRole('switch', { name: 'Label' }).click();
   await page.keyboard.type('Ca2+');
+  await page.locator('textarea[aria-label^="Item H1 receptor,"]').click();
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Itch');
   await page.keyboard.press('Enter');
@@ -362,7 +365,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   check(asksForName() === nameAsks, 'a chart is named once, not again as it changes');
 
   await newChart(page);
-  await page.locator('.li-text').first().click();
+  await page.locator('.write .wl-text').first().click();
   await page.keyboard.type('Stress');
   await wait(3500);
   check(asksForName() === nameAsks && (await chartName.inputValue()) === 'Untitled flowchart', 'a chart of one box is not named yet');
@@ -381,7 +384,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
 
   await newChart(page);
   await chartName.fill('My own name');
-  await page.locator('.li-text').first().click();
+  await page.locator('.write .wl-text').first().click();
   await page.keyboard.type('Stress');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Cortisol');
@@ -392,7 +395,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await dialog.getByRole('checkbox', { name: /Name my charts/ }).uncheck();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await newChart(page);
-  await page.locator('.li-text').first().click();
+  await page.locator('.write .wl-text').first().click();
   await page.keyboard.type('Stress');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Cortisol');
