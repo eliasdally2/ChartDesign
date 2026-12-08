@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "name": "Insulin response",
+  "rows": [
+    {
+      "id": "r1",
+      "boxes": [
+        {
+          "id": "n1",
+          "text": "High blood glucose",
+          "style": {
+            "bold": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "boxes": [
+        {
+          "id": "n2",
+          "text": "Pancreatic β-cells release insulin",
+          "style": {}
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "boxes": [
+        {
+          "id": "n3",
+          "text": "Glucose uptake into muscle and fat",
+          "style": {}
+        },
+        {
+          "id": "n4",
+          "text": "Hepatic glucose output",
+          "style": {}
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "boxes": [
+        {
+          "id": "n5",
+          "text": "Blood glucose falls",
+          "style": {
+            "bold": true
+          }
+        }
+      ]
+    }
+  ],
+  "arrows": [
+    {
+      "id": "e1",
+      "from": "n1",
+      "to": "n2",
+      "kind": "default",
+      "label": ""
+    },
+    {
+      "id": "e2",
+      "from": "n2",
+      "to": "n3",
+      "kind": "positive",
+      "label": "GLUT4 translocation"
+    },
+    {
+      "id": "e3",
+      "from": "n2",
+      "to": "n4",
+      "kind": "negative",
+      "label": "gluconeogenesis"
+    },
+    {
+      "id": "e4",
+      "from": "n3",
+      "to": "n5",
+      "kind": "default",
+      "label": ""
+    },
+    {
+      "id": "e5",
+      "from": "n4",
+      "to": "n5",
+      "kind": "default",
+      "label": ""
+    }
+  ],
+  "settings": {
+    "boxStyle": {
+      "fontSize": 14,
+      "bold": false,
+      "italic": false,
+      "textColor": "#111111",
+      "fill": "#ffffff",
+      "stroke": "#111111",
+      "strokeWidth": 1.5,
+      "shape": "rounded"
+    },
+    "labelFontSize": 12,
+    "maxTextWidth": 190,
+    "maxLabelWidth": 150
+  }
+}

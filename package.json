@@ -1,0 +1,44 @@
+{
+  "name": "chartdesign",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Row-based editor for medical flowcharts with a live, auto-laid-out preview. Mermaid is the file format.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:pages": "tsc --noEmit && vite build --outDir docs --emptyOutDir && node -e \"require('fs').writeFileSync('docs/.nojekyll', '')\"",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "e2e": "node e2e/smoke.cjs",
+    "e2e:ipad": "node e2e/ipad.cjs",
+    "e2e:list": "node e2e/list.cjs",
+    "e2e:prepare": "node e2e/prepare.cjs",
+    "e2e:presets": "node e2e/presets.cjs",
+    "e2e:picture": "node e2e/picture.cjs",
+    "e2e:beside": "node e2e/beside.cjs",
+    "e2e:typing": "node e2e/typing.cjs",
+    "e2e:chart": "node e2e/chart.cjs",
+    "e2e:ask": "node e2e/ask.cjs",
+    "e2e:start": "node e2e/start.cjs",
+    "test:ai": "vitest run src/ai/live.test.ts"
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "mermaid": "^12.4.1",
+    "openai": "^7.71.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svg2pdf.js": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
