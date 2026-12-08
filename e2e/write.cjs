@@ -92,6 +92,7 @@ const ABCD = {
 const TIPS = [
   'Type a box and press Enter for the next one.',
   '→ puts an item under the one above it, with an arrow from it; ← takes it back out (Tab and Shift+Tab on a keyboard).',
+  'Hold ⠿ and drag to move an item with everything under it.',
   '⌄ opens an item’s arrows, label, look and place.',
   'While typing: start with + or - for stimulates or inhibits, (label) for a label, and A → B for a box under a box. ' +
     'A name already in the chart gets an arrow to that box.',

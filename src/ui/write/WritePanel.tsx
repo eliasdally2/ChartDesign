@@ -398,6 +398,9 @@ export function WritePanel(p: WriteProps) {
                 <b>→</b> puts an item under the one above it, with an arrow from it; <b>←</b> takes it back out (Tab and Shift+Tab on a keyboard).
               </li>
               <li>
+                Hold <b>⠿</b> and drag to move an item with everything under it.
+              </li>
+              <li>
                 <b>⌄</b> opens an item’s arrows, label, look and place.
               </li>
               <li>
