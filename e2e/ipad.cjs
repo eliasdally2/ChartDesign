@@ -104,9 +104,9 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await menu.getByRole('menuitem', { name: /^To the left/ }).tap();
       await page.keyboard.type('Glucagon falls');
       check((await selectedText(page)) === 'Glucagon falls', 'a tap in the menu adds the box, ready to type in');
-      check(await tool(page, 'Level down').isDisabled(), 'Level down is off where there is no item above to go under');
-      await tool(page, 'Level up').tap();
-      await tool(page, 'Level down').tap();
+      check(await tool(page, 'Move in').isDisabled(), 'Move in is off where there is no item above to go under');
+      await tool(page, 'Move out').tap();
+      await tool(page, 'Move in').tap();
       check((await focusedLabel(page)).startsWith('Item Glucagon falls'), 'the level buttons keep the cursor in the item');
       await page.locator('.li.sel .li-row:not(.link) .li-arrow').tap();
       const card = page.locator('.arrow-card');
@@ -197,16 +197,8 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       const more = page.locator('.menu-list');
       const mb = await more.boundingBox();
       check(!!mb && mb.x >= 0 && mb.x + mb.width <= 820, 'the More menu is on screen');
-      await more.getByRole('menuitem', { name: /Type as lines/ }).tap();
-      const nl = page.getByLabel('Connections, one per line');
-      await nl.tap();
-      await page.keyboard.press('Control+End');
-      await page.keyboard.type('\nTouch');
-      await page.getByRole('button', { name: '→', exact: true }).tap();
-      const focused = await focusedLabel(page);
-      await page.keyboard.type('Typed');
-      check(focused === 'Connections, one per line', 'lines: an insert button keeps the cursor in the text');
-      check((await nl.inputValue()).endsWith('Touch → Typed'), 'lines: typed after the inserted arrow');
+      await more.getByRole('menuitem', { name: /Mermaid code/ }).tap();
+      check(await page.locator('.mermaid-panel').isVisible(), 'the Mermaid code view opens by touch');
       await page.locator('.view-head').getByRole('button', { name: 'List' }).tap();
       check(await page.locator('.list').isVisible(), 'and back to the list');
 

@@ -454,61 +454,6 @@ select {
   gap: 14px;
   max-width: 900px;
 }
-
-/* ---------- natural language tab ---------- */
-
-.nl-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  max-width: 900px;
-}
-.nl-panel code {
-  font-size: 12px;
-  background: #eef0f3;
-  border-radius: 4px;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-.nl-input {
-  min-height: 200px;
-  resize: vertical;
-  font-size: 15px;
-  line-height: 1.55;
-}
-.nl-inserts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.nl-insert {
-  min-width: 44px;
-  justify-content: center;
-}
-.nl-insert.positive {
-  color: var(--green);
-}
-.nl-insert.negative {
-  color: var(--red);
-}
-.nl-example {
-  align-self: flex-start;
-}
-.nl-banner {
-  border: 1px solid #e8c36a;
-  background: #fff8e6;
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 13px;
-}
-.nl-banner-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .dup-note {
   display: flex;
   align-items: center;
@@ -569,99 +514,6 @@ select {
   background: #fff8e6;
   border-radius: var(--radius);
   font-size: 13px;
-}
-/* Room for the suggestions while the lines are typed in, so the text does not jump. */
-.nl-suggest {
-  min-height: 32px;
-}
-.nl-lines {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.nl-lines > li {
-  display: grid;
-  grid-template-columns: 22px 1fr;
-  column-gap: 6px;
-  align-items: start;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 8px;
-}
-.nl-lines > li.has-error {
-  border-color: #f0b4b6;
-}
-.nl-num {
-  color: var(--muted);
-  font-size: 12px;
-  text-align: right;
-  line-height: 30px;
-  font-variant-numeric: tabular-nums;
-}
-.nl-flow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.nl-step {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.nl-box {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  padding: 2px 2px 2px 8px;
-  background: #fafbfc;
-}
-.nl-box-text {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.nl-box select,
-.nl-edge select {
-  height: 26px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.nl-box.pinned,
-.nl-edge.pinned select {
-  border-color: var(--accent);
-}
-.nl-box.pinned select,
-.nl-edge.pinned select {
-  color: var(--accent);
-  font-weight: 600;
-}
-.nl-edge.positive select {
-  color: var(--green);
-}
-.nl-edge.negative select {
-  color: var(--red);
-}
-.nl-notes {
-  grid-column: 2;
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12.5px;
-  color: #8a5a00;
-}
-.nl-notes .nl-error {
-  color: var(--danger);
 }
 .terms-paste summary {
   cursor: pointer;
@@ -1030,14 +882,6 @@ code {
   background: #eceef2;
   padding: 1px 4px;
   border-radius: 4px;
-}
-
-.nl-setting {
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-.nl-setting select {
-  max-width: 100%;
 }
 
 /* ---------- categories tab ---------- */
@@ -1705,6 +1549,27 @@ details.ai-part > summary {
   border-radius: 50%;
   border: 1.5px solid var(--c, var(--border-strong));
   background: #fff;
+}
+/* Move out and Move in, at the start of the item being typed in. */
+.li-levels {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: -6px 0;
+}
+.li-level {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius);
+  background: var(--accent-weak);
+  color: var(--accent);
+  border: 1px solid transparent;
+}
+.li-level:disabled {
+  background: transparent;
+  color: var(--muted, #98a2b3);
 }
 .li-arrow.open {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 28%, transparent);

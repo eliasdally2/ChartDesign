@@ -115,11 +115,11 @@ const open = async (page, rows, arrows) => {
   await into.getByRole('button', { name: 'Add arrow' }).click();
   await into.getByLabel('From its box').selectOption({ label: 'Antihistamine' });
   await into.getByLabel('Type of the new arrow').selectOption({ label: '⊖ Inhibits' });
-  await into.getByLabel('What it points at in the main chart').selectOption({ label: 'H1 receptor → Itch (sensory nerves)' });
+  await into.getByLabel('What it points at in the main chart').selectOption({ label: 'H1 receptor → Itch (Sensory nerves)' });
   await into.getByRole('button', { name: 'Add arrow' }).click();
   same(
     await into.locator('.into-text').evaluateAll((ts) => ts.map((t) => t.textContent.replace(/\s+/g, ' ').trim())),
-    ['Sedation to Itch', 'Antihistamine to the arrow H1 receptor → Itch (sensory nerves)'],
+    ['Sedation to Itch', 'Antihistamine to the arrow H1 receptor → Itch (Sensory nerves)'],
     'its boxes point into a box and into an arrow of the main chart',
   );
   const links = (await sideChartOf(page)).links;

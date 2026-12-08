@@ -18,6 +18,7 @@
     "e2e:presets": "node e2e/presets.cjs",
     "e2e:picture": "node e2e/picture.cjs",
     "e2e:beside": "node e2e/beside.cjs",
+    "e2e:typing": "node e2e/typing.cjs",
     "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {

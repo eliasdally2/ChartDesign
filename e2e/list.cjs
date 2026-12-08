@@ -110,7 +110,7 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
       '  Pancreatic β-cells release insulin',
       '    Glucose uptake into muscle and fat (GLUT4 translocation)',
       '      Blood glucose falls',
-      '    Hepatic glucose output (gluconeogenesis)',
+      '    Hepatic glucose output (Gluconeogenesis)',
       '      ~ Blood glucose falls',
     ],
     'the sample chart reads as a list, with the second arrow into a box as a link',
@@ -133,17 +133,17 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
 
   /* ---- smart typing ---- */
   await page.keyboard.press('Enter');
-  await page.keyboard.type('+ (via SNS) Adrenaline');
+  await page.keyboard.type('+ (Via SNS) Adrenaline');
   await page.keyboard.press('Enter');
-  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', '  '], '“+ (label) text” sets the arrow’s type and label');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (Via SNS)', '  '], '“+ (label) text” sets the arrow’s type and label');
   check(await page.locator('.li-row.tint', { has: field(page, 'Adrenaline') }).count() === 1, 'the item takes the arrow’s colour');
   await page.keyboard.press('Enter');
-  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', ''], 'Enter on an empty item takes it a level up');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (Via SNS)', ''], 'Enter on an empty item takes it a level up');
   await page.keyboard.type('Renin -> Angiotensin');
   await page.keyboard.press('Enter');
-  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin', '  '], '“A -> B” makes a box under a box');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (Via SNS)', 'Renin', '  Angiotensin', '  '], '“A -> B” makes a box under a box');
   await page.keyboard.press('Backspace');
-  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'Backspace removes an empty item');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (Via SNS)', 'Renin', '  Angiotensin'], 'Backspace removes an empty item');
   check(await field(page, 'Angiotensin').evaluate((el) => el === document.activeElement), 'and the cursor goes to the item before');
 
   /* ---- label beside the item ---- */
@@ -157,24 +157,24 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   check(await card.isVisible(), 'the round button opens the arrow’s settings');
   await card.getByRole('radio', { name: 'Inhibits' }).click();
   await page.waitForTimeout(450);
-  let a = (await stored(page)).arrows.find((x) => x.label === 'releases');
+  let a = (await stored(page)).arrows.find((x) => x.label === 'Releases');
   check(a.kind === 'negative', 'Inhibits sets the type');
   check(await crhRow.evaluate((el) => el.classList.contains('tint') && el.style.getPropertyValue('--c') === '#d1242f'), 'and the item turns red');
   await card.getByRole('radio', { name: 'Blue' }).click();
   await card.getByRole('radio', { name: 'Dashed line' }).click();
   await card.getByRole('button', { name: 'Thick' }).click();
   await page.waitForTimeout(450);
-  a = (await stored(page)).arrows.find((x) => x.label === 'releases');
+  a = (await stored(page)).arrows.find((x) => x.label === 'Releases');
   same([a.color, a.line], ['#1f6feb', { dash: 'dashed', width: 2.6 }], 'colour, dashes and thickness are the arrow’s own');
   check(await crhRow.evaluate((el) => el.classList.contains('dashed') && el.classList.contains('thick') && el.style.getPropertyValue('--c') === '#1f6feb'), 'and the item shows them');
   check(await page.locator('.chart-svg [stroke="#1f6feb"]').count() > 0, 'the chart draws the arrow in blue');
   await card.getByRole('radio', { name: 'Up' }).click();
   await page.waitForTimeout(450);
-  check((await stored(page)).arrows.find((x) => x.label === 'releases').up === true, 'Up turns the arrow round');
+  check((await stored(page)).arrows.find((x) => x.label === 'Releases').up === true, 'Up turns the arrow round');
   const before = await arrows(page);
   await card.getByRole('radio', { name: 'No arrow' }).click();
   check((await arrows(page)) === before - 1, 'No arrow draws no line');
-  same(await list(page), ['Stress', '  CRH', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'and the box keeps its place');
+  same(await list(page), ['Stress', '  CRH', '  Adrenaline (Via SNS)', 'Renin', '  Angiotensin'], 'and the box keeps its place');
   await card.getByRole('radio', { name: 'Down' }).click();
   check((await arrows(page)) === before, 'Down draws it again');
   await card.getByRole('button', { name: 'Done' }).click();
@@ -182,16 +182,16 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
 
   /* ---- the bar ---- */
   await field(page, 'Renin').click();
-  await tool(page, 'Level down').click();
-  same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', '  Renin', '    Angiotensin'], 'Level down takes the item and what is under it');
+  await tool(page, 'Move in').click();
+  same(await list(page), ['Stress', '  CRH (Releases)', '  Adrenaline (Via SNS)', '  Renin', '    Angiotensin'], 'Move in takes the item and what is under it');
   check(await field(page, 'Renin').evaluate((el) => el === document.activeElement), 'typing can go on after a tap on the bar');
   await tool(page, 'Up').click();
-  same(await list(page), ['Stress', '  CRH (releases)', '  Renin', '    Angiotensin', '  Adrenaline (via SNS)'], 'Up moves it before the item above at its level');
-  await tool(page, 'Level up').click();
-  same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin'], 'Level up puts it after the box it was under');
+  same(await list(page), ['Stress', '  CRH (Releases)', '  Renin', '    Angiotensin', '  Adrenaline (Via SNS)'], 'Up moves it before the item above at its level');
+  await tool(page, 'Move out').click();
+  same(await list(page), ['Stress', '  CRH (Releases)', '  Adrenaline (Via SNS)', 'Renin', '  Angiotensin'], 'Move out puts it after the box it was under');
   await add(page, 'Under');
   await page.keyboard.type('Aldosterone');
-  same(await list(page), ['Stress', '  CRH (releases)', '  Adrenaline (via SNS)', 'Renin', '  Angiotensin', '  Aldosterone'], 'Under adds an item with an arrow from the selected one');
+  same(await list(page), ['Stress', '  CRH (Releases)', '  Adrenaline (Via SNS)', 'Renin', '  Angiotensin', '  Aldosterone'], 'Under adds an item with an arrow from the selected one');
 
   /* ---- another arrow from a box ---- */
   await field(page, 'Aldosterone').click();
@@ -286,7 +286,7 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   await field(page, 'Posterior lobe').click();
   await page.locator('.li.sel .li-row:not(.link) .li-label').fill('stores ADH');
   await page.waitForTimeout(450);
-  check((await sideways()).label === 'stores ADH', 'its arrow takes a label');
+  check((await sideways()).label === 'Stores ADH', 'its arrow takes a label, with a capital');
   check(await page.locator('.chart-svg').getByText('stores ADH').isVisible(), 'which the chart shows');
   await page.locator('.li.sel .li-row:not(.link) .li-arrow').click();
   const sideCard = page.locator('.arrow-card');
@@ -309,14 +309,14 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
 
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
-  same(await list(page), ['Hypothalamus', '  Pituitary', '    Posterior lobe (stores ADH)', '    Adrenal cortex', '  Feedback'], 'it is still there after a reload');
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Posterior lobe (Stores ADH)', '    Adrenal cortex', '  Feedback'], 'it is still there after a reload');
   await menu(page, 'Mermaid code');
   check((await page.locator('.mermaid-panel textarea').first().inputValue()).includes('"side":"right"'), 'and is written to the Mermaid file');
   await page.locator('.view-head').getByRole('button', { name: 'List' }).click();
 
   await field(page, 'Posterior lobe').click();
-  await tool(page, 'Level up').click();
-  same(await list(page), ['Hypothalamus', '  Pituitary', '    Adrenal cortex', '  Posterior lobe (stores ADH)', '  Feedback'], 'Level up makes it an ordinary item again');
+  await tool(page, 'Move out').click();
+  same(await list(page), ['Hypothalamus', '  Pituitary', '    Adrenal cortex', '  Posterior lobe (Stores ADH)', '  Feedback'], 'Move out makes it an ordinary item again');
   await page.waitForTimeout(450);
   check(!(await sideways()), 'with an ordinary arrow');
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -331,7 +331,6 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   check(await page.locator('.style-panel').isVisible(), 'the Style tab opens');
   for (const [name, sel] of [
     ['Check the writing', '.writing-panel'],
-    ['Type as lines', '.nl-panel'],
     ['Mermaid code', '.mermaid-panel'],
   ]) {
     await menu(page, name);

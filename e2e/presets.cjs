@@ -177,7 +177,7 @@ const NAMES = ['Blank', 'From a picture', 'Flow chart', 'Split and rejoin', 'Two
   await pick(page, 'Feedback loop');
   same(
     await list(page),
-    ['Hypothalamus', '  Pituitary (releasing hormone)', '    Target gland (tropic hormone)', '      Hormone', '        ~ Hypothalamus', '        ~ Pituitary'],
+    ['Hypothalamus', '  Pituitary (Releasing hormone)', '    Target gland (Tropic hormone)', '      Hormone', '        ~ Hypothalamus', '        ~ Pituitary'],
     'Feedback loop: the list of the preset',
   );
   c = await stored(page);

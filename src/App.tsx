@@ -25,7 +25,6 @@ import { Icon, usePopup, type IconName, type Selection } from './ui/controls';
 import { useChartHistory } from './ui/history';
 import { ListPanel } from './ui/ListPanel';
 import { MermaidPanel } from './ui/MermaidPanel';
-import { NaturalLanguagePanel } from './ui/NaturalLanguagePanel';
 import { NotesBox } from './ui/NotesBox';
 import { StylePanel } from './ui/StylePanel';
 import { WritingPanel } from './ui/WritingPanel';
@@ -45,10 +44,10 @@ import { SideChartEditor } from './ui/SideChartEditor';
 const STORAGE_KEY = 'chartdesign:chart:v1';
 
 /** The three tabs, and the views opened from the menu. */
-type Tab = 'list' | 'terms' | 'style' | 'lines' | 'writing' | 'mermaid';
-const TABS: Tab[] = ['list', 'terms', 'style', 'lines', 'writing', 'mermaid'];
+type Tab = 'list' | 'terms' | 'style' | 'writing' | 'mermaid';
+const TABS: Tab[] = ['list', 'terms', 'style', 'writing', 'mermaid'];
 /** Tabs of earlier versions, and where what they held is now. */
-const OLD_TABS: Record<string, Tab> = { ai: 'list', rows: 'list', nl: 'lines', cats: 'style', texts: 'terms' };
+const OLD_TABS: Record<string, Tab> = { ai: 'list', rows: 'list', nl: 'list', lines: 'list', cats: 'style', texts: 'terms' };
 
 function loadTab(): Tab {
   try {
@@ -227,7 +226,7 @@ export default function App() {
     apply,
     apiKey,
     enabled: formatPref !== 'off',
-    paused: preparing || !!editing || tab === 'lines' || tab === 'mermaid',
+    paused: preparing || !!editing || tab === 'mermaid',
     onFixed: ({ changed, undo: back }) => {
       const line = (f: { from: string; to: string }) => `${f.from} → ${f.to}`;
       setToast({
@@ -662,15 +661,6 @@ export default function App() {
                 <TermsPanel chart={chart} apply={apply} />
               ) : tab === 'style' ? (
                 <StylePanel chart={chart} apply={apply} />
-              ) : tab === 'lines' ? (
-                <NaturalLanguagePanel
-                  chart={chart}
-                  apply={apply}
-                  onAI={() => {
-                    setTab('list');
-                    setNotesFocus(true);
-                  }}
-                />
               ) : tab === 'writing' ? (
                 <WritingPanel chart={chart} apply={apply} select={select} />
               ) : (
@@ -754,7 +744,6 @@ const MAIN_TABS: { id: Tab; label: string; icon: IconName; title: string }[] = [
 ];
 const EXTRA_VIEWS: { id: Tab; label: string; note: string }[] = [
   { id: 'writing', label: 'Check the writing', note: 'Spelling and wording in the boxes and labels.' },
-  { id: 'lines', label: 'Type as lines', note: 'The chart as lines like “Stress → Cortisol”.' },
   { id: 'mermaid', label: 'Mermaid code', note: 'The chart as Mermaid code, to copy or to paste in.' },
 ];
 

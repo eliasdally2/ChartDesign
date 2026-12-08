@@ -129,7 +129,7 @@ const toList = async (page) => {
   const svgFile = await download(/^SVG/);
   check(path.basename(svgFile).startsWith('Insulin'), `the file takes the chart's name (${path.basename(svgFile)})`);
   const svg = fs.readFileSync(svgFile, 'utf8');
-  check(svg.startsWith('<svg') && svg.includes('@font-face') && svg.includes('Raised blood glucose') && svg.includes('in muscle'), 'SVG file');
+  check(svg.startsWith('<svg') && svg.includes('@font-face') && svg.includes('Raised blood glucose') && svg.includes('In muscle'), 'SVG file (the label with its capital)');
   check(svg.length < 40000, `the SVG holds only the letters it needs (${svg.length} bytes)`);
   {
     // The browser must accept the embedded font subset (it rejects broken fonts silently).
@@ -178,22 +178,23 @@ const toList = async (page) => {
   await page.waitForTimeout(200);
   check((await boxes(page)) === 6 && (await arrows(page)) === 6, 'the saved .md opens again, every box and arrow in it');
   check((await page.getByLabel('Chart name (used as the file name)').inputValue()) === 'Insulin and glucose', 'with its name');
-  same((await list(page)).slice(2, 4), ['    Glucose uptake into muscle and fat (GLUT4 translocation)', '      Glycogen is made (in muscle)'], 'and the box beside a box where it was');
+  same((await list(page)).slice(2, 4), ['    Glucose uptake into muscle and fat (GLUT4 translocation)', '      Glycogen is made (In muscle)'], 'and the box beside a box where it was');
 
   /* ---- Terms ---- */
   await page.getByRole('tab', { name: 'Terms' }).click();
   const terms = () => page.locator('.term-row .term-text').evaluateAll((ts) => ts.map((t) => t.value));
-  check((await terms()).includes('Glycogen is made') && (await terms()).includes('in muscle'), 'Terms lists the words of the boxes and labels');
+  check((await terms()).includes('Glycogen is made') && (await terms()).includes('In muscle'), 'Terms lists the words of the boxes and labels');
   const rename = page.getByLabel('Rename the term “Glycogen is made”');
   await rename.fill('Glycogen synthesis');
-  await rename.blur();
+  // The name shows everywhere as it is typed, the field's label too: Enter leaves it.
+  await page.keyboard.press('Enter');
   check((await drawn(page, 'Glycogen synthesis')) === 1 && (await drawn(page, 'Glycogen is made')) === 0, 'renaming a term renames its box');
   await page.getByLabel('What “Glycogen synthesis” stands for').fill('glucose stored as glycogen');
   await page.waitForTimeout(700);
   await page.reload();
   await page.waitForSelector('.chart-svg [data-box]');
   check((await page.getByRole('tab', { name: 'Terms' }).getAttribute('aria-selected')) === 'true', 'the open tab is remembered');
-  check((await page.getByLabel('What “Glycogen synthesis” stands for').inputValue()) === 'glucose stored as glycogen', 'and what a term stands for is kept');
+  check((await page.getByLabel('What “Glycogen synthesis” stands for').inputValue()) === 'Glucose stored as glycogen', 'and what a term stands for is kept, with its capital');
 
   /* ---- Style: categories ---- */
   const fills = () =>
@@ -207,29 +208,15 @@ const toList = async (page) => {
   check(f['Glycogen synthesis'] === '#dbeafe' && f['Raised blood glucose'] === '#ffffff', 'a category colours the boxes ticked for it');
   check((await drawn(page, 'Physiology')) === 1, 'and the chart gets a legend');
 
-  /* ---- Type as lines ---- */
-  await menu(page, 'Type as lines');
-  const lines = page.getByLabel('Connections, one per line');
-  check((await lines.inputValue()).includes('Glucose uptake into muscle and fat → (label: in muscle) Glycogen synthesis'), 'the lines view writes the chart as lines');
-  await lines.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
+  /* ---- a chain typed into one item ---- */
+  await newChart(page);
+  await page.locator('.list .li-text').first().click();
+  await page.keyboard.type('teh hypothalmus → (stimulate) pituatary → adrenal cortex → CO2');
+  await page.keyboard.press('Enter');
+  // The empty item Enter made goes again.
+  await page.keyboard.press('Backspace');
   await page.waitForTimeout(150);
-  check((await boxes(page)) === 4 && (await arrows(page)) === 3, 'typed lines build the chart');
-  await lines.focus();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.press('Enter');
-  check((await lines.inputValue()).endsWith('adrenal cortex → CO2\nCO2 → '), 'Enter at the end of a line starts the next with its last box and an arrow');
-  await page.keyboard.type('Cortisol');
-  await page.waitForTimeout(150);
-  check((await boxes(page)) === 5 && (await arrows(page)) === 4, 'so the chain goes on by typing the next box only');
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Enter');
-  check((await lines.inputValue()).endsWith('CO2 → Cortisol\n'), 'Enter on a line that is only that start takes it away');
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Enter');
-  check((await lines.inputValue()).includes('CO2\n\nCO2 → Cortisol'), 'and Enter elsewhere breaks the line as usual');
-  await lines.fill('teh hypothalmus → (stimulate) pituatary\npituatary → adrenal cortex → CO2');
-  await page.waitForTimeout(150);
+  check((await boxes(page)) === 4 && (await arrows(page)) === 3, 'a chain typed into one item builds the chart');
 
   /* ---- Check the writing ---- */
   await menu(page, 'Check the writing');

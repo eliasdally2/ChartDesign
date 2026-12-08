@@ -170,7 +170,7 @@ const ANSWER = {
   const stored = await page.waitForTimeout(450).then(() => page.evaluate(() => JSON.parse(localStorage.getItem('chartdesign:chart:v1'))));
   const byText = (t) => stored.rows.flatMap((r) => r.boxes).find((b) => b.text === t).id;
   const up = stored.arrows.find((a) => a.to === byText('Calcitriol') || a.from === byText('Calcitriol'));
-  check(up && up.up === true && up.kind === 'positive' && up.label === 'gut absorption', 'an arrow that points up in the picture points up here, with its type and label');
+  check(up && up.up === true && up.kind === 'positive' && up.label === 'Gut absorption', 'an arrow that points up in the picture points up here, with its type and label (capitalized)');
   const side = stored.arrows.find((a) => a.side);
   check(side && side.kind === 'negative' && side.to === byText('Cinacalcet'), 'the drug beside its step stays beside it, inhibiting it');
   const toast = page.locator('.toast');

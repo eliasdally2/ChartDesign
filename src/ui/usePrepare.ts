@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { AIErrorCode, ExtractResult, Progress } from '../ai/client';
 import { applyPrepared, prepareSource, type PrepareSource } from '../ai/prepare';
+import { capitalizeChart } from '../model/capitals';
 import type { Chart } from '../model/types';
 import type { Apply } from './history';
 
@@ -65,7 +66,8 @@ export function usePrepare(opts: Options): Prepare {
       });
       // Stopped meanwhile (another chart was started or opened): the answer is for a chart that is gone.
       if (ctrl.signal.aborted) return setRun({ state: 'idle' });
-      const made = applyPrepared(latest.current.chart, result);
+      // Finished as the history finishes a change, so the chart shown is this very chart and its Undo stays offered.
+      const made = capitalizeChart(applyPrepared(latest.current.chart, result), true);
       latest.current.apply(() => made);
       latest.current.onMade(made);
       setRun({ state: 'done', from: src.from, started, seconds: (Date.now() - started) / 1000, result, made });

@@ -293,15 +293,16 @@ export function ListPanel({ chart, apply, selection, select, focusBox, setFocusB
               Type a box and press <b>Enter</b> for the next one.
             </li>
             <li>
-              <Icon name="indent" /> <b>Level down</b> puts an item under the one above it: it gets an arrow from it.
+              <Icon name="indent" /> <b>Move in</b> (or Tab) puts an item under the one above it: it gets an arrow from it.{' '}
+              <Icon name="outdent" /> <b>Move out</b> (or Shift+Tab) takes it back.
             </li>
             <li>
               <Icon name="plus" /> <b>Add</b> also puts a box to the left or right of the selected one, in the same row.
             </li>
             <li>The round button beside an item is its arrow: tap it for the direction, type, line and colour. The field on the right is the arrow’s label.</li>
             <li>
-              While typing: start with <code>+ </code> or <code>- </code> for stimulates or inhibits, <code>(label)</code> for a label, and <code>A -&gt; B</code>{' '}
-              for a box under a box.
+              While typing: start with <code>+ </code> or <code>- </code> for stimulates or inhibits, <code>(label)</code> for a label, and{' '}
+              <code>A → B</code> (or <code>A → inhibits → B</code>) for a box under a box. A name already in the chart gets an arrow to that box.
             </li>
           </ul>
         )}
@@ -428,11 +429,11 @@ function ListBar(p: {
   const only = chart.rows.reduce((n, r) => n + r.boxes.length, 0) <= 1;
   return (
     <div className="list-bar" role="toolbar" aria-label="Selected item">
-      <Tool icon="outdent" label="Level up" title="One level up: after the box it is under" disabled={!item || !canOutdent(chart, item)} onClick={() => p.onLevel(-1)} />
+      <Tool icon="outdent" label="Move out" title="Move out (Shift+Tab): after the box it is under" disabled={!item || !canOutdent(chart, item)} onClick={() => p.onLevel(-1)} />
       <Tool
         icon="indent"
-        label="Level down"
-        title="One level down: under the item above it, with an arrow from it"
+        label="Move in"
+        title="Move in (Tab): under the item above it, with an arrow from it"
         disabled={!item || !canIndent(chart, item)}
         onClick={() => p.onLevel(1)}
       />
@@ -545,6 +546,36 @@ function ItemRow(p: RowProps) {
           if (e.target === e.currentTarget) selectMe();
         }}
       >
+        {typing.typing && !picking && (
+          // While its text is typed in: Move out and Move in, as Shift+Tab and Tab, without taking the keyboard away.
+          // They stay a moment after the field is left, so the row does not shift under a tap on it.
+          <span className="li-levels">
+            <button
+              type="button"
+              className="li-level"
+              aria-label="Move out"
+              title="Move out (Shift+Tab): after the box it is under"
+              disabled={!canOutdent(chart, id)}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => p.onLevel(-1)}
+            >
+              <Icon name="outdent" />
+            </button>
+            <button
+              type="button"
+              className="li-level"
+              aria-label="Move in"
+              title="Move in (Tab): under the item above it, with an arrow from it"
+              disabled={!canIndent(chart, id)}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => p.onLevel(1)}
+            >
+              <Icon name="indent" />
+            </button>
+          </span>
+        )}
         {it.parent ? (
           <button
             type="button"

@@ -242,7 +242,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
 
   // The terms are the answer's.
   await page.getByRole('tab', { name: 'Terms' }).click();
-  check((await page.getByLabel('What “ACTH” stands for').inputValue()) === 'adrenocorticotropic hormone', 'the Terms tab has the terms, with what they stand for');
+  check((await page.getByLabel('What “ACTH” stands for').inputValue()) === 'Adrenocorticotropic hormone', 'the Terms tab has the terms, with what they stand for (capitalized)');
   await page.getByRole('tab', { name: 'List' }).click();
 
   // Undo brings the empty chart back, with the notes.

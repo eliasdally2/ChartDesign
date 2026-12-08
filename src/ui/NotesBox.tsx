@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { applyNote, type LinkType, type MedicalNote } from '../ai/extraction';
 import { AI_MODEL_NAME, AI_PROVIDER, formatCost, requestCost } from '../ai/model';
 import { prepareSource } from '../ai/prepare';
+import { capitalizeChart } from '../model/capitals';
 import { termList } from '../model/terms';
 import type { Chart } from '../model/types';
 import { Icon } from './controls';
@@ -198,8 +199,10 @@ function Result({ run, chart, apply, undo, onClose }: { run: Extract<PrepareRun,
   const terms = termList(made).length;
   const applyOne = (i: number, n: MedicalNote) => {
     const res = applyNote(chart, n);
-    if (res.chart !== chart) apply(() => res.chart);
-    setNotes((s) => ({ ...s, [i]: { applied: res.chart, skipped: res.skipped, nothing: res.chart === chart } }));
+    // Finished as the history finishes it, so the note's Undo stays offered while this is the chart.
+    const next = capitalizeChart(res.chart, true);
+    if (next !== chart) apply(() => next);
+    setNotes((s) => ({ ...s, [i]: { applied: next, skipped: res.skipped, nothing: next === chart } }));
   };
   const shown = result.notes.map((n, i) => [n, i] as const).filter(([, i]) => notes[i] !== 'dismissed');
   return (
