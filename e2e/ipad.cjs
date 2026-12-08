@@ -49,13 +49,13 @@ const topbarFits = (page) =>
     return bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll('button')].every((b) => b.getBoundingClientRect().right <= innerWidth + 1);
   });
 
-/** The four tabs are on screen, their names in full. */
+/** The three tabs are on screen, their names in full. */
 const tabsFit = (page) =>
   page.evaluate(() => {
     const bar = document.querySelector('.tabs');
     const tabs = [...bar.querySelectorAll('[role=tab]')];
     const labels = [...bar.querySelectorAll('.tab-label')];
-    return tabs.length === 4 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
+    return tabs.length === 3 && bar.scrollWidth <= bar.clientWidth + 1 && labels.every((l) => l.offsetWidth > 0 && l.scrollWidth <= l.clientWidth + 1);
   });
 
 /**
@@ -211,18 +211,21 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.locator('.canvas-scroll').tap({ position: { x: 16, y: 700 } });
       check((await page.locator('.menu-list').count()) === 0, 'a menu closes on a tap outside it');
 
-      // The other views are a tap away under More, and their back button leads back to the list.
+      // The other views are a tap away under More, and their back button leads to Write: here, from the Terms tab.
+      await page.getByRole('tab', { name: 'Terms' }).tap();
       await page.getByRole('button', { name: 'More' }).tap();
       const more = page.locator('.menu-list');
       const mb = await more.boundingBox();
       check(!!mb && mb.x >= 0 && mb.x + mb.width <= 820, 'the More menu is on screen');
       await more.getByRole('menuitem', { name: /Check the writing/ }).tap();
       check(await page.locator('.writing-panel').isVisible(), 'Check the writing opens by touch');
-      // The back button still goes to the List tab (Task 18 sends it to Write).
-      await page.locator('.view-head').getByRole('button', { name: 'List' }).tap();
-      check((await page.locator('.writing-panel').count()) === 0 && (await page.locator('.list').isVisible()), 'and its back button leads back to the list');
-      await page.getByRole('tab', { name: 'Write' }).tap();
-      check(await page.locator('.write').isVisible(), 'and the Write tab to Write');
+      await page.locator('.view-head').getByRole('button', { name: 'Write' }).tap();
+      check(
+        (await page.locator('.writing-panel').count()) === 0 &&
+          (await page.locator('.write').isVisible()) &&
+          (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true',
+        'and its back button leads to Write',
+      );
       // The Mermaid code is under Save, in a window that leaves the list in view.
       await page.getByRole('button', { name: 'Save' }).tap();
       await page.getByRole('menuitem', { name: /^Mermaid code…/ }).tap();

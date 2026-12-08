@@ -71,11 +71,7 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
 
   /* ---------- the first visit ---------- */
   await page.goto(URL);
-  // Nothing saved but the tab: Write.
-  await page.evaluate((tab) => {
-    localStorage.clear();
-    for (const [k, v] of Object.entries(tab)) localStorage.setItem(k, v);
-  }, WRITE_TAB);
+  await page.evaluate(() => localStorage.clear());
   await page.reload();
   await start(page).waitFor({ timeout: 5000 }).catch(() => {});
   check(await start(page).isVisible(), 'a first visit (nothing saved) opens the Start screen');
@@ -84,6 +80,7 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   check(await tile(page, 'Blank').evaluate((el) => el === document.activeElement), 'Blank has the focus: it is the default');
   check((await start(page).getByRole('button', { name: 'Close' }).count()) === 0, 'on the first visit there is no Close: there is no chart to go back to');
   same(await texts(page), [''], 'behind it, a blank chart');
+  check((await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true', 'on the Write tab');
   await page.screenshot({ path: path.join(OUT, 'start-first.png') });
   await page.keyboard.press('Escape');
   await closed(page);
@@ -125,11 +122,13 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   await closed(page);
   check((await boxes(page)) === 5, 'which leaves the chart as it was');
 
-  // A preset.
+  // A preset, chosen while the Style tab is open.
+  await page.getByRole('tab', { name: 'Style' }).click();
   await openStart(page);
   await tile(page, 'Cycle').click();
   await closed(page);
   check((await boxes(page)) === 4, 'a preset starts a chart of its shape');
+  check((await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true', 'and opens it on Write');
   let c = await stored(page);
   check(!c.terms || Object.keys(c.terms).length === 0, 'the terms of the chart before go with it');
   check(!c.keepCase || c.keepCase.length === 0, 'and so do its texts kept as typed');
@@ -253,9 +252,12 @@ const PRESETS = ['Flow chart', 'Split and rejoin', 'Two pathways that meet', 'Ca
   check(shown === whole && (await code(page).locator('.error').count()) === 0, `Show the chart’s code puts the chart’s code back${shown === whole ? '' : `\n${shown.slice(0, 300)}\n---\n${whole.slice(0, 300)}`}`);
   await code(page).getByRole('button', { name: 'Close' }).click();
 
-  // The Mermaid view of earlier versions, left open, is now the list.
+  // The Mermaid view of earlier versions, left open, is now Write.
   await withSample(page, { 'chartdesign.tab': 'mermaid' });
-  check((await page.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')) === 'true' && (await page.locator('.list').isVisible()), 'a saved Mermaid tab opens on the list');
+  check(
+    (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true' && (await page.locator('.write').isVisible()),
+    'a saved Mermaid tab opens on Write',
+  );
 
   // From a picture: without a key, the AI settings first; with one, the picture picker.
   await openStart(page);

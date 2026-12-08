@@ -113,11 +113,17 @@ const TIPS = [
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL);
+  // The List is gone: a List tab saved by an earlier version opens Write.
+  await startWithSample(page, { 'chartdesign.tab': 'list' });
+  check(
+    (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true' && (await page.locator('.write').isVisible()),
+    'a stored List tab opens Write',
+  );
   await startWithSample(page, WRITE_TAB);
   same(
     await page.getByRole('tab').evaluateAll((tabs) => tabs.map((t) => t.textContent.trim())),
-    ['Write', 'Terms', 'Style', 'List'],
-    'the tabs are Write, Terms, Style and List',
+    ['Write', 'Terms', 'Style'],
+    'the tabs are Write, Terms and Style',
   );
   check((await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true', 'a saved Write tab opens on Write');
 
@@ -855,6 +861,100 @@ const TIPS = [
   check((await opener('Hepatic').getAttribute('aria-expanded')) === 'true', 'and opens that box’s panel');
   check((await panel.getByRole('button', { name: 'Box look' }).getAttribute('aria-expanded')) === 'true', 'at Box look');
   check(await inView(panel.locator('.look')), 'in view');
+
+  /* ---- All settings on a note box, and a joined line tapped on the chart: their look at the top of Write ---- */
+  const lookPanel = page.locator('.write .look-panel');
+  /** The buttons, pickers and fields of the look at the top of Write smaller than 44 × 44. */
+  const lookSmall = () =>
+    lookPanel.evaluate((el) =>
+      [...el.querySelectorAll('button, select, input')]
+        .filter((b) => b.offsetParent !== null)
+        .map((b) => ({ name: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect() }))
+        .filter(({ r }) => r.width < 44 - 0.5 || r.height < 44 - 0.5)
+        .map(({ name, r }) => `${name} ${Math.round(r.width)}×${Math.round(r.height)}`),
+    );
+  const NOTED = { ...SAMPLE, sideBoxes: [{ id: 's1', text: 'Drug X', style: {}, arrowId: 'e2', kind: 'default' }] };
+  await startWithSample(page, WRITE_TAB, NOTED);
+  await page.locator('.chart-svg [data-box="s1"]').tap();
+  await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+  await page.waitForTimeout(300);
+  const noteLook = (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true' && (await lookPanel.isVisible());
+  check(noteLook, 'All settings on a note box stays on Write, and opens the note box’s look at the top of it');
+  if (noteLook) {
+    same(await lookPanel.locator('.look-head b').textContent(), 'Look of the note box', 'named for the note box');
+    same(await lookSmall(), [], 'every button, picker and field of it is at least 44 × 44');
+    await page.screenshot({ path: path.join(OUT, 'write-note-look.png') });
+    await lookPanel.locator('.color-field', { hasText: 'Fill' }).locator('input').fill('#fde68a');
+    await page.waitForTimeout(300);
+    check(
+      (await page.locator('.chart-svg [data-box="s1"] [fill="#fde68a"]').count()) > 0,
+      'a fill colour picked there fills the note box on the chart',
+    );
+    await lookPanel.getByRole('button', { name: 'Done' }).tap();
+    check((await lookPanel.count()) === 0, 'Done closes it');
+    // A box of the list: All settings opens its panel, not this look.
+    await page.locator('.canvas-scroll').tap({ position: { x: 8, y: 8 } });
+    await page.locator('.chart-svg [data-box="n4"]').tap();
+    await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+    await page.waitForTimeout(300);
+    check(
+      (await lookPanel.count()) === 0 && (await opener('Hepatic').getAttribute('aria-expanded')) === 'true',
+      'an item’s All settings still opens its own panel',
+    );
+    // From another tab: Write opens, with the look asked for.
+    const allSettingsOn = async (id) => {
+      await page.locator('.canvas-scroll').tap({ position: { x: 8, y: 8 } });
+      await page.locator(`.chart-svg [data-box="${id}"]`).tap();
+      await page.locator('.sel-bar').getByRole('button', { name: 'All settings', exact: true }).tap();
+      await page.waitForTimeout(300);
+    };
+    const onWrite = async () => (await page.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')) === 'true';
+    await page.getByRole('tab', { name: 'Style' }).tap();
+    await allSettingsOn('s1');
+    check((await onWrite()) && (await lookPanel.isVisible()), 'from the Style tab, All settings on a note box opens Write with its look');
+    await page.getByRole('tab', { name: 'Terms' }).tap();
+    await page.getByRole('tab', { name: 'Write' }).tap();
+    check((await lookPanel.count()) === 0, 'which does not open again on coming back to Write');
+    await page.getByRole('tab', { name: 'Terms' }).tap();
+    await allSettingsOn('n4');
+    check(
+      (await onWrite()) &&
+        (await opener('Hepatic').getAttribute('aria-expanded')) === 'true' &&
+        (await panel.getByRole('button', { name: 'Box look' }).getAttribute('aria-expanded')) === 'true',
+      'from the Terms tab, All settings on an item opens Write with its panel at Box look',
+    );
+  }
+
+  await startWithSample(page, WRITE_TAB, JOINED);
+  const joinAt = await page.evaluate(() => {
+    const pl = document.querySelector('.chart-svg polyline.hit-join[data-join="n5"]');
+    if (!pl) return null;
+    const ps = [...pl.points];
+    let [best, len] = [[ps[0], ps[0]], -1];
+    for (let i = 1; i < ps.length; i++) {
+      const l = Math.hypot(ps[i].x - ps[i - 1].x, ps[i].y - ps[i - 1].y);
+      if (l > len) [len, best] = [l, [ps[i - 1], ps[i]]];
+    }
+    const p = new DOMPoint((best[0].x + best[1].x) / 2, (best[0].y + best[1].y) / 2).matrixTransform(pl.getScreenCTM());
+    return { x: p.x, y: p.y };
+  });
+  check(!!joinAt, '(the chart has a joined line into Blood glucose falls)');
+  if (joinAt) await page.touchscreen.tap(joinAt.x, joinAt.y);
+  await page.waitForTimeout(300);
+  const joinLook = await lookPanel.isVisible();
+  check(joinLook, 'a joined line tapped on the chart opens its label and type at the top of Write');
+  if (joinLook) {
+    same(await lookPanel.locator('.look-head b').textContent(), 'Joined line', 'named Joined line');
+    same(await lookSmall(), [], 'every button and field of it is at least 44 × 44');
+    await lookPanel.getByRole('textbox', { name: 'Joined line label' }).fill('Both lower it');
+    await page.waitForTimeout(300);
+    check(
+      (await page.locator('.chart-svg text', { hasText: 'Both lower it' }).count()) > 0,
+      'a label typed there labels the joined line on the chart',
+    );
+    await lookPanel.getByRole('button', { name: 'Done' }).tap();
+    check((await lookPanel.count()) === 0, 'Done closes it');
+  }
 
   /* ---- a label typed in brackets, and → with what is under it ---- */
   await startWithSample(page, WRITE_TAB, ABCD);

@@ -163,7 +163,6 @@ export type IconName =
   | 'right'
   | 'trash'
   | 'plus'
-  | 'child'
   | 'undo'
   | 'redo'
   | 'download'
@@ -174,7 +173,6 @@ export type IconName =
   | 'zoom-out'
   | 'fit'
   | 'insert-above'
-  | 'list'
   | 'check'
   | 'sparkle'
   | 'build'
@@ -193,10 +191,7 @@ export type IconName =
   | 'indent'
   | 'up'
   | 'down'
-  | 'link'
   | 'look'
-  | 'box-left'
-  | 'box-right'
   | 'picture';
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
@@ -222,8 +217,6 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return <svg {...p}><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" /></svg>;
     case 'plus':
       return <svg {...p}><path d="M8 3v10M3 8h10" /></svg>;
-    case 'child':
-      return <svg {...p}><rect x="4" y="1.5" width="8" height="4" rx="1" /><path d="M8 5.5v4" /><path d="M6 8l2 2 2-2" /><rect x="4" y="10.5" width="8" height="4" rx="1" strokeDasharray="2 1.5" /></svg>;
     case 'insert-above':
       return <svg {...p}><path d="M3 3h10" /><path d="M8 13V6" /><path d="M5.5 8.5 8 6l2.5 2.5" /></svg>;
     case 'undo':
@@ -242,8 +235,6 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return <svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14M5 7h4M7 5v4" /></svg>;
     case 'zoom-out':
       return <svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14M5 7h4" /></svg>;
-    case 'list':
-      return <svg {...p}><path d="M5.5 4h8M5.5 8h8M5.5 12h8" /><circle cx="2.5" cy="4" r=".6" fill="currentColor" /><circle cx="2.5" cy="8" r=".6" fill="currentColor" /><circle cx="2.5" cy="12" r=".6" fill="currentColor" /></svg>;
     case 'fit':
       return <svg {...p}><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>;
     case 'sparkle':
@@ -280,15 +271,8 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return <svg {...p}><path d="M8 13V3M4 7l4-4 4 4" /></svg>;
     case 'down':
       return <svg {...p}><path d="M8 3v10M4 9l4 4 4-4" /></svg>;
-    case 'link':
-      return <svg {...p}><rect x="1.5" y="9.5" width="5" height="4" rx="1" /><rect x="9.5" y="2.5" width="5" height="4" rx="1" /><path d="M4 9.5V7.5a3 3 0 0 1 3-3h2.5" /><path d="M8 2.8 9.7 4.5 8 6.2" /></svg>;
     case 'look':
       return <svg {...p}><path d="M2.5 4.5h5.5M12.5 4.5h1M2.5 11.5h1M8 11.5h5.5" /><circle cx="10.2" cy="4.5" r="1.8" /><circle cx="5.8" cy="11.5" r="1.8" /></svg>;
-    case 'box-left':
-      // The box that is there, filled; the new one on its left, dashed, with a plus.
-      return <svg {...p}><rect x="9.5" y="4.5" width="5.5" height="7" rx="1" fill="currentColor" fillOpacity="0.22" /><rect x="1" y="4.5" width="5.5" height="7" rx="1" strokeDasharray="2 1.4" /><path d="M3.75 6.6v2.8M2.35 8h2.8" /><path d="M9.5 8H6.5" /></svg>;
-    case 'box-right':
-      return <svg {...p}><rect x="1" y="4.5" width="5.5" height="7" rx="1" fill="currentColor" fillOpacity="0.22" /><rect x="9.5" y="4.5" width="5.5" height="7" rx="1" strokeDasharray="2 1.4" /><path d="M12.25 6.6v2.8M10.85 8h2.8" /><path d="M6.5 8h3" /></svg>;
     case 'picture':
       return <svg {...p}><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><circle cx="5.2" cy="6" r="1.2" /><path d="M2 12l3.6-3.4 2.4 2.2 2.6-3 3.4 3.8" /></svg>;
   }

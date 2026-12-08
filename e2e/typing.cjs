@@ -151,12 +151,14 @@ const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`)
     await tab(page, 'Write').tap();
     check((await list(page))[0] === 'Stressful', '5. the list reads Stressful');
 
-    /* 6. A saved Lines tab opens the List. */
+    /* 6. A saved Lines tab opens Write. */
     await page.evaluate(() => localStorage.setItem('chartdesign.tab', 'lines'));
     await page.reload();
     await page.waitForSelector('.chart-svg [data-box]');
-    check((await tab(page, 'List').getAttribute('aria-selected')) === 'true' && (await page.locator('.list').isVisible()), '6. a saved Lines tab opens the List');
-    await tab(page, 'Write').tap();
+    check(
+      (await tab(page, 'Write').getAttribute('aria-selected')) === 'true' && (await page.locator('.write').isVisible()),
+      '6. a saved Lines tab opens Write',
+    );
 
     /* 7. The keyboard: Tab and Shift+Tab, and Enter then Tab. */
     await item(page, 'Insulin').click();
