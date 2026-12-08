@@ -16,7 +16,7 @@ const check = (ok, what) => {
   if (!ok) failed++;
 };
 
-async function openAt(browser, width, height) {
+async function openAt(browser, width, height, { homeScreen = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height },
     hasTouch: true,
@@ -25,6 +25,8 @@ async function openAt(browser, width, height) {
     deviceScaleFactor: 2,
     acceptDownloads: true,
   });
+  // Opened from the Home Screen, Safari runs the page as a web app of its own.
+  if (homeScreen) await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -278,6 +280,48 @@ const focusedLabel = (page) => page.evaluate(() => document.activeElement?.getAt
       await page.screenshot({ path: path.join(OUT_DIR, 'ipad-narrow.png') });
       check(errors.length === 0, 'narrow: no page errors');
       await context.close();
+    }
+    {
+      // Full screen from the Home Screen: iPadOS fades the top edge of a web
+      // app unless an opaque element covers it, and draws its fade over the
+      // first few pixels; the top bar's buttons sit below that.
+      const head = await (await fetch(APP_URL)).text();
+      check(/name="apple-mobile-web-app-capable" content="yes"/.test(head), 'home screen: the page says it runs as a web app');
+      check(/name="apple-mobile-web-app-status-bar-style" content="default"/.test(head), 'and asks for a solid status bar above it');
+      check(!/viewport-fit=cover/.test(head), 'and does not lay itself out under the status bar');
+      const manifest = /<link rel="manifest" href="([^"]+)"/.exec(head)?.[1];
+      const app = manifest ? await (await fetch(new URL(manifest, APP_URL))).json().catch(() => null) : null;
+      check(app?.display === 'standalone' && app?.theme_color === '#ffffff', `its manifest opens it full screen, in the top bar's colour (${manifest})`);
+      const { context, page, errors } = await openAt(browser, 1180, 820, { homeScreen: true });
+      const top = await page.evaluate(() => {
+        const edge = document.querySelector('.top-edge');
+        const r = edge?.getBoundingClientRect();
+        const hit = document.elementFromPoint(innerWidth / 2, 2);
+        const buttons = [...document.querySelectorAll('.topbar button, .topbar input')].filter((b) => b.offsetWidth > 0);
+        return {
+          edge: !!edge && getComputedStyle(edge).position === 'fixed' && r.top === 0 && r.width >= innerWidth && r.height >= 4,
+          opaque: !!edge && getComputedStyle(edge).backgroundColor === 'rgb(255, 255, 255)',
+          hit: hit === edge,
+          firstControl: Math.min(...buttons.map((b) => b.getBoundingClientRect().top)),
+          scrolls: document.scrollingElement.scrollHeight > innerHeight || document.body.scrollHeight > innerHeight,
+        };
+      });
+      check(top.edge && top.opaque, 'home screen: an opaque strip covers the top edge');
+      check(top.hit, 'and takes taps there, as iPadOS looks for');
+      check(top.firstControl >= 16, `the top bar's buttons start below the fade (${Math.round(top.firstControl)}px down)`);
+      check(!top.scrolls, 'the page itself never scrolls');
+      check(await topbarFits(page), 'home screen: every button of the top bar is on screen');
+      await page.screenshot({ path: path.join(OUT_DIR, 'ipad-home-screen.png') });
+      check(errors.length === 0, 'home screen: no page errors');
+      await context.close();
+      // In Safari itself nothing changes.
+      const tab = await openAt(browser, 1180, 820);
+      const plain = await tab.page.evaluate(() => ({
+        edge: [...document.querySelectorAll('.top-edge')].some((e) => e.offsetHeight > 0),
+        bar: document.querySelector('.topbar').getBoundingClientRect().height,
+      }));
+      check(!plain.edge && Math.round(plain.bar) === 52, `in Safari the top bar is as before (${plain.bar}px, strip ${plain.edge ? 'shown' : 'hidden'})`);
+      await tab.context.close();
     }
   } catch (e) {
     failed++;

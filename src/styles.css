@@ -64,6 +64,28 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
 }
+/*
+ * Full screen from the iPad Home Screen, WebKit blurs the top edge of a web
+ * app unless an opaque, fixed element that takes taps covers it, and it still
+ * draws a fade over the first pixels. So a strip in the top bar's colour
+ * covers the edge, and the top bar starts its buttons below the fade.
+ */
+.top-edge {
+  display: none;
+}
+html.standalone .top-edge {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: #ffffff;
+  z-index: 1000;
+}
+html.standalone {
+  --fade-gap: 14px;
+}
 /* No double-tap page zoom on touch screens; a double tap edits a box instead. */
 .app,
 .app * {
@@ -188,8 +210,8 @@ select {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 52px;
-  padding: 0 14px;
+  height: calc(52px + var(--fade-gap, 0px));
+  padding: var(--fade-gap, 0px) 14px 0;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex: none;
