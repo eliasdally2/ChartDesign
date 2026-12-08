@@ -33,6 +33,7 @@ Each point of the proposal was marked by the user; these are theirs.
 - **Every edit shows in every panel.** "Ensure that any edit / text typing / arrow / .. is always mirrored in the other app's panels, so that I can start editing a graph in one panel and continue in the other panels as long as it is the same diagram."
 - **Terms, important phrases and categories are kept until a new chart.** When boxes are deleted but the chart is still the same one, the terms, phrases and categories written in their panels stay, "since they can get reused", and stay in the drop-down list. They go only when deleted in their own panel, or when a new chart is made.
 - **Capital letters, done correctly.** Every box's text is capitalized, wherever it was typed, and shows capitalized in every panel. Next to the capitalized text is a button **"Don't capitalize this"**; pressing it keeps the user's own input, in every panel.
+- **Answers to the two questions left after the review:** notes asked again on a chart that has boxes **add** to it (the user's edits stay), with a separate one-line field for changes (my proposal, taken); capital letters are **sentence case**, and **arrow labels are capitalized too**.
 
 ## Goals
 
@@ -83,16 +84,16 @@ The chart model is the only copy of the chart; every panel reads it and writes t
 - When a change takes a text out of the chart (a box, note box or arrow label is deleted, from any panel or by an AI change), the text **stays a term**: it is kept with the chart, saved in its file, listed in the Terms panel as not used in the chart, and offered in the drop-down suggestions as today's unused terms are.
 - Changing a text (typing, fixing a typo, renaming) does not keep the old text; only deleting does. (My call: otherwise every half-typed word would become a term.)
 - A kept term goes only when it is deleted in the Terms panel, or when a **new chart** is started (New chart, the Start screen, a chart from a picture). Opening a file brings that file's own terms.
-- When the AI sets the chart up again from the notes (today's Prepare, which replaces the terms with the answer's), the old terms that the answer leaves out now stay as unused terms. (My call: the user's later rule, that terms go only with a new chart, wins over the earlier Prepare behaviour.)
+- Notes asked in the Ask AI box add the answer's terms to the chart's terms and take none away (today's Prepare replaces them). (My call, following the user's rule that terms go only with a new chart.)
 - Meanings and other names given to a term already stay; categories already stay when their boxes are deleted. Both get tests so it stays that way.
 
 ### Capital letters (stage 1)
 
-- **What is capitalized:** the first letter of a box's text: chart boxes, note boxes, and the boxes of a flow chart beside an arrow. [Waiting for the user: sentence case or every word; arrow labels too or not.]
+- **What is capitalized:** sentence case, the first letter only ("Insulin resistance"), of every text that names something in the chart: chart boxes, note boxes, the boxes of a flow chart beside an arrow, arrow labels and the labels where lines join, terms and their other names, category names, and the chart's name. The rest of the text is left as typed. (The user chose sentence case and labels. Category names, other names and the chart's name are my call, from "in all text fields".) The notes in the Ask AI box are the user's own writing and are not changed.
 - **Correctly:** the first word is judged once it is finished (a space, an arrow or the end of typing follows it), so names that start with a small letter stay as they are: a first word with a capital or a digit after its first letter (`cAMP`, `pH`, `mRNA`, `p53`, `mTORC1`), one starting with a Greek letter (`α-cells`, `β-blockers`), one on a short list of small-letter medical names (`iNOS`, `eNOS`, `siRNA`, `kDa`, …), or a term the chart's Terms list spells with a small letter.
 - **Wherever the text comes from:** typing in any panel, pasting, the AI, presets, and files opened (a box saved as kept-as-typed stays so).
-- **"Don't capitalize this":** a button next to the text, shown on the item being typed and in the chart's text editor right after the app capitalizes it, and in the box's toolbar and settings afterwards. Pressing it puts the first letter back as typed and marks the box to be kept as typed (`Box.keepCase`, saved in the file); every panel then shows the typed form. The same place offers to capitalize it again.
-- The writing check's "starts with a small letter" warning skips boxes kept as typed.
+- **"Don't capitalize this":** a button next to the text, shown on the item being typed and in the chart's text editor right after the app capitalizes it, and in the box's toolbar and settings afterwards. Pressing it puts the first letter back as typed and marks the text to be kept as typed (`keepCase` on the box, arrow, join or term, saved in the file); every panel then shows the typed form. The same place offers to capitalize it again.
+- The writing check's "starts with a small letter" warning skips texts kept as typed.
 
 ### Stage 1: typing in the list (Build)
 
@@ -127,14 +128,12 @@ Today a list item already reads `+ ` / `- ` at its start as the arrow's type, `(
 
 ### Stage 3: the Ask AI box
 
-- **One box at the top of the list**, replacing the Notes box, the *Prepare* button in the top bar and *Chart from a picture…* in the ⋯ menu. It holds text and has two buttons: **Ask** and a camera / picture button.
-- **What it does with the text:**
-  - **Notes** (on a blank chart, or several sentences of notes): what Prepare does today, two requests (a draft, then a check), the chart's terms and the medical notes. [Waiting for the user: on a chart that already has boxes, do notes rebuild the chart (as Prepare does today) or add to it; and is a change typed in the same box or in its own one-line field under the notes.]
-  - **A change** ("add cortisol under ACTH, and make it inhibit CRH"): a new request that sends the current chart and the instruction and gets back a list of changes (add, rename, remove, re-type an arrow, move under another box), applied to the chart.
-  - The app decides which by the text: a short instruction (one or two sentences) on a chart that has boxes is a change; anything else is notes. A wrong guess costs one Undo, and the result card says which it did.
+- **One box at the top of the list**, replacing the Notes box, the *Prepare* button in the top bar and *Chart from a picture…* in the ⋯ menu. It has two fields, each with its own button, and a camera / picture button:
+  - **Notes** (the notes field, kept with the chart as `chart.notes` is today) and **Ask**: two requests as Prepare makes today (a draft, then a check), giving boxes, arrows, the chart's terms and the medical notes. On a blank chart this builds the chart. On a chart that already has boxes, it **adds** (the user's choice): the request sends the current chart with the notes, and only what is new is added; boxes whose text is already in the chart are matched, not repeated, and nothing the user made or edited is removed or changed. So notes can grow a sentence at a time and be asked again.
+  - **A change** (a one-line field under the notes, "add cortisol under ACTH, and make it inhibit CRH") and **Change**: a new request that sends the current chart and the instruction and gets back a list of changes (add, rename, remove, re-type an arrow, move under another box), applied to the chart. It never touches the notes. The field empties once the change is kept.
 - **A picture**, from the picture button: the chart-from-a-picture request as today, which makes a new chart in place of the old one (its terms go, as with any new chart); Undo brings the old chart back. (My call: as today, and the same as *From a picture* on the Start screen.)
 - **Check before keeping.** After any AI answer, the new and changed boxes and arrows are marked on the chart (a coloured outline) and in the list, and a bar shows what was done ("Added 4 boxes, changed 1 arrow") with **Keep** and **Undo**. Undo puts the chart back as it was, in one step. Keep clears the marks. Editing the chart also counts as Keep.
-- The text stays in the box after Ask, so it can be changed and asked again.
+- The notes stay after Ask, so more can be written and asked again.
 - AI settings (the key) stay under ⋯.
 
 ### Stage 4: the Start screen, and Mermaid under Save and Open
@@ -151,9 +150,9 @@ The chart model is the only copy. The list (`outline`) and the drawing are read 
 
 - Model operations (sibling, step in between, a name that is a box becoming a link, arrow words in items, kept terms, capitalization and its exceptions) get unit tests first.
 - Each stage gets e2e steps on iPad sizes with touch: tap targets ≥ 44 px, nothing that needs hover, the on-screen-keyboard path (buttons, not Tab), and the keyboard path (Tab, Shift+Tab).
-- AI change requests are tested against recorded answers, like the other AI features; the decision between notes and a change gets unit tests.
+- AI requests (notes added to a chart with boxes, and changes) are tested against recorded answers, like the other AI features; adding notes twice must not repeat boxes.
 - After each stage: whole suite, every e2e script, Pages build, the e2e scripts again against the live site.
 
 ## Left to the builder
 
-Icons, exact wording, colours of the marks, how the toolbar flips near the edges, the change request's prompt and answer schema, and how the notes-or-change rule is written, within what this document says.
+Icons, exact wording, colours of the marks, how the toolbar flips near the edges, the change request's prompt and answer schema, and how notes added to a chart are matched against its boxes, within what this document says.
