@@ -79,6 +79,24 @@ ${SCOPE}
 
 Title: a short title for the chart.`;
 
+/** The change request: the smallest list of changes that does what the user asks in a sentence. */
+export const CHANGE_PROMPT = `You change a cause-and-effect flowchart of medical or biological text, the kind a student draws in revision notes, as the user asks in a sentence. The message holds the chart, marked off as <current_chart>, written as lines: "A → B" is an arrow from box A to box B, "(stimulate)" or "(inhibit)" after the arrow gives its type, text after a colon in those brackets is its label, and a line with one text and no arrow is a box on its own. Then the chart's terms, and the user's request, marked off as <instruction>.
+
+Return the smallest list of changes that does what the user asks, in order, and nothing more. Name each box by its text exactly as the chart writes it. Every change has every field; a field the change does not use is an empty string.
+- "add": a new box with the text "text", under the box "under" with an arrow from it, of the type "type" and with the label "label"; or on its own at the top when "under" is empty.
+- "rename": the box "box" gets the text "text".
+- "remove": the box "box" goes, with its arrows; the boxes under it move up.
+- "arrow": the arrow from the box "from" (the cause) to the box "to" (the effect) gets the type "type" and the label "label", an empty one leaving it as it is; the arrow is drawn when the chart has none.
+- "move": the box "box" moves under the box "under", with an arrow from it.
+
+Types: "stimulates" when the cause increases, activates, releases or produces the effect; "inhibits" when it decreases, suppresses, blocks or prevents it; "plain" when one step simply leads to the next.
+
+A new box text, or a new label, is a short phrase of key words with a capital first letter and no full stop. When it names a thing the terms list has, under any name, use that term word for word.
+
+${FORMATTING}
+
+Summary: one short plain sentence on what you changed ("Cortisol now inhibits CRH"). If the request cannot be done on this chart, or is not a change to it, return no changes and say why in the summary.`;
+
 function termLine(t: KnownTerm): string {
   const parts: string[] = [];
   if (t.meaning?.trim()) parts.push(`stands for: ${t.meaning.trim()}`);
@@ -103,6 +121,10 @@ export const draftMessage = (paragraph: string, terms: KnownTerm[], current?: st
   `${paragraphBlock(paragraph)}\n\n${termsBlock(terms)}${currentBlock(current)}\n\n${
     current?.trim() ? 'Make the whole flowchart again: the current chart, with what this paragraph adds.' : 'Make the flowchart for this paragraph.'
   }`;
+
+/** The change's message: the chart as its lines, its terms and the user's request, each marked off. */
+export const changeMessage = (lines: string, instruction: string, terms: KnownTerm[]) =>
+  `<current_chart>\n${lines.trim()}\n</current_chart>\n\n${termsBlock(terms)}\n\n<instruction>\n${instruction.trim()}\n</instruction>\n\nReturn the changes that do what the instruction asks.`;
 
 /** The check's message: the paragraph, the chart's terms, the current chart and the draft. */
 export const checkMessage = (paragraph: string, terms: KnownTerm[], draft: Draft, current?: string) =>

@@ -8,7 +8,8 @@
  * first words.
  */
 import OpenAI from 'openai';
-import type { KnownTerm } from '../model/terms';
+import { chartToNL } from '../model/nl';
+import { termList, type KnownTerm } from '../model/terms';
 import {
   CHECK_SCHEMA,
   DRAFT_SCHEMA,
@@ -26,7 +27,8 @@ import { AI_MODEL } from './model';
 import { NAME_PROMPT, NAME_SCHEMA, nameMessage, readName } from './naming';
 import { PICTURE_MESSAGE, PICTURE_PROMPT, PICTURE_SCHEMA, readPicture, type PictureRead } from './picture';
 import type { Chart } from '../model/types';
-import { CHECK_PROMPT, checkMessage, DRAFT_PROMPT, draftMessage } from './prompt';
+import { CHANGE_SCHEMA, readChange, type ChartChange } from './change';
+import { CHANGE_PROMPT, changeMessage, CHECK_PROMPT, checkMessage, DRAFT_PROMPT, draftMessage } from './prompt';
 
 export { AI_MODEL, AI_MODEL_NAME, AI_PROVIDER } from './model';
 
@@ -198,6 +200,28 @@ export async function nameChart(chart: Chart, opts: RequestOptions): Promise<{ n
     opts,
   );
   return { name: readName(res.raw), inputTokens: res.inputTokens, outputTokens: res.outputTokens };
+}
+
+/** A change to the chart, asked in a sentence: the answer's list of changes, to be made with `applyChanges`. */
+export async function changeChart(
+  chart: Chart,
+  instruction: string,
+  opts: RequestOptions,
+): Promise<{ summary: string; changes: ChartChange[]; inputTokens: number; outputTokens: number }> {
+  if (!opts.apiKey.trim()) throw new AIError('Add your OpenAI API key first.', 'key');
+  const asked = instruction.trim();
+  if (!asked) throw new AIError('Say what to change first.', 'other');
+  const terms = termList(chart).map(({ text, meaning, other }) => ({ text, meaning, other }));
+  const res = await streamJSON(
+    makeClient(opts, 2 * 60 * 1000),
+    { name: 'chart_change', schema: CHANGE_SCHEMA, instructions: CHANGE_PROMPT, input: changeMessage(chartToNL(chart).nl.text, asked, terms), maxTokens: 8000, effort: 'low' },
+    opts,
+  );
+  try {
+    return { ...readChange(res.raw), inputTokens: res.inputTokens, outputTokens: res.outputTokens };
+  } catch (e) {
+    throw new AIError(`The answer could not be used: ${(e as Error).message}`, 'bad-answer');
+  }
 }
 
 /**
