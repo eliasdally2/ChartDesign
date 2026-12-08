@@ -218,7 +218,17 @@ const focusedText = (page) => page.evaluate(() => document.activeElement?.value)
   await page.locator('.chart-svg [data-box]').nth(1).click();
   const picked = await page.locator('.li.sel .li-row:not(.link) .li-text').inputValue();
   check(!!picked, `a box tapped on the chart is selected in the list (${picked})`);
-  await page.locator('.chart-svg polyline.hit').first().click({ force: true });
+  // On the line itself: the middle of its longest stretch (a line with a bend has the middle of its outline off it).
+  const onLine = await page.locator('.chart-svg polyline.hit').first().evaluate((el) => {
+    const pts = el.getAttribute('points').trim().split(/\s+/).map((p) => p.split(',').map(Number));
+    let best = [pts[0], pts[1]];
+    for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > Math.hypot(best[1][0] - best[0][0], best[1][1] - best[0][1])) best = [pts[i - 1], pts[i]];
+    const m = el.getScreenCTM();
+    const x = (best[0][0] + best[1][0]) / 2;
+    const y = (best[0][1] + best[1][1]) / 2;
+    return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
+  });
+  await page.mouse.click(onLine.x, onLine.y);
   check(await page.locator('.arrow-card').isVisible(), 'an arrow tapped on the chart opens its settings in the list');
 
   /* ---- the look of a box ---- */

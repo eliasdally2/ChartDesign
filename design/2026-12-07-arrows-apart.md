@@ -31,3 +31,19 @@ The user asked for the opposite default: "Make the spacing between the arrows on
 Rulings:
 - Charts saved before this change, where a joined line has a label and no gap, stay joined (the label was the reason to join). Unlabelled joins in those charts come apart, as the new default says. Cost if wrong: an older chart looks different until the user taps *Joined* on that box.
 - *Apart* is listed first in the Look panel, as it is the default.
+
+## Update 2026-12-08: a lone arrow into an edge comes into its middle
+
+The user asked: "for any box in the chart, when an arrow is going towards it, the app should check if that box edge has any arrows / lines going towards it, if not, then it has to get that line to come into the middle of that edge, no matter where is the line coming from … Exception if two or more lines come into that box into that particular edge, then the spacing out should be followed."
+
+- `placePorts` now places every line at a top or bottom edge in one go: the lines between neighbouring rows, in order, with the ends of loops (arrows that skip rows) beyond them. The middle goes to the one arrow pointing in, if only one does, whether it comes from the row above, the row below or around the outside. Otherwise a joined line, or with no arrow pointing in, the one line running straight to a box above or below, keeps it as before.
+- Loop ends on a box's side: a lone head among them takes the side's middle.
+- With the middle held, lines that would run within 12 px of the box's corner (or off it) squeeze closer, never nearer than 6 px for two lines leaving or the room the ends need for a head (`squeeze`, `METRICS.tightGap`). Only if that is not enough does the arrow move over, as little as it must.
+- A joined box keeps its other edge apart: two or more arrows up into the bottom of a box that joins the ones into its top are spaced at its gap (before, a joined box spaced neither edge).
+- Links from a flow chart beside an arrow: on an edge no line points into yet, only the edge's middle is offered (`boxPorts`). If every way to a free middle runs through a box or label, any free place is used.
+- A label's check for lines too close beside it allows for rounding (a line exactly the clear space away no longer counts as too close). Without it, a line moved by this rule could send its label far across the chart.
+
+### Rulings
+
+- A straight arrow between a box and the one right below it gets a small step when the lower box's top edge gives its middle to another arrow coming in. Cost if wrong: some lines that were straight now have a 10 px jog.
+- Links are routed after the chart is laid out, so they cannot push a line that leaves the box out of an edge's middle; they come in beside it, or at another edge's middle. Cost if wrong: in a crowded chart a link may come in off the middle.

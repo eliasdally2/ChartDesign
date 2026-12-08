@@ -187,7 +187,9 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
       expect(Math.hypot(ta.x - tb.x, ta.y - tb.y) < 1e-6, `${a.id} and ${b.id} share a stretch but not a tip`).toBe(true);
     }
   }
-  // Lines meeting one edge of a box are a gap apart.
+  // Lines meeting one edge of a box are a gap apart: a smaller one where so
+  // many meet the top or bottom that, with one held in the middle, the rest
+  // would not fit on the box.
   const ends = layout.arrows.flatMap((a) => [a.points[0], a.points.at(-1)!]);
   for (const b of rowBoxes) {
     for (const edge of ['top', 'bottom', 'left', 'right'] as const) {
@@ -195,7 +197,10 @@ function checkInvariants(layout: Layout, chart: Chart, opts: { strictLabels: boo
         k.split('|').map(Number),
       );
       const along = at.map(([x, y]) => (edge === 'top' || edge === 'bottom' ? x : y)).sort((p, q) => p - q);
-      for (let k = 1; k < along.length; k++) expect(along[k] - along[k - 1], `lines on the ${edge} of ${b.id}`).toBeGreaterThanOrEqual(METRICS.portGap - 1e-6);
+      const widest = 2 * METRICS.barHalf + METRICS.portClear;
+      const crowded = (edge === 'top' || edge === 'bottom') && (along.length - 1) * widest > b.width / 2 - METRICS.apartInset;
+      const least = crowded ? METRICS.tightGap : METRICS.portGap;
+      for (let k = 1; k < along.length; k++) expect(along[k] - along[k - 1], `lines on the ${edge} of ${b.id}`).toBeGreaterThanOrEqual(least - 1e-6);
     }
   }
   for (const s of layout.segments) expect(s.x1 === s.x2 || s.y1 === s.y2).toBe(true);
@@ -699,14 +704,14 @@ describe('lines leave boxes, never other lines', () => {
     expect(start(L, 'M>Z').x).toBeCloseTo(M.cx, 6);
   });
 
-  it('puts an arrow coming up into a box beside the line going down out of it', () => {
+  it('brings an arrow coming up into the middle of a box, with the line going down out of it beside it', () => {
     const c = updateArrow(mk([['A'], ['B', 'C']], [['A', 'B'], ['A', 'C']]), 'A>C', { up: true });
     const L = lay(c);
     checkInvariants(L, c, { strictLabels: true });
     const A = boxOf(L, 'A');
     const tip = L.arrows.find((a) => a.id === 'A>C')!.points.at(-1)!;
     expect(edgeOf(tip, A)).toBe('bottom');
-    expect((start(L, 'A>B').x + tip.x) / 2).toBeCloseTo(A.cx, 6);
+    expect(tip.x).toBeCloseTo(A.cx, 6);
     expect(tip.x - start(L, 'A>B').x).toBeGreaterThanOrEqual(METRICS.portGap - 1e-6);
   });
 });
@@ -908,6 +913,84 @@ describe('arrows apart', () => {
       for (const b of c.rows.flatMap((r) => r.boxes)) if (rand() < 0.6) c = setApart(c, b.id, 8 + Math.floor(rand() * 60));
       checkInvariants(lay(c), c, { strictLabels: false });
     }
+  });
+});
+
+/**
+ * Every edge of a chart box that only one line points into, where that line
+ * does not come into the edge's middle: "box|edge: where it comes in". A line
+ * from a flow chart beside an arrow, drawn once the chart is laid out, may
+ * come in beside the middle when a line leaving the box is there already.
+ */
+function loneHeadsOffMiddle(L: Layout): string[] {
+  const tips = [
+    ...L.arrows.map((a) => a.points.at(-1)!),
+    ...L.joins.map((j) => j.points[1]),
+    ...L.links.filter((k) => !k.toArrow).map((k) => k.points.at(-1)!),
+  ];
+  const tails = L.arrows.map((a) => a.points[0]);
+  const bad: string[] = [];
+  for (const b of L.boxes) {
+    if (b.row < 0) continue;
+    const h = b.style.strokeWidth / 2;
+    for (const e of ['top', 'bottom', 'left', 'right'] as const) {
+      const on: Pt[] = [];
+      for (const t of tips) if (edgeOf(t, b) === e && !on.some((p) => Math.hypot(p.x - t.x, p.y - t.y) < 1e-6)) on.push(t);
+      if (on.length !== 1) continue;
+      const [t] = on;
+      const mid = {
+        top: { x: b.cx, y: b.y - h },
+        bottom: { x: b.cx, y: b.y + b.height + h },
+        left: { x: b.x - h, y: b.y + b.height / 2 },
+        right: { x: b.x + b.width + h, y: b.y + b.height / 2 },
+      }[e];
+      const off = e === 'top' || e === 'bottom' ? t.x - mid.x : t.y - mid.y;
+      if (Math.abs(off) < 1e-6) continue;
+      const link = L.links.some((k) => Math.hypot(k.points.at(-1)!.x - t.x, k.points.at(-1)!.y - t.y) < 1e-6);
+      if (link && tails.some((p) => Math.hypot(p.x - mid.x, p.y - mid.y) < 1e-6)) continue;
+      bad.push(`${b.id}|${e}: ${off.toFixed(1)} from the middle`);
+    }
+  }
+  return bad;
+}
+
+describe('a lone arrow into an edge', () => {
+  const box = (L: Layout, id: string) => L.boxes.find((b) => b.id === id)!;
+  const tip = (L: Layout, id: string) => L.arrows.find((a) => a.id === id)!.points.at(-1)!;
+
+  it('comes into the middle of the top edge, with a line going up out of it moved aside', () => {
+    const c = updateArrow(mk([['P', 'Q'], ['C']], [['P', 'C'], ['Q', 'C']]), 'Q>C', { up: true });
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    const C = box(L, 'C');
+    expect(edgeOf(tip(L, 'P>C'), C)).toBe('top');
+    expect(tip(L, 'P>C').x).toBeCloseTo(C.cx, 6);
+    const up = L.arrows.find((a) => a.id === 'Q>C')!.points[0];
+    expect(up.x - C.cx).toBeGreaterThanOrEqual(METRICS.portGap - 1e-6);
+  });
+
+  it('keeps two arrows into the bottom apart when the box joins the ones into its top', () => {
+    let c = mk([['A', 'B'], ['C'], ['D', 'E']], [['A', 'C'], ['B', 'C'], ['C', 'D'], ['C', 'E']]);
+    c = updateArrow(updateArrow(c, 'C>D', { up: true }), 'C>E', { up: true });
+    c = join(c, 'C');
+    const L = lay(c);
+    checkInvariants(L, c, { strictLabels: true });
+    expect(L.joins.map((j) => j.edge)).toEqual(['top']);
+    const C = box(L, 'C');
+    const [p, q] = [tip(L, 'C>D'), tip(L, 'C>E')].sort((u, v) => u.x - v.x);
+    expect(edgeOf(p, C)).toBe('bottom');
+    expect(p.x).toBeCloseTo(C.cx - APART_GAP.start / 2, 6);
+    expect(q.x).toBeCloseTo(C.cx + APART_GAP.start / 2, 6);
+  });
+
+  it('comes into the middle of the edge it points at, wherever it comes from, on random charts', () => {
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 300; seed++) {
+      const c = randomFull(seed);
+      const L = lay(c);
+      for (const m of loneHeadsOffMiddle(L)) bad.push(`seed ${seed}: ${m}`);
+    }
+    expect(bad).toEqual([]);
   });
 });
 
@@ -1614,6 +1697,23 @@ describe('a flow chart beside an arrow', () => {
       }
     }
     expect(through).toEqual([]);
+  });
+
+  it('brings an arrow into the middle of an edge no other line points into', () => {
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 80; seed++) {
+      let c = randomFull(seed);
+      const rand = rng(seed * 7 + 3);
+      const free = c.arrows.filter((a) => !a.side && !a.hidden);
+      if (!free.length) continue;
+      const a = free[Math.floor(rand() * free.length)];
+      c = withChart(c, a.id, [['Side drug'], ['Side effect']]);
+      const own = sideChartView(c, a.id)!.rows.map((r) => r.boxes[0].id);
+      const boxes = c.rows.flatMap((r) => r.boxes);
+      for (const from of own) c = addSideLink(c, a.id, { from, to: boxes[Math.floor(rand() * boxes.length)].id, kind: 'positive' });
+      for (const m of loneHeadsOffMiddle(lay(c))) bad.push(`seed ${seed}: ${m}`);
+    }
+    expect(bad).toEqual([]);
   });
 
   it('routes its arrows quickly, once the chart is laid out', () => {

@@ -91,6 +91,8 @@ export const METRICS = {
   portGap: 10,
   /** Clear space between arrowheads (or bars) side by side at one edge. */
   portClear: 3,
+  /** Least space between two lines leaving one edge side by side, where they crowd it. */
+  tightGap: 6,
   /** Least space between a box's corner and the outermost of the arrows kept apart into it. */
   apartInset: 12,
   /** Space between the chart and the nearest feedback loop. */
@@ -526,29 +528,100 @@ function edgeUnits(idx: ChartIndex, id: string, edge: Edge): EdgeUnit[] {
   return list;
 }
 
+/** The end of a line around the outside of the chart on a box's top or bottom edge, beside the lines there. */
+interface OuterEnd {
+  half: number;
+  /** Its head is here, pointing into the box. */
+  head: boolean;
+  end: LoopEnd;
+}
+
 /**
- * Gives the lines at one edge their places, `offset` from the box's middle, in
- * the order of the boxes at their other ends so they never cross. A joined
- * line, or else the one line running straight to a box directly above or
- * below, keeps the middle; otherwise the lines are centred on it, so the gap
+ * Gives the lines at one edge their places, `offset` from the box's middle:
+ * those between neighbouring rows in the order of the boxes at their other
+ * ends, so they never cross, and beyond them the ends of lines around the
+ * outside, `lefts` and `rights` (each left to right). A line alone in pointing
+ * into the box at this edge comes into the middle, wherever it comes from; a
+ * joined line keeps it too; else, with no line pointing in, or with no gap
+ * chosen, the one line running straight to a box directly above or below.
+ * Otherwise the lines between neighbouring rows are centred on it, so the gap
  * between two is in the true middle. With `even` (arrows kept apart), every
- * gap is that wide, centred on the middle. Returns them left to right.
+ * gap between two of those is that wide. A line kept in the middle keeps the
+ * others within `room` of it by squeezing them closer, down to the least gaps
+ * their ends allow; only beyond that does it move over, as little as it must.
+ * Returns them left to right.
  */
-function placePorts(units: EdgeUnit[], x: Map<string, number>, even?: number): EdgeUnit[] {
-  if (!units.length) return units;
-  const cx = x.get(units[0].box)!;
+function placePorts(
+  units: EdgeUnit[],
+  x: Map<string, number>,
+  room: number,
+  even?: number,
+  lefts: OuterEnd[] = [],
+  rights: OuterEnd[] = [],
+): EdgeUnit[] {
+  const cx = units.length ? x.get(units[0].box)! : 0;
   const toward = (u: EdgeUnit) => (u.joined ? cx : x.get(u.arrows[0].from === u.box ? u.arrows[0].to : u.arrows[0].from)!);
   const list = [...units].sort((p, q) => toward(p) - toward(q) || (p.id < q.id ? -1 : 1));
-  const straight = list.filter((u) => !u.joined && Math.abs(toward(u) - cx) < EPS);
-  const anchor = even === undefined ? (list.find((u) => u.joined) ?? (straight.length === 1 ? straight[0] : undefined)) : undefined;
-  const gaps = list.slice(1).map((u, i) => even ?? portSpacing(list[i].half, u.half));
-  const sum = (gs: number[]) => gs.reduce((s, g) => s + g, 0);
-  let at = anchor ? -sum(gaps.slice(0, list.indexOf(anchor))) : -sum(gaps) / 2;
-  list.forEach((u, i) => {
-    if (i) at += gaps[i - 1];
-    u.offset = at;
+  const slots: { half: number; head: boolean; unit?: EdgeUnit; end?: LoopEnd }[] = [
+    ...lefts,
+    ...list.map((u) => ({ half: u.half, head: !u.joined && u.half > 0, unit: u })),
+    ...rights,
+  ];
+  if (!slots.length) return list;
+  const at = [0];
+  for (let i = 1; i < slots.length; i++) {
+    const [p, q] = [slots[i - 1], slots[i]];
+    at.push(at[i - 1] + (even !== undefined && p.unit && q.unit ? even : portSpacing(p.half, q.half)));
+  }
+  const heads = slots.filter((s) => s.head);
+  const straight = slots.filter((s) => s.unit && !s.unit.joined && Math.abs(toward(s.unit) - cx) < EPS);
+  const anchor =
+    slots.find((s) => s.unit?.joined) ?? (heads.length === 1 ? heads[0] : even === undefined && straight.length === 1 ? straight[0] : undefined);
+  const inUnits = slots.flatMap((s, i) => (s.unit ? [i] : []));
+  const [lo, hi] = inUnits.length ? [inUnits[0], inUnits[inUnits.length - 1]] : [0, slots.length - 1];
+  let shift = -(at[lo] + at[hi]) / 2;
+  if (anchor) {
+    const ai = slots.indexOf(anchor);
+    squeeze(slots, at, ai, room);
+    const [first, last] = [at[0], at[at.length - 1]];
+    // Kept on the box, if it can be: moved over only as far as it must.
+    if (last - first <= 2 * room) shift = Math.min(Math.max(-at[ai], -room - first), room - last);
+  }
+  slots.forEach((s, i) => {
+    if (s.unit) s.unit.offset = at[i] + shift;
+    if (s.end) s.end.offset = at[i] + shift;
   });
   return list;
+}
+
+/**
+ * Brings the places `at` of the lines either side of the one at `ai` closer
+ * to it, where they reach further than `room`: each gap gives up its share
+ * of what it has beyond the least it may be.
+ */
+function squeeze(slots: { half: number }[], at: number[], ai: number, room: number) {
+  const least = (i: number) => {
+    const [h1, h2] = [slots[i].half, slots[i + 1].half];
+    return Math.max(M.tightGap, h1 + h2 + (h1 || h2 ? M.portClear : 0));
+  };
+  for (const dir of [1, -1]) {
+    const end = dir > 0 ? at.length - 1 : 0;
+    const over = dir * (at[end] - at[ai]) - room;
+    if (over <= 0) continue;
+    // Gaps out from the held line, nearest first: gap i is between i and i + 1.
+    const gaps = dir > 0 ? Array.from({ length: end - ai }, (_, k) => ai + k) : Array.from({ length: ai }, (_, k) => ai - 1 - k);
+    const spare = gaps.map((i) => Math.max(0, at[i + 1] - at[i] - least(i)));
+    const total = spare.reduce((a, b) => a + b, 0);
+    if (!total) continue;
+    const take = Math.min(1, over / total);
+    let moved = 0;
+    gaps.forEach((i, k) => {
+      moved += spare[k] * take;
+      // Every place beyond this gap comes in by what the gaps so far give up.
+      const j = dir > 0 ? i + 1 : i;
+      at[j] -= dir * moved;
+    });
+  }
 }
 
 /** Offsets along a side of a box for ends spread around its middle, in order. */
@@ -840,8 +913,9 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
   const evenGap = new Map<string, number>();
   for (const row of chart.rows) {
     for (const b of row.boxes) {
-      if (b.joined) continue;
+      const j = joinOf(idx, b.id);
       for (const e of ['top', 'bottom'] as const) {
+        if (j?.edge === e) continue;
         const us = unitsOf.get(edgeKey(b.id, e))!;
         if (pointingInto(idx, b.id, e).length < 2) continue;
         const half = Math.max(...us.map((u) => u.half));
@@ -969,13 +1043,8 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
 
   centreMergeChildren(chart, idx, forest, items, x);
 
-  /** Where each arrow between neighbouring rows meets each of its boxes, from the box's middle. */
+  /** Where each arrow between neighbouring rows meets each of its boxes, from the box's middle; set once the loops' ends are placed. */
   const portOff = new Map<string, number>();
-  for (const [k, us] of unitsOf) {
-    const placed = placePorts(us, x, evenGap.get(k));
-    unitsOf.set(k, placed);
-    for (const u of placed) for (const a of u.arrows) portOff.set(`${a.id}@${u.box}`, u.offset);
-  }
   const portX = (a: Arrow, box: string) => x.get(box)! + (portOff.get(`${a.id}@${box}`) ?? 0);
   const joinX = (box: string) => x.get(box)! + (unitsOf.get(edgeKey(box, 'top'))!.concat(unitsOf.get(edgeKey(box, 'bottom'))!).find((u) => u.joined)?.offset ?? 0);
 
@@ -1084,46 +1153,41 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
   // highest; then those whose loop runs on down it, outer loops highest. So
   // no loop crosses another one leaving the same side.
   const goesUp = (e: End) => e.head !== !!e.l.arrow.up;
+  /** Offsets down a side for its ends, in order: around its middle, or the one head among them in it. */
+  const sideAt = (list: End[]) => {
+    const at = spread(list.map((e) => e.end.half));
+    const heads = list.filter((e) => e.head);
+    const shift = heads.length === 1 ? -at[list.indexOf(heads[0])] : 0;
+    return at.map((o) => o + shift);
+  };
   for (const list of bySide.values()) {
     list.sort((p, q) => (goesUp(p) !== goesUp(q) ? (goesUp(p) ? -1 : 1) : goesUp(p) ? p.l.order - q.l.order : q.l.order - p.l.order));
     const room = rowHeight[rowOf(list[0].box)] - 2 * M.labelPadY;
-    const fits = () => {
-      const at = spread(list.map((e) => e.end.half));
-      return at[at.length - 1] - at[0] <= room;
-    };
+    const fits = () => Math.max(...sideAt(list).map(Math.abs)) <= room / 2;
     while (list.length > 1 && !fits()) {
       const e = list.pop()!;
       put(byEdge, edgeKey(e.box, endEdge(e)), e);
     }
-    spread(list.map((e) => e.end.half)).forEach((o, i) => {
+    sideAt(list).forEach((o, i) => {
       list[i].end.side = true;
       list[i].end.offset = o;
     });
   }
-  // On an edge, beyond the lines there, inner loops furthest out (their lanes
-  // are nearest the box, so they cross no other loop's line).
-  for (const [k, list] of byEdge) {
-    const us = unitsOf.get(k)!;
-    const lefts = list.filter((e) => e.l.side === 'left').sort((p, q) => p.l.order - q.l.order);
-    const rights = list.filter((e) => e.l.side === 'right').sort((p, q) => q.l.order - p.l.order);
-    if (!us.length) {
-      const all = [...lefts, ...rights];
-      spread(all.map((e) => e.end.half)).forEach((o, i) => (all[i].end.offset = o));
-      continue;
-    }
-    let at = us[0].offset;
-    let half = us[0].half;
-    for (const e of [...lefts].reverse()) {
-      at -= portSpacing(half, e.end.half);
-      half = e.end.half;
-      e.end.offset = at;
-    }
-    at = us[us.length - 1].offset;
-    half = us[us.length - 1].half;
-    for (const e of rights) {
-      at += portSpacing(half, e.end.half);
-      half = e.end.half;
-      e.end.offset = at;
+  // On the top and bottom edges: the lines between neighbouring rows, and
+  // beyond them the loops' ends, inner loops furthest out (their lanes are
+  // nearest the box, so they cross no other loop's line).
+  const outer = (e: End): OuterEnd => ({ half: e.end.half, head: e.head, end: e.end });
+  for (const row of chart.rows) {
+    for (const b of row.boxes) {
+      for (const edge of ['top', 'bottom'] as const) {
+        const k = edgeKey(b.id, edge);
+        const list = byEdge.get(k) ?? [];
+        const lefts = list.filter((e) => e.l.side === 'left').sort((p, q) => p.l.order - q.l.order);
+        const rights = list.filter((e) => e.l.side === 'right').sort((p, q) => q.l.order - p.l.order);
+        const placed = placePorts(unitsOf.get(k)!, x, widthOf(b.id) / 2 - M.apartInset, evenGap.get(k), lefts.map(outer), rights.map(outer));
+        unitsOf.set(k, placed);
+        for (const u of placed) for (const a of u.arrows) portOff.set(`${a.id}@${u.box}`, u.offset);
+      }
     }
   }
 
@@ -1426,7 +1490,7 @@ function layoutPass(input: Chart, measure: Measure, sides: Map<string, Side>, wi
     const hi = cy + info.unitHeight / 2;
     let at = lineX;
     for (let guard = 0; guard < verticals.length; guard++) {
-      const near = verticals.filter((v) => v.lo < hi && v.hi > lo && dir * (v.x - at) > 0.01 && dir * (v.x - at) < info.reach + M.lineClear);
+      const near = verticals.filter((v) => v.lo < hi && v.hi > lo && dir * (v.x - at) > 0.01 && dir * (v.x - at) < info.reach + M.lineClear - 0.01);
       if (!near.length) break;
       at = dir > 0 ? Math.max(...near.map((v) => v.x)) : Math.min(...near.map((v) => v.x));
     }
@@ -2009,17 +2073,36 @@ function meeting([p, q]: Run2, [r, s]: Run2): number {
   return inside(x, b[0].x, b[1].x) && inside(y, a[0].y, a[1].y) ? -1 : 0;
 }
 
-/** Places on a box's edges for a link to end, apart from where arrows meet the box. */
-function boxPorts(b: LaidBox, ends: Pt[]): Port[] {
+/**
+ * Places on a box's edges for a link to end, apart from where lines meet the
+ * box (`ends`). On an edge no line points into yet (`tips` are where lines
+ * point in), only its middle: a line alone in pointing into an edge comes
+ * into its middle. Those, or anywhere free if no edge offers a place that
+ * way; and anywhere free.
+ */
+function boxPorts(b: LaidBox, ends: Pt[], tips: Pt[]): { middles: Port[]; all: Port[] } {
   const h = b.style.strokeWidth / 2;
+  const edges: { dir: Port['dir']; at: (f: number) => Pt; fs: number[] }[] = [
+    { dir: 'down', at: (f) => ({ x: b.x + b.width * f, y: b.y - h }), fs: [0.5, 0.3, 0.7, 0.15, 0.85] },
+    { dir: 'up', at: (f) => ({ x: b.x + b.width * f, y: b.y + b.height + h }), fs: [0.5, 0.3, 0.7, 0.15, 0.85] },
+    { dir: 'right', at: (f) => ({ x: b.x - h, y: b.y + b.height * f }), fs: [0.5, 0.3, 0.7] },
+    { dir: 'left', at: (f) => ({ x: b.x + b.width + h, y: b.y + b.height * f }), fs: [0.5, 0.3, 0.7] },
+  ];
+  const free = (p: Pt) => ends.every((e) => Math.hypot(e.x - p.x, e.y - p.y) >= M.portGap);
+  /** On the edge's line, between its corners. */
+  const onEdge = (p: Pt, a: Pt, z: Pt) =>
+    Math.abs(a.x - z.x) < 1e-6
+      ? Math.abs(p.x - a.x) < 1e-6 && p.y > Math.min(a.y, z.y) - 1e-6 && p.y < Math.max(a.y, z.y) + 1e-6
+      : Math.abs(p.y - a.y) < 1e-6 && p.x > Math.min(a.x, z.x) - 1e-6 && p.x < Math.max(a.x, z.x) + 1e-6;
+  const all: Port[] = [];
   const out: Port[] = [];
-  for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) {
-    out.push({ x: b.x + b.width * f, y: b.y - h, dir: 'down' }, { x: b.x + b.width * f, y: b.y + b.height + h, dir: 'up' });
+  for (const e of edges) {
+    const places = e.fs.map((f) => ({ ...e.at(f), dir: e.dir })).filter(free);
+    all.push(...places);
+    const pointedInto = tips.some((t) => onEdge(t, e.at(0), e.at(1)));
+    out.push(...(pointedInto ? places : places.filter((p) => onEdge(p, e.at(0.5), e.at(0.5)))));
   }
-  for (const f of [0.5, 0.3, 0.7]) {
-    out.push({ x: b.x - h, y: b.y + b.height * f, dir: 'right' }, { x: b.x + b.width + h, y: b.y + b.height * f, dir: 'left' });
-  }
-  return out.filter((p) => ends.every((e) => Math.hypot(e.x - p.x, e.y - p.y) >= M.portGap));
+  return { middles: out.length ? out : all, all };
 }
 
 /** Places along an arrow's line for a link to end just short of: away from its ends, its label and any joined stretch. */
@@ -2213,6 +2296,8 @@ function routeLinks(chart: Chart, sideCharts: LaidSideChart[], boxes: LaidBox[],
   const labels = [...arrows, ...joins].flatMap((a) => (a.label ? [a.label] : []));
   const lines = [...arrows, ...pointers, ...joins].flatMap((p) => runsOf(p.points));
   const ends = arrows.flatMap((a) => [a.points[0], a.points.at(-1)!]);
+  /** Where lines point into boxes. */
+  const tips = [...arrows.map((a) => a.points.at(-1)!), ...joins.map((j) => j.points[1])];
   let wide: { xs: number[]; ys: number[] } | undefined;
   for (const a of chart.arrows) {
     const sc = byArrow.get(a.id);
@@ -2242,28 +2327,40 @@ function routeLinks(chart: Chart, sideCharts: LaidSideChart[], boxes: LaidBox[],
         ...ownLabels.map((r) => ({ r, pad: 0 })),
       ];
       const taken = [...lines, ...ownLines, ...out.flatMap((l) => runsOf(l.points))];
-      const ports = k.toArrow ? linePorts(target as LaidArrow, joins) : boxPorts(target as LaidBox, ends);
-      let best: { pts: Pt[]; cost: number } | undefined;
+      const linked = out.flatMap((l) => [l.points[0], l.points.at(-1)!]);
+      const places = k.toArrow
+        ? { middles: linePorts(target as LaidArrow, joins), all: [] }
+        : boxPorts(target as LaidBox, [...ends, ...linked], [...tips, ...out.map((l) => l.points.at(-1)!)]);
       const routeCost = routeCoster(blocks, taken);
-      const search = (more: { xs: number[]; ys: number[] }) => {
-        for (const port of ports) {
-          for (const pts of routesTo(from, sc.frame, port, more)) {
-            const cost = routeCost(pts, best ? best.cost - 1e-9 : Infinity);
-            if (!best || cost < best.cost - 1e-9) best = { pts, cost };
+      const route = (ports: Port[]) => {
+        let best: { pts: Pt[]; cost: number } | undefined;
+        const search = (more: { xs: number[]; ys: number[] }) => {
+          for (const port of ports) {
+            for (const pts of routesTo(from, sc.frame, port, more)) {
+              const cost = routeCost(pts, best ? best.cost - 1e-9 : Infinity);
+              if (!best || cost < best.cost - 1e-9) best = { pts, cost };
+            }
           }
-        }
-      };
-      let more = { xs: [] as number[], ys: [] as number[] };
-      search(more);
-      if (best && best.cost >= 500) {
-        // Along a line (of the chart, or a link already drawn): beside the lines it runs along.
-        more = beside(taken.filter((l) => runsOf(best!.pts).some((run) => meeting(run, l) > 0.5)));
+        };
+        let more = { xs: [] as number[], ys: [] as number[] };
         search(more);
-      }
-      if (!best || best.cost >= 1000) {
-        // Through a box or label: channels across the whole chart.
-        wide ??= chartChannels(boxes, [...labels, ...sideCharts.map((o) => o.frame)]);
-        search({ xs: [...more.xs, ...wide.xs], ys: [...more.ys, ...wide.ys] });
+        if (best && best.cost >= 500) {
+          // Along a line (of the chart, or a link already drawn): beside the lines it runs along.
+          more = beside(taken.filter((l) => runsOf(best!.pts).some((run) => meeting(run, l) > 0.5)));
+          search(more);
+        }
+        if (!best || best.cost >= 1000) {
+          // Through a box or label: channels across the whole chart.
+          wide ??= chartChannels(boxes, [...labels, ...sideCharts.map((o) => o.frame)]);
+          search({ xs: [...more.xs, ...wide.xs], ys: [...more.ys, ...wide.ys] });
+        }
+        return best;
+      };
+      let best = route(places.middles);
+      // Into the middle of an edge unless every way there runs through a box or label.
+      if (places.all.length && (!best || best.cost >= 1000)) {
+        const other = route(places.all);
+        if (other && (!best || other.cost < best.cost - 1e-9)) best = other;
       }
       if (!best) continue;
       out.push({
