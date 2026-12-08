@@ -154,6 +154,7 @@ const open = async (page, rows, arrows) => {
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   const file = await (await download).path();
   const code = fs.readFileSync(file, 'utf8');
   check(code.includes('%% cd:beside '), 'the Mermaid file keeps it');

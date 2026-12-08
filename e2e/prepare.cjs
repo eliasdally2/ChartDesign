@@ -369,11 +369,13 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   await page.getByRole('button', { name: 'Save' }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   same((await download).suggestedFilename(), 'Stress-and-cortisol.mmd', 'Save names it first, and the file takes the name');
   check((await chartName.inputValue()) === 'Stress and cortisol', 'the name is shown at the top');
   const png = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('menuitem', { name: /PNG/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   same((await png).suggestedFilename(), 'Stress-and-cortisol.png', 'every format gets the same name');
   nameAsks = asksForName();
 
@@ -398,6 +400,7 @@ const NOTATION = { 'H1 receptor': 'H₁ receptor', 'H2 receptor blocker': 'H₂ 
   const mmd = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('menuitem', { name: /Mermaid code \(\.mmd\)/ }).click();
+  await page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click();
   same((await mmd).suggestedFilename(), 'Untitled-flowchart.mmd', 'with naming switched off, nothing is asked and the file keeps the chart’s name');
   check(asksForName() === nameAsks, 'and no request was sent');
 

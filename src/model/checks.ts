@@ -110,6 +110,21 @@ export function acceptChanges(chart: Chart, changes: Change[]): Chart {
   return next;
 }
 
+/**
+ * Makes every change offered, and then those offered for the texts as
+ * changed (a second slip in a text a fix changed), a few rounds at most. The
+ * chart itself when there is nothing to make.
+ */
+export function acceptAll(chart: Chart, ignored: ReadonlySet<string>, notation: NotationAnswers): Chart {
+  let next = chart;
+  for (let round = 0; round < 8; round++) {
+    const made = acceptChanges(next, listChanges(next, ignored, notation));
+    if (made === next) break;
+    next = made;
+  }
+  return next;
+}
+
 /** The texts to ask the AI about, in batches it takes: each that may hold notation, has no answer yet and was not skipped, once. */
 export function textsToAsk(chart: Chart, notation: NotationAnswers, ignored: ReadonlySet<string>): string[][] {
   const texts = [

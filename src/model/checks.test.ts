@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptChanges, listChanges, textsToAsk, type NotationAnswers } from './checks';
+import { acceptAll, acceptChanges, listChanges, textsToAsk, type NotationAnswers } from './checks';
 import { emptyChart, findBox, updateBoxText } from './ops';
 import type { Chart } from './types';
 import { notationSkipKey } from './writing';
@@ -66,5 +66,26 @@ describe('textsToAsk', () => {
   it('asks in batches of at most 60 texts', () => {
     const c = boxes(...Array.from({ length: 130 }, (_, i) => `T${i} cells`));
     expect(textsToAsk(c, new Map(), new Set()).map((b) => b.length)).toEqual([60, 60, 10]);
+  });
+});
+
+describe('acceptAll', () => {
+  const texts = (c: Chart) => c.rows[0].boxes.map((b) => b.text);
+
+  it('makes every change, two slips in one text included', () => {
+    const c = boxes('Glucagnon  release', 'H1 receptor');
+    expect(listChanges(c, new Set(), answers({ 'H1 receptor': 'H₁ receptor' })).filter((ch) => ch.item.text === 'Glucagnon  release')).toHaveLength(2);
+    expect(texts(acceptAll(c, new Set(), answers({ 'H1 receptor': 'H₁ receptor' })))).toEqual(['Glucagon release', 'H₁ receptor']);
+  });
+
+  it('leaves what was skipped', () => {
+    const c = boxes('H1 receptor', 'Glucagnon release');
+    const skipped = new Set([notationSkipKey('H1 receptor')]);
+    expect(texts(acceptAll(c, skipped, answers({ 'H1 receptor': 'H₁ receptor' })))).toEqual(['H1 receptor', 'Glucagon release']);
+  });
+
+  it('gives the chart itself when there is nothing to change', () => {
+    const c = boxes('Glucose');
+    expect(acceptAll(c, new Set(), answers({}))).toBe(c);
   });
 });

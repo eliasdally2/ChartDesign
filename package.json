@@ -22,6 +22,7 @@
     "e2e:chart": "node e2e/chart.cjs",
     "e2e:ask": "node e2e/ask.cjs",
     "e2e:start": "node e2e/start.cjs",
+    "e2e:savecheck": "node e2e/savecheck.cjs",
     "test:ai": "vitest run src/ai/live.test.ts"
   },
   "dependencies": {

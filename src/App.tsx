@@ -32,9 +32,10 @@ import { useWritingIgnore } from './ui/writingIgnore';
 import { checkChart } from './model/writing';
 import { StartScreen } from './ui/PresetPicker';
 import { PreviewPanel } from './ui/PreviewPanel';
+import { SaveCheck } from './ui/SaveCheck';
 import { TermsPanel } from './ui/TermsPanel';
 import { readTerms } from './model/terms';
-import { API_KEY_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
+import { API_KEY_STORE, FORMAT_CHECK_STORE, NAME_STORE, OLD_KEY_STORES, TAB_STORE, useCaseStyle, useStored, writeStored } from './ui/stored';
 import { useAutoName } from './ui/useAutoName';
 import { shownMarks, useAsk } from './ui/useAsk';
 import { PictureStatus, usePicture } from './ui/usePicture';
@@ -185,6 +186,9 @@ export default function App() {
   const nameRef = useRef<HTMLInputElement>(null);
   const nameCaps = useCapsField(chart.name, nameRef);
   const [aiSettings, setAiSettings] = useState(false);
+  /** The format chosen under Save: the check before saving is open for it. */
+  const [saveCheck, setSaveCheck] = useState<SaveItem | null>(null);
+  const [formatPref] = useStored(FORMAT_CHECK_STORE);
   /** The Start screen is open: on the first visit (nothing saved), and from ⋯ → New chart…. */
   const [choosing, setChoosing] = useState(!opening.saved);
   /** The first visit: no chart to go back to, so the Start screen has no Close. */
@@ -575,7 +579,7 @@ export default function App() {
             }}
           />
           <span className="divider" />
-          <DownloadMenu items={downloads} busy={busy} save={save} onOpen={() => void autoName.ready()} />
+          <DownloadMenu items={downloads} busy={busy} onChoose={setSaveCheck} onOpen={() => void autoName.ready()} />
           <MoreMenu
             writingCount={writingCount}
             onNew={() => setChoosing(true)}
@@ -750,6 +754,23 @@ export default function App() {
           onClose={() => setCodeOpen(false)}
         />
       )}
+      {saveCheck?.action && (
+        <SaveCheck
+          label={saveCheck.label}
+          format={saveCheck.label.split(' ')[0]}
+          chart={chart}
+          apply={apply}
+          apiKey={apiKey}
+          enabled={formatPref !== 'off'}
+          onSave={() => {
+            const { label, action } = saveCheck;
+            setSaveCheck(null);
+            if (action) void save(label, action);
+          }}
+          onClose={() => setSaveCheck(null)}
+          onSettings={() => setAiSettings(true)}
+        />
+      )}
       {aiSettings && <AISettings apply={apply} onClose={() => setAiSettings(false)} />}
       {choosing && (
         <StartScreen
@@ -856,12 +877,13 @@ function MoreMenu({
 function DownloadMenu({
   items,
   busy,
-  save,
+  onChoose,
   onOpen,
 }: {
   items: SaveItem[];
   busy: string | null;
-  save: (label: string, action: (c: Chart) => Promise<void> | void) => Promise<void>;
+  /** A format to save as was chosen: the check before saving opens. */
+  onChoose: (it: SaveItem) => void;
   /** The menu opened: a chart without a name gets one while a format is chosen. */
   onOpen: () => void;
 }) {
@@ -894,7 +916,7 @@ function DownloadMenu({
               onClick={() => {
                 setOpen(false);
                 if (it.open) it.open();
-                else if (it.action) save(it.label, it.action);
+                else if (it.action) onChoose(it);
               }}
             >
               <span className="menu-label">{it.label}</span>

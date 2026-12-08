@@ -2320,6 +2320,115 @@ input.li-label::placeholder {
   padding-top: 12px;
 }
 
+/* The check at Save: each change to accept or skip, then Save or Back to editing. Save stays in sight. */
+.dialog.save-check {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 6vh - 12px);
+}
+.save-check .dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.save-check-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.save-check-foot button,
+.change-list button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+.change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.change-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+}
+.change-status.error {
+  color: var(--danger);
+}
+.change-ok {
+  margin: 4px 2px;
+  color: #1a7f37;
+  font-weight: 600;
+}
+.change-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.change-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.change-row:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+.change-place {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.change-msg {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.change-texts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 15px;
+}
+.change-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.change-text mark {
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.change-text.was mark {
+  background: #ffe1e1;
+  text-decoration: line-through #cf222e;
+}
+.change-text.will mark {
+  background: #d3f5d9;
+}
+.change-text mark.gap {
+  background: #ffd0d0;
+  text-decoration: none;
+}
+.change-arrow {
+  color: var(--muted);
+}
+.change-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
 /* The chart's name, just given by the AI. */
 .chart-name.fresh {
   animation: named 1.6s ease-out 2;

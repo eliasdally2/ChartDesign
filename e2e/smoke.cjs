@@ -120,7 +120,9 @@ const toList = async (page) => {
   /* ---- saving ---- */
   const download = async (label) => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: label }).click()]);
+    // The check at Save opens first: Save in it saves.
+    await page.getByRole('menuitem', { name: label }).click();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog', { name: /^Before saving as/ }).getByRole('button', { name: /^Save / }).click()]);
     const file = path.join(OUT, dl.suggestedFilename());
     await dl.saveAs(file);
     return file;
