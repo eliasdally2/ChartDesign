@@ -36,7 +36,7 @@ Earlier decisions that still hold: touch first (44 px targets, no hover-only con
 
 - Box texts, labels, names, categories and terms read as headings (Title Case) without the user doing anything.
 - Nothing changes the user's words behind their back except the capital letters of the chosen style; every other correction (notation, spelling, wording) is shown and accepted one by one before a file is saved.
-- Saving stays quick: one extra screen, and Save never waits for the AI.
+- Saving stays quick: one extra screen, and Save never waits for the notation check.
 
 ## Non-goals
 
@@ -48,7 +48,7 @@ Earlier decisions that still hold: touch first (44 px targets, no hover-only con
 
 - The app capitalizing or lowering letters inside a name, abbreviation, symbol or unit: "pH" → "PH", "ACTH" → "Acth", "mg" → "Mg", "Na⁺" → "na⁺", "cAMP" → "CAMP".
 - Words changing under the cursor while a word is still being typed.
-- A save blocked or slowed by the AI (offline, no key, a slow answer).
+- A save blocked or slowed by the notation check (offline, no key, a slow answer).
 - A skipped change coming back at every save.
 
 ## Approaches considered (for the panel)
@@ -65,7 +65,7 @@ Title Case had one sensible way: extend today's capital-letter rule (`src/model/
 
 One setting, **Capital letters: Title Case / Sentence case**, stored on the device (like the other preferences in `src/ui/stored.ts`), default Title Case. It is shown at the top of the Style tab, marked as applying to all charts. Changing it restyles the open chart at once, as one Undo step; other charts follow when they are opened.
 
-The style applies where today's sentence case applies (`mapChartTexts`): the chart name, box texts, arrow labels, joined-line labels, label boxes, note boxes, the flow charts beside arrows, the typed list of terms, terms and their other names, and category names. A term's meaning always uses sentence case (decision 9). The notes are never touched.
+The style applies where today's sentence case applies (`mapChartTexts`): the chart name, box texts, arrow labels, joined-line labels, label boxes, note boxes, the flow charts beside arrows, the typed list of terms, terms and their other names, and category names. A term's meaning keeps today's rule in both styles: only its first letter gets a capital, and no other word is changed (decision 9; a meaning is prose and holds names, of people, drugs and places, that no list knows, so lowering its words would break the first anti-goal). The notes are never touched.
 
 **Title Case**, word by word:
 - The first word gets a capital.
@@ -87,6 +87,8 @@ The writing check's own capital rules ("Starts with a small letter", "Small lett
 
 **Which saves:** every file in the Save menu (the three Markdown kinds, SVG, PNG, PDF, Mermaid .mmd). Not "Mermaid code…" (decision 2).
 
+**Which texts:** every text the user wrote that goes into a saved file ("the terms that were written"): the chart name, boxes, arrow and joined-line labels, label boxes, note boxes, the flow charts beside arrows (their boxes and labels), category names, the typed list of terms, terms, their other names and their meanings. Both checks cover all of them; today `checkChart` misses the flow charts beside arrows and the terms' other names and meanings, and `chartSpots` (notation) covers only boxes and labels, so both are widened. Accepting a change to a term renames the term everywhere it stands (`renameTerm`), as editing it in Terms does.
+
 **Flow:** tapping a format opens a panel over the chart, titled for the format ("Before saving as PNG"). It lists:
 - every Check the writing finding (`checkChart` in `src/model/writing.ts`, built in, instant), and
 - every notation change from the AI (`checkFormatting` in `src/ai/client.ts`, for the texts `mayNeedFormatting` picks), which join the list when the answer comes (decision 4).
@@ -103,12 +105,13 @@ Label      glucagone     →  glucagon           [Accept] [Skip]
 ```
 
 - **Accept** changes that text in the chart at once (the chart behind the panel shows it) and removes the row. Each Accept is one Undo step; Accept all is one Undo step.
-- **Skip** removes the row and remembers the change for that text on this device, so it is not offered again while the text stays as it is (decision 5). It uses the writing check's ignore list (`src/ui/writingIgnore.ts`), so ⋯ → Check the writing → "Check ignored again" brings skipped ones back.
+- **Skip** removes the row and remembers the change for that text on this device, so it is not offered again while the text stays as it is (decision 5). A skip is stored for that kind of change and that exact text (so "glucagone → glucagon" skipped in one box is still offered in a box with another text), in the writing check's ignore list (`src/ui/writingIgnore.ts`), so ⋯ → Check the writing → "Check ignored again" brings skipped ones back. Ignore entries saved before this change keep hiding what they hid.
 - **Save <format>** saves the chart as it is now, with whatever was accepted, in that format, and closes the panel. Rows not answered are left as they are (neither accepted nor skipped). It works while the AI is still checking (decision 4).
 - **Back to editing** (or ✕, Escape, a tap outside) closes the panel without saving. What was accepted stays accepted.
 - **Nothing to change:** the panel says "All good: nothing to change." with Save <format> and Back to editing (decision 3). While the AI is still checking it says "Checking notation…" instead, and becomes "All good" when the answer adds nothing.
 - **No key:** the writing changes show, with the line "The notation check needs an OpenAI key — AI settings", the last two words a button to the AI settings (decision 7).
 - **The AI fails** (offline, key refused, credit out, a slow answer): a line says the notation check could not run and why; the writing changes and Save are unaffected.
+- **The chart's name:** as today, a chart with boxes but no name is named by the AI before it is saved (`autoName.ready()`, up to 6 s). The naming starts when the panel opens, so it is usually done before Save is tapped; a name that arrives while the panel is open is checked like any other text.
 - **Asked once per text:** the AI's answer for each text is remembered for the visit, so saving again, or opening Check the writing, does not ask again about a text it has already judged.
 
 ### 3. ⋯ → Check the writing
@@ -133,6 +136,10 @@ The same check and the same list as the Save panel, with Accept, Skip and Accept
 - The small-word list above (articles, short conjunctions, prepositions up to four letters, plus via and vs). A capital single letter "A" typed by the user is left as typed, because it often names something (Vitamin A, Hepatitis A, Protein Kinase A); the app never capitalizes a small "a" after the first word.
 - No "last word gets a capital" rule (some book styles have it): a label being typed would flip its last word back and forth.
 - The proper-name and element-symbol lists live with the other word lists (`src/model/words.ts`).
+- A term's meaning keeps today's first-letter-only rule in both styles (the reviewer's question: the new sentence case would lower names in prose).
+- The check covers every text that goes into a saved file, with both checks widened to the flow charts beside arrows and to terms' other names and meanings (the reviewer's question; from "the terms that were written").
+- A Skip hides that change for that exact text only; older Ignore entries keep working as before (the reviewer's question).
+- The AI still names an unnamed chart before it is saved, as today; only the notation check never holds Save back (the reviewer's question).
 
 ## Left to the builder
 
