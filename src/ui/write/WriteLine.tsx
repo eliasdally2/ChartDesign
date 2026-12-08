@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { setKeepCase } from '../../model/capitals';
 import { updateBoxText } from '../../model/ops';
-import { canIndent, canOutdent, commitTyped, type OutlineItem } from '../../model/outline';
+import { canIndent, canOutdent, canPointToBox, commitTyped, pointToBox, type OutlineItem } from '../../model/outline';
 import { isSampleText } from '../../model/presets';
 import { joinSameText } from '../../model/terms';
 import { arrowColor, type Arrow, type Chart } from '../../model/types';
@@ -10,6 +10,7 @@ import { CapsHint, useCapsField } from '../CapsHint';
 import { boxCaption, Icon, type Selection } from '../controls';
 import type { Apply } from '../history';
 import { TermSuggest, useTyping } from '../TermSuggest';
+import { boxChoices } from './choices';
 import { arrowSign, levelLook } from './fold';
 
 /** While an arrow is being drawn: the box it is drawn from (or to), or whether this box can be its other end. */
@@ -79,6 +80,16 @@ export function WriteLine(p: LineProps) {
   const label = a && !a.hidden ? a.label.trim() : '';
   const caption = boxCaption(it.box, 30);
   const picking = p.pick !== undefined;
+  // A name already in the chart: a line with a parent and no sub-items can turn into an arrow from its parent to that box.
+  const boxes = useMemo(
+    () =>
+      it.parent && typing.typing
+        ? boxChoices(chart, it.box.text, it.parent, 'out')
+            .filter((b) => canPointToBox(chart, id, b.box.id))
+            .map((b) => ({ box: b.box, note: 'in the chart · draws an arrow to it' }))
+        : [],
+    [chart, it.parent, it.box.text, id, typing.typing],
+  );
   const canPick = typeof p.pick === 'object' && p.pick.ok;
   // ← and → only on the line being worked on, so the other lines keep their room.
   const levels = p.selected && !picking;
@@ -301,7 +312,17 @@ export function WriteLine(p: LineProps) {
         );
       })}
       {typing.typing && !picking && (
-        <TermSuggest chart={chart} typed={it.box.text} onPick={(t) => apply((c) => updateBoxText(c, id, t))} className="wl-under" />
+        <TermSuggest
+          chart={chart}
+          typed={it.box.text}
+          onPick={(t) => apply((c) => updateBoxText(c, id, t))}
+          boxes={boxes}
+          onBox={(other) => {
+            apply((c) => pointToBox(c, id, other));
+            if (it.parent) p.select({ type: 'box', id: it.parent });
+          }}
+          className="wl-under"
+        />
       )}
       {!picking && (
         <CapsHint

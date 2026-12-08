@@ -292,6 +292,33 @@ const TIPS = [
   await page.getByRole('tab', { name: 'Write' }).tap();
   same(await lines(page), ['A', '  ↓B'], 'switching to Terms and back keeps what is folded');
 
+  /* ---- a name already in the chart ---- */
+  await startWithSample(page, WRITE_TAB, ABCD);
+  const boxCount = (await chartTexts(page)).length;
+  await field(page, 'C').tap();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'One level in' }).tap();
+  await page.keyboard.type('Fee');
+  check((await page.locator('.write .term-box').count()) === 0, 'no box of the chart starts with what is typed: no suggestion');
+  await page.keyboard.type('ds');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('A');
+  const suggest = page.locator('.write .term-box');
+  same(await suggest.allTextContents(), ['A in the chart · draws an arrow to it'], 'a box elsewhere in the chart is offered, with its note');
+  check((await suggest.first().boundingBox()).height >= 44, 'the suggestion is 44 tall');
+  check((await page.evaluate(() => document.activeElement?.tagName)) === 'TEXTAREA', 'the field keeps the focus');
+  await suggest.first().tap();
+  await page.waitForTimeout(300);
+  same(await lines(page), ['A', '  ↓B', '    ↓D', '  ↓C'], 'tapping it removes the line');
+  same(await alsoTo(page), ['→ also to D Feeds', '→ also to A'], 'and shows the arrow under the parent');
+  same((await chartTexts(page)).length, boxCount, 'no box is added to the chart');
+  same(await page.locator('.write .wl.sel').evaluateAll((ls) => ls.map((l) => l.dataset.id)), ['c'], 'the parent line is selected');
+  await startWithSample(page, WRITE_TAB, ABCD);
+  await field(page, 'B').tap();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('A');
+  check((await page.locator('.write .term-box').count()) === 0, 'a line with sub-items is not offered one');
+
   same(errors, [], 'no errors in the console');
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

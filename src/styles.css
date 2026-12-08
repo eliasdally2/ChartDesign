@@ -538,6 +538,19 @@ select {
   color: var(--text);
   font-weight: 500;
 }
+.term-box {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  text-align: left;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  border-radius: var(--radius);
+  font-size: 14px;
+  cursor: pointer;
+}
 .term-near {
   display: flex;
   align-items: center;
