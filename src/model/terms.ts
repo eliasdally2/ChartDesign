@@ -7,7 +7,7 @@
  * same words, and the app uses them to spot the same thing written differently.
  */
 import { boxKey, buildFreeingRows, chartToNL } from './nl';
-import { sameText } from './textList';
+import { LIST_LINE, sameText } from './textList';
 import type { Chart, TermInfo } from './types';
 
 export interface TermEntry {
@@ -39,8 +39,6 @@ function chartTexts(chart: Chart): string[] {
   return out.map(sameText).filter(Boolean);
 }
 
-/** A text-list line split into its bullet or number (kept as typed) and its item. */
-const LIST_LINE = /^(\s*(?:[-*+•▪◦‣·–—]|\d{1,3}[.)])\s+)?(.*)$/;
 
 function infoByKey(chart: Chart): Map<string, { text: string; info: TermInfo }> {
   return new Map(Object.entries(chart.terms ?? {}).map(([text, info]) => [boxKey(text), { text, info }]));

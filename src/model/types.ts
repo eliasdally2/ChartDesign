@@ -251,6 +251,8 @@ export interface Chart {
   terms?: Record<string, TermInfo>;
   /** The user's notes on the chart's subject: the text Prepare reads to make the list and the terms. */
   notes?: string;
+  /** Texts kept as typed, by `boxKey`: the app does not capitalize them. */
+  keepCase?: string[];
 }
 
 /** What a term stands for, and other names for the same thing. */
